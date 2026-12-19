@@ -316,3 +316,4 @@ body .player-header-fixed #goBack svg { fill: currentColor; }
 #liveNotice { color: white; }
 #douban-results > .absolute { color: var(--subtle); background: #fafbf9d9; }
 #douban-results > .absolute .text-pink-500 { color: var(--accent); }
+body #passwordModal { z-index: 10000; }

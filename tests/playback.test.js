@@ -60,3 +60,15 @@ test('extend the former full default, preserve user-defined subsets', () => {
         assert.deepEqual(JSON.parse(store.get('selectedAPIs')), modified ? chosen : builtins);
     }
 });
+
+test('the player password prompt works without home-only elements', () => {
+    const modal = { style: {}, querySelector: () => ({ style: {} }) };
+    const page = vm.createContext({
+        window: { __ENV__: { PASSWORD: '1'.repeat(64) } },
+        document: { getElementById: id => id === 'passwordModal' ? modal : null, addEventListener() {} },
+        setTimeout() {}
+    });
+    vm.runInContext(js('password'), page);
+    page.showPasswordModal();
+    assert.equal(modal.style.display, 'flex');
+});
