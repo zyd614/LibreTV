@@ -113,7 +113,7 @@ function showPasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
     if (passwordModal) {
         // 防止出现豆瓣区域滚动条
-        document.getElementById('doubanArea').classList.add('hidden');
+        document.getElementById('doubanArea')?.classList.add('hidden');
         document.getElementById('passwordCancelBtn').classList.add('hidden');
 
         // 检查是否需要强制设置密码
@@ -175,10 +175,7 @@ function hidePasswordModal() {
         passwordModal.style.display = 'none';
 
         // 如果启用豆瓣区域则显示豆瓣区域
-        if (localStorage.getItem('doubanEnabled') === 'true') {
-            document.getElementById('doubanArea').classList.remove('hidden');
-            initDouban();
-        }
+        if (typeof updateDoubanVisibility === 'function') updateDoubanVisibility();
     }
 }
 

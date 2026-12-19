@@ -37,10 +37,13 @@ function compareSearchResults(a, b) {
         a.source_name.localeCompare(b.source_name, 'zh-CN');
 }
 
-async function searchByAPIAndKeyWord(apiId, query) {
+async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
+    if (signal?.aborted) return [];
     const results = [];
     const seenIds = new Set();
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
     // 同一数据源的所有分页共用超时，后续页失败时保留已找到的结果。
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
@@ -56,7 +59,7 @@ async function searchByAPIAndKeyWord(apiId, query) {
         const config = API_CONFIG.search;
         const encodedQuery = encodeURIComponent(query);
         let pageCount = 1;
-        for (let page = 1; page <= pageCount; page++) {
+        for (let page = 1; page <= pageCount && !controller.signal.aborted; page++) {
             const path = page === 1
                 ? config.path + encodedQuery
                 : config.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
@@ -91,12 +94,14 @@ async function searchByAPIAndKeyWord(apiId, query) {
             }
 
             // 空页、整页不相关或重复返回同一页时，不再请求后续页。
-            if (results.length === previousCount) break;
+            if (results.length === previousCount || controller.signal.aborted) break;
+            onPage?.(results.slice(previousCount));
         }
     } catch (error) {
-        console.warn('API 搜索失败:', apiId, error);
+        if (!controller.signal.aborted) console.warn('API 搜索失败:', apiId, error);
     } finally {
         clearTimeout(timeoutId);
+        signal?.removeEventListener('abort', cancel);
     }
     return results;
 }

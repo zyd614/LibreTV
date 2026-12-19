@@ -91,203 +91,14 @@ let shortcutHintTimeout = null; // 用于控制快捷键提示显示时间
 let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
-let currentQualityLevel = -1; // -1 表示 HLS 自动画质
-let currentQualityOptions = [];
-const preferredQualityStorage = 'preferredQualityHeight';
+let releaseQuality = null;
 const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function')
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
-
-function getQualityControlElements() {
-    return {
-        control: document.getElementById('qualityControl'),
-        select: document.getElementById('qualitySelect')
-    };
-}
-
-function resetQualitySelector() {
-    const { control, select } = getQualityControlElements();
-    currentQualityLevel = -1;
-    currentQualityOptions = [];
-
-    if (select) {
-        select.replaceChildren(new Option('自动', '-1'));
-        select.value = '-1';
-    }
-
-    if (control) {
-        control.style.display = 'none';
-    }
-}
-
-function getLevelHeight(level) {
-    return Number(level && level.height) || 0;
-}
-
-function getLevelBitrate(level) {
-    return Number(level && (level.bitrate || level.averageBitrate || level.maxBitrate)) || 0;
-}
-
-function formatBitrate(bitrate) {
-    if (!bitrate) return '';
-
-    if (bitrate >= 1000000) {
-        const mbps = bitrate / 1000000;
-        return `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} Mbps`;
-    }
-
-    return `${Math.round(bitrate / 1000)} Kbps`;
-}
-
-function getBaseQualityLabel(level, index) {
-    const height = getLevelHeight(level);
-    if (height) return `${height}P`;
-
-    const width = Number(level && level.width) || 0;
-    if (width) return `${width}W`;
-
-    const bitrate = getLevelBitrate(level);
-    if (bitrate) return formatBitrate(bitrate);
-
-    return `线路 ${index + 1}`;
-}
-
-function buildQualityOptions(levels) {
-    const entries = levels.map((level, index) => ({
-        index,
-        height: getLevelHeight(level),
-        bitrate: getLevelBitrate(level),
-        baseLabel: getBaseQualityLabel(level, index)
-    }));
-
-    const labelCounts = entries.reduce((counts, entry) => {
-        counts[entry.baseLabel] = (counts[entry.baseLabel] || 0) + 1;
-        return counts;
-    }, {});
-
-    return entries
-        .map(entry => ({
-            ...entry,
-            label: labelCounts[entry.baseLabel] > 1
-                ? `${entry.baseLabel}${entry.bitrate ? ` (${formatBitrate(entry.bitrate)})` : ` #${entry.index + 1}`}`
-                : entry.baseLabel
-        }))
-        .sort((a, b) => (b.height - a.height) || (b.bitrate - a.bitrate) || (a.index - b.index));
-}
-
-function savePreferredQuality(hls, levelIndex) {
-    try {
-        if (levelIndex === -1) {
-            localStorage.setItem(preferredQualityStorage, 'auto');
-            return;
-        }
-
-        const level = hls && hls.levels && hls.levels[levelIndex];
-        const height = getLevelHeight(level);
-
-        if (height) {
-            localStorage.setItem(preferredQualityStorage, String(height));
-        } else {
-            localStorage.setItem(preferredQualityStorage, `level:${levelIndex}`);
-        }
-    } catch (e) {
-    }
-}
-
-function getPreferredQualityLevel(hls) {
-    const levels = (hls && hls.levels) || [];
-    let preference = 'auto';
-
-    try {
-        preference = localStorage.getItem(preferredQualityStorage) || 'auto';
-    } catch (e) {
-    }
-
-    if (preference === 'auto') {
-        return -1;
-    }
-
-    if (preference.startsWith('level:')) {
-        const savedIndex = Number.parseInt(preference.slice(6), 10);
-        return Number.isInteger(savedIndex) && levels[savedIndex] ? savedIndex : -1;
-    }
-
-    const preferredHeight = Number.parseInt(preference, 10);
-    if (!Number.isInteger(preferredHeight)) {
-        return -1;
-    }
-
-    const sortedLevels = levels
-        .map((level, index) => ({ index, height: getLevelHeight(level) }))
-        .filter(entry => entry.height > 0)
-        .sort((a, b) => b.height - a.height);
-
-    if (!sortedLevels.length) {
-        return -1;
-    }
-
-    const lowerOrEqual = sortedLevels.find(entry => entry.height <= preferredHeight);
-    return (lowerOrEqual || sortedLevels[sortedLevels.length - 1]).index;
-}
-
-function updateQualitySelectValue(levelIndex) {
-    const { select } = getQualityControlElements();
-    if (select) {
-        select.value = String(levelIndex);
-    }
-}
-
-function setHlsQualityLevel(hls, levelIndex, persist = true) {
-    if (!hls || hls !== currentHls) return;
-
-    const levels = hls.levels || [];
-    const numericLevel = Number.parseInt(levelIndex, 10);
-    const nextLevel = Number.isInteger(numericLevel) && numericLevel >= 0 && numericLevel < levels.length
-        ? numericLevel
-        : -1;
-
-    currentQualityLevel = nextLevel;
-    hls.currentLevel = nextLevel;
-    hls.nextLevel = nextLevel;
-    hls.loadLevel = nextLevel;
-    updateQualitySelectValue(nextLevel);
-
-    if (persist) {
-        savePreferredQuality(hls, nextLevel);
-    }
-}
-
-function handleQualityChange(event) {
-    setHlsQualityLevel(currentHls, event.target.value, true);
-}
-
-function updateQualitySelector(hls) {
-    if (!hls || hls !== currentHls) return;
-
-    const levels = hls.levels || [];
-    const { control, select } = getQualityControlElements();
-
-    if (!control || !select || levels.length < 2) {
-        resetQualitySelector();
-        return;
-    }
-
-    currentQualityOptions = buildQualityOptions(levels);
-    const options = [
-        new Option('自动', '-1'),
-        ...currentQualityOptions.map(option => new Option(option.label, String(option.index)))
-    ];
-
-    select.replaceChildren(...options);
-    select.onchange = handleQualityChange;
-    control.style.display = 'flex';
-
-    setHlsQualityLevel(hls, getPreferredQualityLevel(hls), false);
-}
 
 // 页面加载
 document.addEventListener('DOMContentLoaded', function () {
     // 先检查用户是否已通过密码验证
-    if (!isPasswordVerified()) {
+    if (isPasswordRequired() || !isPasswordVerified()) {
         // 隐藏加载提示
         document.getElementById('player-loading').style.display = 'none';
         return;
@@ -604,10 +415,11 @@ function initPlayer(videoUrl) {
         loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 90,
+        backBufferLength: 30,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
-        maxBufferSize: 30 * 1000 * 1000,
+        maxBufferSize: 60 * 1000 * 1000,
+        capLevelToPlayerSize: false,
         maxBufferHole: 0.5,
         fragLoadingMaxRetry: 6,
         fragLoadingMaxRetryTimeout: 64000,
@@ -632,7 +444,7 @@ function initPlayer(videoUrl) {
         container: '#player',
         url: videoUrl,
         type: 'm3u8',
-        title: videoTitle,
+        title: currentVideoTitle,
         volume: 0.8,
         isLive: false,
         muted: false,
@@ -663,18 +475,22 @@ function initPlayer(videoUrl) {
         },
         customType: {
             m3u8: function (video, url) {
-                // 清理之前的HLS实例
-                if (currentHls && currentHls.destroy) {
-                    try {
-                        currentHls.destroy();
-                    } catch (e) {
+                releaseQuality?.();
+                currentHls?.destroy();
+                currentHls = null;
+                if (!Hls.isSupported()) {
+                    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                        releaseQuality = bindVideoQuality(video, null, 'quality', 'preferredQualityHeight');
+                        video.src = url;
+                        video.play().catch(() => {});
+                    } else {
+                        showError('当前浏览器不支持 HLS 播放，请更换浏览器');
                     }
+                    return;
                 }
-
-                // 创建新的HLS实例
                 const hls = new Hls(hlsConfig);
                 currentHls = hls;
-                resetQualitySelector();
+                releaseQuality = bindVideoQuality(video, hls, 'quality', 'preferredQualityHeight');
 
                 // 跟踪是否已经显示错误
                 let errorDisplayed = false;
@@ -718,20 +534,16 @@ function initPlayer(videoUrl) {
                 video.disableRemotePlayback = false;
 
                 hls.on(Hls.Events.MANIFEST_PARSED, function () {
-                    updateQualitySelector(hls);
                     video.play().catch(e => {
                     });
                 });
 
-                if (Hls.Events.LEVEL_SWITCHED) {
-                    hls.on(Hls.Events.LEVEL_SWITCHED, function (event, data) {
-                        if (currentQualityLevel !== -1 && data && Number.isInteger(data.level)) {
-                            updateQualitySelectValue(data.level);
-                        }
-                    });
-                }
-
                 hls.on(Hls.Events.ERROR, function (event, data) {
+                    if (hls !== currentHls) return;
+                    if (data.fatal && data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
+                        showError('当前设备不支持此视频编码，请切换播放源或浏览器');
+                        return;
+                    }
                     // 增加错误计数
                     errorCount++;
 
@@ -833,6 +645,15 @@ function initPlayer(videoUrl) {
             }
         }
     }
+
+    art.on('destroy', () => {
+        clearTimeout(hideTimer);
+        document.removeEventListener('mouseout', handleMouseOut);
+        releaseQuality?.();
+        releaseQuality = null;
+        currentHls?.destroy();
+        currentHls = null;
+    });
 
     // 播放器加载完成后初始隐藏工具栏
     art.on('ready', () => {
@@ -1673,7 +1494,7 @@ function renderResourceInfoBar() {
 
     container.innerHTML = `
       <div class="resource-info-bar-left flex">
-        <span>${resourceName}</span>
+        <span id="playingSourceName"></span>
         <span class="resource-info-bar-videos">${currentEpisodes.length} 个视频</span>
       </div>
       <button class="resource-switch-btn flex" id="switchResourceBtn" onclick="showSwitchResourceModal()">
@@ -1683,6 +1504,7 @@ function renderResourceInfoBar() {
         切换资源
       </button>
     `;
+    document.getElementById('playingSourceName').textContent = resourceName;
 }
 
 // 测试视频源速率的函数
@@ -1802,7 +1624,7 @@ async function showSwitchResourceModal() {
     const modalTitle = document.getElementById('modalTitle');
     const modalContent = document.getElementById('modalContent');
 
-    modalTitle.innerHTML = `<span class="break-words">${currentVideoTitle}</span>`;
+    modalTitle.textContent = currentVideoTitle;
     modalContent.innerHTML = '<div style="text-align:center;padding:20px;color:#aaa;grid-column:1/-1;">正在加载资源列表...</div>';
     modal.classList.remove('hidden');
 

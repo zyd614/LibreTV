@@ -17,58 +17,32 @@ function extractEpisodeUrls(playSource) {
 }
 
 function getExplicitQualityScore(text) {
-    const qualityRules = [
-        { pattern: /(?:2160p?|4k|uhd|超高清|蓝光|原盘|hdr|dolby|杜比)/i, score: 5000 },
-        { pattern: /(?:1080p?|fhd|超清)/i, score: 3000 },
-        { pattern: /(?:720p?|hd)/i, score: 2000 },
-        { pattern: /(?:480p?|标清|sd)/i, score: 1000 },
-    ];
-
-    const normalized = String(text || '');
-    return qualityRules.reduce((score, rule) => score + (rule.pattern.test(normalized) ? rule.score : 0), 0);
+    // 分辨率只取最高一项。HDR、蓝光和杜比都不能证明视频是 4K。
+    if (/(?:^|[^0-9])(?:2160p?|4k|uhd)(?![0-9])|超高清/i.test(text)) return 2160;
+    if (/(?:^|[^0-9])1080p?(?![0-9])|fhd|超清/i.test(text)) return 1080;
+    if (/(?:^|[^0-9])720p?(?![0-9])|\bhd\b/i.test(text)) return 720;
+    if (/(?:^|[^0-9])480p?(?![0-9])|\bsd\b|标清/i.test(text)) return 480;
+    return 0;
 }
 
 function pickBestPlaySource(videoDetail) {
-    const playSources = splitPlaySourceList(videoDetail.vod_play_url);
-    if (!playSources.length) {
-        return { episodes: [], sourceIndex: -1, sourceLabel: '' };
-    }
-
+    const playSources = splitPlaySourceList(videoDetail.vod_play_url, true);
     const playFroms = splitPlaySourceList(videoDetail.vod_play_from, true);
     const playNotes = splitPlaySourceList(videoDetail.vod_play_note, true);
-    const fallbackEpisodes = extractEpisodeUrls(playSources[0]);
 
-    const rankedSources = playSources.map((playSource, index) => {
-        const sourceLabel = [playFroms[index], playNotes[index]]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-        const sourceText = `${sourceLabel} ${playSource}`;
-        const qualityScore = getExplicitQualityScore(sourceText);
+    // 同一站点经常同时给出网页播放器和 HLS。优先选播放器能直接读取的线路。
+    const candidates = playSources.map((playSource, index) => {
+        const sourceLabel = [playFroms[index], playNotes[index]].filter(Boolean).join(' ');
+        const episodes = extractEpisodeUrls(playSource);
+        const direct = episodes.some(url => /\.m3u8(?:[?#]|$)/i.test(url));
+        const hls = direct || /m3u8|hls/i.test(playFroms[index] || '');
+        const score = getExplicitQualityScore(sourceLabel) ||
+            getExplicitQualityScore(playSource.split('#', 1)[0].split('?')[0]);
+        return { episodes, sourceIndex: index, sourceLabel, hls, score };
+    }).filter(source => source.episodes.length);
 
-        return {
-            index,
-            sourceLabel,
-            episodes: extractEpisodeUrls(playSource),
-            qualityScore
-        };
-    }).filter(item => item.episodes.length > 0);
-
-    if (!rankedSources.length) {
-        return { episodes: fallbackEpisodes, sourceIndex: 0, sourceLabel: playFroms[0] || '' };
-    }
-
-    const bestSource = rankedSources
-        .filter(item => item.qualityScore > 0)
-        .sort((a, b) => b.qualityScore - a.qualityScore || a.index - b.index)[0];
-
-    const selectedSource = bestSource || rankedSources[0];
-
-    return {
-        episodes: selectedSource.episodes,
-        sourceIndex: selectedSource.index,
-        sourceLabel: selectedSource.sourceLabel
-    };
+    candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || b.score - a.score || a.sourceIndex - b.sourceIndex);
+    return candidates[0] || { episodes: [], sourceIndex: -1, sourceLabel: '' };
 }
 
 // 改进的API请求处理函数

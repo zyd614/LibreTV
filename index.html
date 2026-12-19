@@ -16,27 +16,10 @@
     <script src="libs/tailwindcss.min.js"></script>
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/index.css">
+    <link rel="stylesheet" href="css/live.css?v=c54fa49472">
+    <link rel="stylesheet" href="css/light.css?v=20e7b0406b">
 </head>
 <body class="page-bg text-white">
-    <!-- 将历史记录按钮移到左上角，并缩小尺寸 -->
-    <div class="fixed top-4 left-4 z-10">
-        <button onclick="toggleHistory(event)" class="bg-[#222] hover:bg-[#333] border border-[#333] hover:border-white rounded-lg px-3 py-1.5 transition-colors" aria-label="观看历史">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-        </button>
-    </div>
-
-    <!-- 设置按钮保留在右上角，并缩小尺寸 -->
-    <div class="fixed top-4 right-4 z-10">
-        <button onclick="toggleSettings(event)" class="bg-[#222] hover:bg-[#333] border border-[#333] hover:border-white rounded-lg px-3 py-1.5 transition-colors" aria-label="打开设置">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-            </svg>
-        </button>
-    </div>
-    
     <!-- 历史记录面板 - 标题居中 -->
     <div id="historyPanel" class="history-panel fixed left-0 top-0 h-full bg-[#111] border-r border-[#333] p-6 z-40 transform -translate-x-full transition-transform duration-300" aria-label="观看历史" aria-hidden="true">
         <div class="flex justify-between items-center mb-6">
@@ -180,80 +163,68 @@
         </div>
     </div>
 
-    <div class="container mx-auto px-4 py-8 flex flex-col h-screen">
-        <div class="flex-1 flex flex-col">
-            <!-- 网站标志和口号 -->
-            <header class="text-center mb-2">
-                <div class="flex justify-center items-center mb-4">
-                    <a href="#" onclick="resetToHome(); return false;" class="flex items-center">
-                        <svg class="w-10 h-10 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+    <header class="masthead">
+        <div class="masthead-inner">
+            <h1>
+                <button class="brand" onclick="resetToHome()" aria-label="返回首页">
+                    <svg width="36" height="32" fill="none" viewBox="0 0 36 32" aria-hidden="true">
+                        <path fill="#b6dbcc" d="M0 6.5 26 .5l4 21-26 6z"/>
+                        <rect x="5" y="6" width="30" height="24" rx="3" fill="currentColor"/>
+                        <path d="m16 11 11 7-11 7z" fill="white"/>
+                    </svg>
+                    <span>Libre<span>TV</span></span>
+                </button>
+            </h1>
+            <div id="searchArea" role="search">
+                <div class="query-bar">
+                    <input type="text" id="searchInput" placeholder="搜索电影、电视剧、动漫" autocomplete="off"
+                           aria-label="视频搜索框" oninput="toggleClearButton()">
+                    <button id="clearSearchInput" class="hidden" onclick="clearSearchInput()" aria-label="清空搜索框">×</button>
+                    <button class="submit-search" onclick="search()" aria-label="搜索按钮" title="搜索">
+                        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="10.7" cy="10.7" r="7.3"/><path d="m16 16 5 5"/>
                         </svg>
-                        <h1 class="text-5xl font-bold gradient-text">LibreTV</h1>
-                    </a>
+                    </button>
                 </div>
-                <p class="text-gray-400 mb-8">自由观影，畅享精彩</p>
-            </header>
-            
-
-            <div id="searchArea" class="flex-1 flex flex-col items-center justify-center">
-                <div class="w-full max-w-2xl">
-                    <div class="flex items-stretch mb-3 h-14 shadow-lg rounded-lg overflow-hidden">
-                        <!-- 首页按钮 -->
-                        <button onclick="resetToHome()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors" 
-                                aria-label="返回首页" title="返回首页">
-                            首页
-                        </button>
-                        <!-- 搜索输入 -->
-                        <input type="text" 
-                               id="searchInput" 
-                               class="flex-1 bg-[#111] border-y border-[#333] text-white px-6 py-0 focus:outline-none transition-colors min-w-0" 
-                               placeholder="搜索你喜欢的视频..." 
-                               autocomplete="off"
-                               aria-label="视频搜索框"
-                               oninput="toggleClearButton()">
-                        <!-- 清空按钮 -->
-                        <button id="clearSearchInput" 
-                                class="flex pr-2 bg-[#111] border-y border-[#333] items-center justify-center text-gray-400 hover:text-white hidden"
-                                onclick="clearSearchInput()"
-                                aria-label="清空搜索框"
-                                title="清空搜索框">
-                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-                            </svg>
-                        </button>
-                        <!-- 搜索按钮 -->
-                        <button onclick="search()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors" 
-                                aria-label="搜索按钮">
-                            搜索
-                        </button>
-                    </div>
-                    
-                    <!-- 添加最近搜索记录部分 -->
-                    <div id="recentSearches" class="mt-4 flex flex-wrap gap-2" aria-label="最近搜索记录">
-                        <!-- 这里会动态插入最近的搜索记录 -->
-                    </div>
-                </div>
+                <div id="recentSearches" aria-label="最近搜索记录"></div>
             </div>
-            
+            <nav class="site-tools" aria-label="快捷操作">
+                <button id="openLive" type="button" aria-haspopup="dialog" aria-controls="liveDialog">
+                    <span class="live-signal"></span>电视直播
+                </button>
+                <button onclick="toggleHistory(event)" aria-label="观看历史" title="观看历史">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <span>观看历史</span>
+                </button>
+                <button onclick="toggleSettings(event)" aria-label="打开设置" title="设置">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                </button>
+            </nav>
+        </div>
+    </header>
+    <div class="home-shell container mx-auto flex flex-col">
+        <div class="flex-1 flex flex-col">
             <!-- 豆瓣热门推荐区域: 默认隐藏，现在位于搜索区域下方，调整宽度 -->
-            <div id="doubanArea" class="w-full my-8 hidden">
+            <div id="doubanArea" class="w-full hidden">
                 <div class="mx-auto max-w-screen-xl px-2">
                     <!-- 改进标题和标签区域布局 -->
                     <div class="mb-4">
                         <!-- 标题和刷新按钮一行 -->
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center">
-                                <h2 class="text-xl font-bold text-white mr-4">豆瓣热门</h2>
+                                <h2>豆瓣热门</h2>
                                 <!-- 添加电影/电视剧切换开关 -->
-                                <div class="flex items-center bg-[#222] rounded-full p-1">
+                                <div class="media-switch">
                                     <button id="douban-movie-toggle" class="px-3 py-1 text-sm rounded-full bg-pink-600 text-white">电影</button>
                                     <button id="douban-tv-toggle" class="px-3 py-1 text-sm rounded-full text-gray-300 hover:text-white">电视剧</button>
                                 </div>
                             </div>
-                            <button id="douban-refresh" class="text-sm px-3 py-1 bg-pink-600 hover:bg-pink-700 text-white rounded-lg flex items-center gap-1">
+                            <button id="douban-refresh" class="text-sm flex items-center gap-1">
                                 <span>换一批</span>
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -267,21 +238,23 @@
                     </div>
                     
                     <!-- 推荐内容 -->
-                    <div id="douban-results" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3"></div>
+                    <div id="douban-results" class="grid"></div>
                 </div>
             </div>
             
             <!-- 搜索结果：初始隐藏 -->
             <div id="resultsArea" class="w-full hidden">
                 <div class="mx-auto max-w-7xl px-2"> <!-- 添加最大宽度限制并居中 -->
-                    <div class="flex justify-end items-center mb-4">
-                        <div class="text-sm text-gray-400">
+                    <div class="flex justify-between gap-3 items-center mb-4 text-sm text-gray-400">
+                        <span id="searchProgress" class="truncate" role="status"></span>
+                        <div class="whitespace-nowrap">
                             <span id="searchResultsCount">0</span> 个结果
                         </div>
                     </div>
                     <!-- 修改网格布局以适应大一些的横向卡片 -->
-                    <div id="results" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                        <!-- 结果将在这里动态生成 -->
+                    <div id="results" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+                    <div class="text-center mt-5">
+                        <button id="moreResults" hidden class="bg-gray-800 hover:bg-gray-700 px-6 py-2 rounded-lg">加载更多</button>
                     </div>
                 </div>
             </div>
@@ -391,6 +364,35 @@
         </div>
     </div>
 
+    <dialog id="liveDialog" aria-labelledby="liveHeading">
+        <header class="live-top">
+            <h2 id="liveHeading"><span class="live-signal"></span>电视直播</h2>
+            <button id="closeLive" type="button" aria-label="关闭直播" autofocus>×</button>
+        </header>
+        <div class="live-layout">
+            <section class="live-stage">
+                <div class="live-picture">
+                    <video id="liveVideo" controls playsinline preload="none"></video>
+                    <div id="liveNotice" role="status" hidden>
+                        <span id="liveMessage"></span>
+                        <button id="liveRetry" type="button" hidden>重新连接</button>
+                    </div>
+                </div>
+                <div class="live-meta">
+                    <div class="live-info">
+                        <strong id="liveName"></strong>
+                        <span id="liveResolution" title="实际播放分辨率"></span>
+                    </div>
+                    <label id="liveControl">画质<select id="liveSelect" aria-label="直播画质"></select></label>
+                </div>
+            </section>
+            <section class="live-guide" aria-label="频道列表">
+                <nav id="liveGroups" aria-label="频道分类"></nav>
+                <div id="liveList"></div>
+            </section>
+        </div>
+    </dialog>
+
     <!-- JSON-LD 结构化数据 -->
     <script type="application/ld+json">
     {
@@ -413,15 +415,15 @@
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js"></script>
+    <script src="js/config.js?v=d5e141b616"></script>
     <script src="js/proxy-auth.js"></script>
     <script src="js/customer_site.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/api.js"></script>
-    <script src="js/douban.js"></script>
-    <script src="js/password.js"></script>
-    <script src="js/search.js?v=39f45a3"></script>
-    <script src="js/app.js?v=39f45a3"></script>
+    <script src="js/ui.js?v=a93bc6fee3"></script>
+    <script src="js/api.js?v=5bb72f6c30"></script>
+    <script src="js/douban.js?v=59063734ab"></script>
+    <script src="js/password.js?v=194e0c4afb"></script>
+    <script src="js/search.js?v=13acb5cea9"></script>
+    <script src="js/app.js?v=4a14b7bce1"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js"></script>
@@ -440,6 +442,8 @@
     <script src="js/version-check.js"></script>
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
-    <script src="js/index-page.js"></script>
+    <script src="js/index-page.js?v=62a5d120ed"></script>
+    <script src="js/quality.js?v=4d6599a7f3"></script>
+    <script src="js/live.js?v=363fdc28a6"></script>
 </body>
 </html>

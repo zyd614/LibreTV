@@ -76,3 +76,21 @@ test('自定义源兼容全角及大小写，分页失败保留前页', async ()
     assert.equal(hits[0].source_code, 'custom_0');
     assert.equal(hits[0].api_url, 'https://example.org/vod/');
 });
+
+test('emit the first batch without waiting for later pages, and stop when cancelled', async () => {
+    const { search, requests } = mockSearch([
+        { pagecount: 30, list: [{ vod_id: 7, vod_name: '奥特曼' }, { vod_id: 9, vod_name: '101忠狗' }] }
+    ]);
+    const request = new AbortController();
+    const pages = [];
+    await search('bfzy', '奥特曼', {
+        signal: request.signal,
+        onPage(items) {
+            pages.push(...items);
+            request.abort();
+        }
+    });
+    assert.equal(pages[0].vod_name, '奥特曼');
+    assert.equal(pages.length, 1);
+    assert.equal(requests.length, 1);
+});

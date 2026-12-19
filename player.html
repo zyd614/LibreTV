@@ -15,6 +15,7 @@
     <script src="js/version-check.js"></script>
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/player.css">
+    <link rel="stylesheet" href="css/light.css?v=20e7b0406b">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -118,6 +119,7 @@
                 
                 <!-- 把各种功能按钮放在右侧 - 在小屏幕上各自占一行 -->
                 <div class="flex flex-wrap justify-end gap-2">
+                    <span id="qualityResolution" class="self-center text-sm text-cyan-300" title="实际播放分辨率"></span>
                     <!-- 画质选择 -->
                     <div id="qualityControl" class="items-center gap-1 flex-shrink-0" style="display: none;">
                         <span class="text-gray-400 text-sm whitespace-nowrap">画质</span>
@@ -231,17 +233,18 @@
         window._jsSha256 = window.sha256;
     </script>
     
-    <script src="libs/hls.min.js" crossorigin="anonymous"></script>
-    <script src="libs/artplayer.min.js" crossorigin="anonymous"></script>
+    <script src="libs/hls.min.js?v=1.7.5" crossorigin="anonymous"></script>
+    <script src="libs/artplayer.min.js?v=5.4.0" crossorigin="anonymous"></script>
 
-    <script src="js/config.js"></script>
+    <script src="js/config.js?v=d5e141b616"></script>
     <script src="js/proxy-auth.js"></script>
     <script src="js/customer_site.js"></script>
-    <script src="js/password.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/api.js"></script>
-    <script src="js/search.js?v=39f45a3"></script>
-    <script src="js/player.js"></script>
+    <script src="js/password.js?v=194e0c4afb"></script>
+    <script src="js/ui.js?v=a93bc6fee3"></script>
+    <script src="js/api.js?v=5bb72f6c30"></script>
+    <script src="js/search.js?v=13acb5cea9"></script>
+    <script src="js/quality.js?v=4d6599a7f3"></script>
+    <script src="js/player.js?v=e599c9a3b8"></script>
 
     <script>
         // 创建全局环境变量对象

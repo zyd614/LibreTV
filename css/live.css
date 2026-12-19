@@ -1,0 +1,100 @@
+#openLive, .live-top, #liveHeading, .live-meta, #liveControl, #liveList > * {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.live-signal {
+    width: 7px;
+    height: 7px;
+    background: #ff506e;
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px #ff506e21;
+}
+body:has(#liveDialog[open]) { overflow: hidden; }
+#liveDialog {
+    color-scheme: light;
+    width: min(1200px, 96vw);
+    max-height: 94dvh;
+    margin: auto;
+    background: #fff;
+    color: #152843;
+    border-radius: 20px;
+    border: 1px solid #e6edf8;
+    box-shadow: 0 26px 100px #0b255447;
+    padding: 0;
+}
+#liveDialog::backdrop { background: rgb(18 34 64 / 55%); }
+.live-top, .live-meta { justify-content: space-between; padding: 14px 20px; }
+.live-top { border-bottom: 1px solid #dde5f0; }
+#liveHeading { font-size: 18px; font-weight: 650; gap: 13px; }
+#closeLive {
+    background: #edf2fa;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font: 23px/1 sans-serif;
+    color: #465e81;
+}
+#closeLive:hover { background: #dce7fa; }
+.live-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+.live-stage { min-width: 0; align-self: center; }
+.live-picture { background: #000; position: relative; }
+#liveVideo { display: block; width: 100%; aspect-ratio: 16/9; max-height: 67dvh; }
+#liveNotice:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    padding: 20px;
+    background: #050911eb;
+    font-size: 14px;
+    color: #c6d3e2;
+    text-align: center;
+}
+#liveRetry { color: #65dafa; margin-top: 12px; padding: 6px 12px; }
+.live-info { display: grid; gap: 4px; min-height: 46px; }
+#liveName { font-size: 16px; }
+#liveResolution { font-size: 12px; color: #215eda; font-variant-numeric: tabular-nums; }
+#liveControl { display: none; color: #485e7b; font-size: 13px; }
+#liveSelect { padding: 8px; max-width: 142px; color: #173970; background: #eaf1fc; border-radius: 8px; }
+.live-guide { contain: size; display: flex; flex-direction: column; background: #f5f8fe; min-height: 0; }
+#liveGroups { display: flex; gap: 2px; padding: 12px 8px; border-bottom: 1px solid #e0e8f3; }
+#liveGroups button {
+    flex: 1;
+    font-size: 14px;
+    padding: 6px 0;
+    border-radius: 8px;
+    color: #536483;
+}
+#liveGroups [aria-pressed=true] { background: #dfeaff; color: #1d54d0; }
+#liveList { height: 0; flex: 1; overflow-y: auto; padding: 8px; overscroll-behavior: contain; scrollbar-color: #bccbe3 transparent; }
+#liveList > * {
+    width: 100%;
+    border-radius: 10px;
+    padding: 13px 10px;
+    text-align: left;
+    font-size: 14px;
+    color: #1e3352;
+}
+#liveList > *:hover { background: #e8effa; }
+#liveList [aria-current=true] { color: #1456da; background: #dfebff; }
+#liveList small { color: #657893; font-size: 12px; margin-left: auto; }
+#liveList small.uhd { color: #865409; background: #ffedc7; padding: 0 6px; border-radius: 4px; font-weight: 700; }
+#liveList .number { color: #6f819c; font-size: 12px; font-variant-numeric: tabular-nums; width: 22px; }
+@media (max-width: 850px) {
+    #liveDialog { width: 96vw; max-width: none; border-radius: 14px; }
+    .live-layout { display: flex; flex-direction: column; height: min(82dvh, 870px); }
+    .live-stage { width: 100%; }
+    .live-top, .live-meta { padding: 9px 14px; }
+    #liveVideo { max-height: 42dvh; }
+    .live-guide { flex: 1; }
+    #liveGroups { padding: 8px 6px; }
+    #liveControl { font-size: 12px; }
+    #liveSelect { max-width: 110px; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+    .live-layout { display: grid; grid-template-columns: minmax(0, 1fr) 282px; height: auto; }
+    #liveVideo { max-height: 54dvh; }
+    .live-top, .live-meta { padding: 6px 12px; }
+}

@@ -51,7 +51,7 @@ function saveUserTags() {
 let doubanMovieTvCurrentSwitch = 'movie';
 let doubanCurrentTag = '热门';
 let doubanPageStart = 0;
-const doubanPageSize = 16; // 一次显示的项目数量
+const doubanPageSize = 18; // 一次显示的项目数量
 
 // 初始化豆瓣功能
 function initDouban() {
@@ -105,11 +105,6 @@ function initDouban() {
     
     // 换一批按钮事件监听
     setupDoubanRefreshBtn();
-    
-    // 初始加载热门内容
-    if (localStorage.getItem('doubanEnabled') === 'true') {
-        renderRecommend(doubanCurrentTag, doubanPageSize, doubanPageStart);
-    }
 }
 
 // 根据设置更新豆瓣区域的显示状态
@@ -122,7 +117,7 @@ function updateDoubanVisibility() {
         !document.getElementById('resultsArea').classList.contains('hidden');
     
     // 只有在启用且没有搜索结果显示时才显示豆瓣区域
-    if (isEnabled && !isSearching) {
+    if (isEnabled && !isSearching && window.isPasswordVerified?.() && !window.isPasswordRequired?.()) {
         doubanArea.classList.remove('hidden');
         // 如果豆瓣结果为空，重新加载
         if (document.getElementById('douban-results').children.length === 0) {
@@ -133,71 +128,9 @@ function updateDoubanVisibility() {
     }
 }
 
-// 只填充搜索框，不执行搜索，让用户自主决定搜索时机
-function fillSearchInput(title) {
-    if (!title) return;
-    
-    // 安全处理标题，防止XSS
-    const safeTitle = title
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    
-    const input = document.getElementById('searchInput');
-    if (input) {
-        input.value = safeTitle;
-        
-        // 聚焦搜索框，便于用户立即使用键盘操作
-        input.focus();
-        
-        // 显示一个提示，告知用户点击搜索按钮进行搜索
-        showToast('已填充搜索内容，点击搜索按钮开始搜索', 'info');
-    }
-}
-
-// 填充搜索框并执行搜索
-function fillAndSearch(title) {
-    if (!title) return;
-    
-    // 安全处理标题，防止XSS
-    const safeTitle = title
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    
-    const input = document.getElementById('searchInput');
-    if (input) {
-        input.value = safeTitle;
-        search(); // 使用已有的search函数执行搜索
-        
-        // 同时更新浏览器URL，使其反映当前的搜索状态
-        try {
-            // 使用URI编码确保特殊字符能够正确显示
-            const encodedQuery = encodeURIComponent(safeTitle);
-            // 使用HTML5 History API更新URL，不刷新页面
-            window.history.pushState(
-                { search: safeTitle }, 
-                `搜索: ${safeTitle} - LibreTV`, 
-                `/s=${encodedQuery}`
-            );
-            // 更新页面标题
-            document.title = `搜索: ${safeTitle} - LibreTV`;
-        } catch (e) {
-            console.error('更新浏览器历史失败:', e);
-        }
-    }
-}
-
 // 填充搜索框，确保豆瓣资源API被选中，然后执行搜索
-async function fillAndSearchWithDouban(title) {
+function fillAndSearchWithDouban(title) {
     if (!title) return;
-    
-    // 安全处理标题，防止XSS
-    const safeTitle = title
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    
     // 确保豆瓣资源API被选中
     if (typeof selectedAPIs !== 'undefined' && !selectedAPIs.includes('dbzy')) {
         // 在设置中勾选豆瓣资源API复选框
@@ -227,25 +160,8 @@ async function fillAndSearchWithDouban(title) {
     // 填充搜索框并执行搜索
     const input = document.getElementById('searchInput');
     if (input) {
-        input.value = safeTitle;
-        await search(); // 使用已有的search函数执行搜索
-        
-        // 更新浏览器URL，使其反映当前的搜索状态
-        try {
-            // 使用URI编码确保特殊字符能够正确显示
-            const encodedQuery = encodeURIComponent(safeTitle);
-            // 使用HTML5 History API更新URL，不刷新页面
-            window.history.pushState(
-                { search: safeTitle }, 
-                `搜索: ${safeTitle} - LibreTV`, 
-                `/s=${encodedQuery}`
-            );
-            // 更新页面标题
-            document.title = `搜索: ${safeTitle} - LibreTV`;
-        } catch (e) {
-            console.error('更新浏览器历史失败:', e);
-        }
-
+        input.value = title;
+        search();
         if (window.innerWidth <= 768) {
           window.scrollTo({
               top: 0,
@@ -326,14 +242,13 @@ function renderDoubanTags(tags) {
     // 清空标签容器
     tagContainer.innerHTML = '';
 
-    // 先添加标签管理按钮
+    // 标签管理入口
     const manageBtn = document.createElement('button');
     manageBtn.className = 'py-1.5 px-3.5 rounded text-sm font-medium transition-all duration-300 bg-[#1a1a1a] text-gray-300 hover:bg-pink-700 hover:text-white border border-[#333] hover:border-white';
     manageBtn.innerHTML = '<span class="flex items-center"><svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>管理标签</span>';
     manageBtn.onclick = function() {
         showTagManageModal();
     };
-    tagContainer.appendChild(manageBtn);
 
     // 添加所有标签
     currentTags.forEach(tag => {
@@ -363,6 +278,7 @@ function renderDoubanTags(tags) {
         
         tagContainer.appendChild(btn);
     });
+    tagContainer.appendChild(manageBtn);
 }
 
 // 设置换一批按钮事件
@@ -407,7 +323,9 @@ function fetchDoubanTags() {
 }
 
 // 渲染热门推荐内容
+let recommendationRequest = 0;
 function renderRecommend(tag, pageLimit, pageStart) {
+    const request = ++recommendationRequest;
     const container = document.getElementById("douban-results");
     if (!container) return;
 
@@ -421,6 +339,7 @@ function renderRecommend(tag, pageLimit, pageStart) {
     `;
 
     container.classList.add("relative");
+    container.querySelector('.absolute.inset-0.z-10')?.remove();
     container.insertAdjacentHTML('beforeend', loadingOverlayHTML);
     
     const target = `https://movie.douban.com/j/search_subjects?type=${doubanMovieTvCurrentSwitch}&tag=${tag}&sort=recommend&page_limit=${pageLimit}&page_start=${pageStart}`;
@@ -428,9 +347,10 @@ function renderRecommend(tag, pageLimit, pageStart) {
     // 使用通用请求函数
     fetchDoubanData(target)
         .then(data => {
-            renderDoubanCards(data, container);
+            if (request === recommendationRequest) renderDoubanCards(data, container);
         })
         .catch(error => {
+            if (request !== recommendationRequest) return;
             console.error("获取豆瓣数据失败：", error);
             container.innerHTML = `
                 <div class="col-span-full text-center py-8">
@@ -499,25 +419,6 @@ async function fetchDoubanData(url) {
     }
 }
 
-function escapeDoubanInlineJsValue(value) {
-    return String(value || '')
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/\r/g, '\\r')
-        .replace(/\n/g, '\\n')
-        .replace(/</g, '\\x3C')
-        .replace(/>/g, '\\x3E');
-}
-
-function escapeDoubanHtmlAttribute(value) {
-    return String(value || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
 // 抽取渲染豆瓣卡片的逻辑到单独函数
 function renderDoubanCards(data, container) {
     // 创建文档片段以提高性能
@@ -534,51 +435,37 @@ function renderDoubanCards(data, container) {
     } else {
         // 循环创建每个影视卡片
         data.subjects.forEach(item => {
-            const card = document.createElement("div");
-            card.className = "bg-[#111] hover:bg-[#222] transition-all duration-300 rounded-lg overflow-hidden flex flex-col transform hover:scale-105 shadow-md hover:shadow-lg";
-            
-            // 生成卡片内容，确保安全显示（防止XSS）
-            const safeTitle = item.title
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
-            
-            const safeRate = (item.rate || "暂无")
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
-            
-            // 处理图片URL
-            // 1. 直接使用豆瓣图片URL (添加no-referrer属性)
-            const originalCoverUrl = item.cover || '';
-            const safeCoverAttr = escapeDoubanHtmlAttribute(originalCoverUrl);
-            const safeCoverUrl = escapeDoubanInlineJsValue(originalCoverUrl);
-            
-            // 为不同设备优化卡片布局
-            card.innerHTML = `
-                <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                    <img src="${safeCoverAttr}" alt="${safeTitle}" 
-                        class="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
-                        onerror="window.loadProxiedImage ? window.loadProxiedImage(this, '${safeCoverUrl}') : (this.onerror=null);"
-                        loading="lazy" referrerpolicy="no-referrer">
-                    <div class="absolute inset-0 bg-gradient-to-t from-black to-transparent opacity-60"></div>
-                    <div class="absolute bottom-2 left-2 bg-black/70 text-white text-xs px-2 py-1 rounded-sm">
-                        <span class="text-yellow-400">★</span> ${safeRate}
-                    </div>
-                    <div class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded-sm hover:bg-[#333] transition-colors">
-                        <a href="${item.url}" target="_blank" rel="noopener noreferrer" title="在豆瓣查看" onclick="event.stopPropagation();">
-                            🔗
-                        </a>
-                    </div>
-                </div>
-                <div class="p-2 text-center bg-[#111]">
-                    <button onclick="fillAndSearchWithDouban('${safeTitle}')" 
-                            class="text-sm font-medium text-white truncate w-full hover:text-pink-400 transition"
-                            title="${safeTitle}">
-                        ${safeTitle}
-                    </button>
-                </div>
-            `;
-            
+            if (!item.title) return;
+            const card = document.createElement('article');
+            card.className = 'film';
+            card.innerHTML = '<div class="poster"><img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' +
+                '<div class="rating"><span>★</span></div></div><button class="truncate w-full"></button>';
+            const poster = card.querySelector('.poster');
+            const image = card.querySelector('img');
+            if (/^https?:\/\//i.test(item.cover)) {
+                image.onerror = () => window.loadProxiedImage?.(image, item.cover);
+                image.src = item.cover;
+            } else image.remove();
+            const rating = card.querySelector('.rating');
+            if (item.rate) {
+                rating.append(String(item.rate));
+                card.append(rating);
+            }
+            else rating.remove();
+            if (/^https?:\/\/(?:movie\.)?douban\.com\//i.test(item.url)) {
+                const link = document.createElement('a');
+                link.href = item.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.title = '在豆瓣查看';
+                link.textContent = '↗';
+                link.className = 'douban-link';
+                link.onclick = event => event.stopPropagation();
+                poster.append(link);
+            }
+            const btn = card.querySelector('button');
+            btn.title = btn.textContent = item.title;
+            btn.onclick = poster.onclick = () => fillAndSearchWithDouban(item.title);
             fragment.appendChild(card);
         });
     }
@@ -595,7 +482,7 @@ function resetToHome() {
 }
 
 // 加载豆瓣首页内容
-document.addEventListener('DOMContentLoaded', initDouban);
+document.addEventListener('DOMContentLoaded', () => setTimeout(initDouban, 0));
 
 // 显示标签管理模态框
 function showTagManageModal() {
