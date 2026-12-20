@@ -555,6 +555,7 @@ async function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
                 const videoDetails = await response.json();
 
                 if (videoDetails && videoDetails.episodes && videoDetails.episodes.length > 0) {
+                    FilmInfo.save(historyItem.sourceName, historyItem.vod_id, videoDetails.videoInfo);
                     const oldEpisodeCount = episodesList.length;
                     episodesList = videoDetails.episodes;
                     syncSuccessful = true;

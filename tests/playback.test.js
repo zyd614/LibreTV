@@ -72,3 +72,37 @@ test('the player password prompt works without home-only elements', () => {
     page.showPasswordModal();
     assert.equal(modal.style.display, 'flex');
 });
+
+test('film details stay with the same source and ID, without saving playback links', () => {
+    const cache = new Map();
+    const storage = { getItem: key => cache.get(key) ?? null, setItem: (key, value) => cache.set(key, value) };
+    const info = vm.runInNewContext(js('film-info') + '\nFilmInfo', { sessionStorage: storage });
+    info.save('bfzy', 42, { desc: '<p>春天&nbsp;的故事</p>', year: '2026' }, {
+        vod_pic: 'https://example.org/cover.jpg',
+        vod_play_url: 'https://example.org/test.m3u8',
+        vod_actor: '主演'
+    });
+    const film = info.load('bfzy', '42');
+    assert.equal(film.cover, 'https://example.org/cover.jpg');
+    assert.equal(film.desc, '春天 的故事');
+    assert.equal(film.actor, '主演');
+    assert.equal(film.year, '2026');
+    assert.equal(info.load('bfzy', '41'), null);
+    assert.equal(info.load('other', '42'), null);
+    assert.equal(JSON.stringify(film).includes('m3u8'), false);
+});
+
+test('legacy watch links preserve episode and query parameters and immediately replace the redirect page', () => {
+    const params = new URLSearchParams({
+        title: 'A & B', index: '4', url: 'https://example.org/movie.m3u8?x=1&y=2'
+    });
+    let destination;
+    vm.runInNewContext(js('watch'), {
+        URL,
+        location: { origin: 'https://local.test', search: '?' + params, replace: url => { destination = new URL(url); } },
+        document: { referrer: 'https://local.test/s=test', getElementById: () => ({}) }
+    });
+    assert.equal(destination.pathname, '/player.html');
+    for (const [key, value] of params) assert.equal(destination.searchParams.get(key), value);
+    assert.equal(decodeURIComponent(destination.searchParams.get('returnUrl')), 'https://local.test/s=test');
+});

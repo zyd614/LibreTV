@@ -812,7 +812,7 @@ function createSearchCard(item) {
         </div>`;
     const card = template.content.firstElementChild;
     if (item.api_url) card.dataset.apiUrl = item.api_url;
-    card.onclick = () => showDetails(String(item.vod_id).replace(/[^\w-]/g, ''), item.vod_name, item.source_code);
+    card.onclick = () => showDetails(String(item.vod_id).replace(/[^\w-]/g, ''), item.vod_name, item.source_code, item);
     const image = card.querySelector('img');
     if (image) image.onerror = () => window.loadProxiedImage?.(image, item.vod_pic);
     return card;
@@ -863,7 +863,7 @@ function hookInput() {
 document.addEventListener('DOMContentLoaded', hookInput);
 
 // 显示详情 - 修改为支持自定义API
-async function showDetails(id, vod_name, sourceCode) {
+async function showDetails(id, vod_name, sourceCode, item = {}) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -909,6 +909,7 @@ async function showDetails(id, vod_name, sourceCode) {
         const data = await response.json();
 
         const modal = document.getElementById('modal');
+        if (data.episodes?.length) FilmInfo.save(sourceCode, id, data.videoInfo, item);
         if (data.videoInfo) {
             for (const key of ['source_name', 'type', 'year', 'area', 'director', 'actor', 'remarks']) {
                 data.videoInfo[key] = escapeSearchHtmlAttribute(data.videoInfo[key]);
@@ -999,7 +1000,7 @@ async function showDetails(id, vod_name, sourceCode) {
     }
 }
 
-// 更新播放视频函数，修改为使用/watch路径而不是直接打开player.html
+// 直接进入播放页，保留当前搜索地址。
 function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
@@ -1010,15 +1011,16 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     }
 
     // 获取当前路径作为返回页面
-    let currentPath = window.location.href;
+    const currentPath = window.location.href;
 
-    // 构建播放页面URL，使用watch.html作为中间跳转页
-    let watchUrl = `watch.html?id=${vodId || ''}&source=${sourceCode || ''}&url=${encodeURIComponent(url)}&index=${episodeIndex}&title=${encodeURIComponent(vod_name || '')}`;
-
-    // 添加返回URL参数
-    if (currentPath.includes('index.html') || currentPath.endsWith('/')) {
-        watchUrl += `&back=${encodeURIComponent(currentPath)}`;
-    }
+    const params = new URLSearchParams({
+        id: vodId || '',
+        source: sourceCode || '',
+        url,
+        index: episodeIndex,
+        title: vod_name || '',
+        returnUrl: encodeURIComponent(currentPath)
+    });
 
     // 保存当前状态到localStorage
     try {
@@ -1034,7 +1036,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     }
 
     // 在当前标签页中打开播放页面
-    window.location.href = watchUrl;
+    window.location.href = 'player.html?' + params;
 }
 
 // 弹出播放器页面

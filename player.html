@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh" style="background:#111516;color-scheme:dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="same-origin">
+    <meta name="theme-color" content="#111516">
     <title>LibreTV 播放器</title>
 
     <!-- Favicon -->
@@ -14,30 +15,25 @@
     <script src="libs/tailwindcss.min.js"></script>
     <script src="js/version-check.js"></script>
     <link rel="stylesheet" href="css/styles.css">
-    <link rel="stylesheet" href="css/player.css">
-    <link rel="stylesheet" href="css/light.css?v=da22131dfe">
+    <link rel="stylesheet" href="css/player.css?v=3dd7fc21ec">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 </head>
 <body>
-    <header class="player-header-fixed p-4 flex items-center border-b border-[#333] gap-2">
-        <div class="flex items-center min-w-0">
-            <button id="homeButton" type="button" class="flex items-center min-w-0 cursor-pointer home-button">
-                <svg class="w-8 h-8 mr-2 text-[#00ccff] logo-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-                </svg>
-                <h1 class="text-xl font-bold gradient-text logo-text">LibreTV</h1>
-            </button>
-        </div>
-        <h2 id="videoTitle" class="text-xl font-semibold flex-1 text-center overflow-x-auto whitespace-nowrap truncate custom-title-scroll"></h2>
-        <a href="#" id="goBack" onclick="goBack(event)" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center min-w-0 home-btn">
-            <svg class="w-5 h-5 mr-1" viewBox="0 0 24 24" fill="#ffffff" xmlns="http://www.w3.org/2000/svg">
-                <path d="M5.25 11h15a1.5 1.5 0 1 1 0 3H5.25a1.5 1.5 0 0 1 0-3z"/>
-                <path d="M5.55 12 11.3 17.3a1.5 1.5 0 1 1-2.12 2.12L3 12l6.18-6.18a1.5 1.5 0 1 1 2.12 2.12L5.55 12z"/>
+    <header class="cinema-header">
+        <button id="homeButton" type="button" aria-label="LibreTV 首页">
+            <svg width="32" height="28" fill="none" viewBox="0 0 36 32" aria-hidden="true">
+                <path fill="#4a6a60" d="M0 6.5 26 .5l4 21-26 6z"/>
+                <rect x="5" y="6" width="30" height="24" rx="3" fill="currentColor"/>
+                <path d="m16 11 11 7-11 7z" fill="#111516"/>
             </svg>
-            <span class="home-btn-text">上一页</span>
+            <span>Libre<span>TV</span></span>
+        </button>
+        <a href="/" id="goBack" onclick="goBack(event)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            返回上一页
         </a>
     </header>
 
@@ -59,112 +55,82 @@
         </div>
     </div>
 
-    <main class="container mx-auto px-4 py-4">        <!-- 视频播放区 -->
-        <div id="playerContainer" class="player-container mb-4">
-            <div class="relative">
-                <div id="player" class="player-placeholder">
-                    <!-- Initial loading state before JavaScript loads -->
-                    <div class="player-loading-overlay">
-                        <div class="player-loading-spinner"></div>
-                        <div class="player-loading-text" id="loading-title">正在加载视频...</div>
-                    </div>
-                </div>
-                <div class="loading-container" id="player-loading" style="display: none;">
+    <main class="theater">
+        <section class="screen-column" aria-label="影片播放">
+            <div id="playerContainer" class="player-container">
+                <div id="player" class="player-placeholder"></div>
+                <div class="loading-container" id="player-loading" role="status">
                     <div class="loading-spinner"></div>
-                    <div>正在加载视频...</div>
+                    <span>正在加载视频…</span>
                 </div>
-                <div class="error-container" id="error">
-                    <div class="error-icon">⚠️</div>
+                <div class="error-container" id="error" role="alert">
                     <div id="error-message">视频加载失败</div>
-                    <div class="error-message-sub">请尝试其他视频源或稍后重试</div>
+                    <button class="retry-source" onclick="showSwitchResourceModal()">切换资源</button>
                 </div>
             </div>
-        </div>
-
-        <!-- 源信息 -->
-        <div class="player-container flex justify-between py-2 px-4 mb-2 bg-gray-700" id="resourceInfoBarContainer">
-            <!-- 资源信息卡片、切换按钮、视频数将由JS动态渲染 -->
-        </div>
-
-        <!-- 集数导航 -->
-        <div class="player-container">
-            <div class="flex justify-between items-center my-4">
-                <button onclick="playPreviousEpisode()" id="prevButton" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors">
-                    <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+            <div class="screen-tools">
+                <span id="qualityResolution" title="实际播放分辨率"></span>
+                <label id="qualityControl" style="display:none">画质
+                    <select id="qualitySelect" aria-label="选择画质">
+                        <option value="-1">自动</option>
+                    </select>
+                </label>
+                <div class="tool-spacer"></div>
+                <button type="button" id="copyVideo" onclick="copyLinks()" title="复制播放链接">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M9 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM15 2H5a2 2 0 0 0-2 2v12"/>
                     </svg>
-                    上一集
+                    <span>复制链接</span>
                 </button>
-                <span class="text-gray-400" id="episodeInfo">加载中...</span>
-                <button onclick="playNextEpisode()" id="nextButton" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors">
-                    下一集
-                    <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                <button id="lockToggle" type="button" onclick="toggleControlsLock()" title="锁定控制" aria-label="锁定控制">
+                    <svg id="lockIcon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M15 11V7a3 3 0 0 0-6 0v4m-3 0h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z"/>
                     </svg>
                 </button>
             </div>
-        </div>
-
-        <!-- 添加自动播放开关和排序按钮 -->
-        <div class="player-container mb-2">
-            <div class="flex flex-wrap justify-end items-center gap-2">
-                <!-- 自动连播开关 - 分组到左边 -->
-                <div class="flex items-center gap-1 flex-shrink-0 mr-auto">
-                    <span class="text-gray-400 text-sm whitespace-nowrap">自动连播</span>
-                    <label class="switch">
-                        <input type="checkbox" id="autoplayToggle">
-                        <span class="slider"></span>
+        </section>
+        <aside class="film-panel" aria-label="影片资料与选集">
+            <div class="film-overview">
+                <img id="filmCover" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+                <div>
+                    <h1 id="videoTitle"></h1>
+                    <p id="filmMeta" hidden></p>
+                    <p id="filmStatus" hidden></p>
+                </div>
+            </div>
+            <div class="source-line" id="resourceInfoBarContainer">
+                <span id="playingSourceName"></span>
+                <button id="switchResourceBtn" onclick="showSwitchResourceModal()">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4"/></svg>
+                    切换资源
+                </button>
+            </div>
+            <section id="episodePanel" hidden>
+                <div class="episode-tools">
+                    <h2>选集</h2>
+                    <span id="episodeInfo"></span>
+                    <button onclick="toggleEpisodeOrder()" id="orderButton">
+                        <svg id="orderIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h8M5 10h6M5 15h4M17 4v16m-4-4 4 4 4-4"/></svg>
+                        <span id="orderText">倒序</span>
+                    </button>
+                </div>
+                <div id="episodesGrid"><div id="episodesList"></div></div>
+                <div class="episode-nav">
+                    <button id="prevButton" onclick="playPreviousEpisode()">上一集</button>
+                    <button id="nextButton" onclick="playNextEpisode()">下一集</button>
+                    <label class="auto-next">自动连播
+                        <span class="switch"><input type="checkbox" id="autoplayToggle"><span class="slider"></span></span>
                     </label>
                 </div>
-                
-                <!-- 把各种功能按钮放在右侧 - 在小屏幕上各自占一行 -->
-                <div class="flex flex-wrap justify-end gap-2">
-                    <span id="qualityResolution" class="self-center text-sm text-cyan-300" title="实际播放分辨率"></span>
-                    <!-- 画质选择 -->
-                    <div id="qualityControl" class="items-center gap-1 flex-shrink-0" style="display: none;">
-                        <span class="text-gray-400 text-sm whitespace-nowrap">画质</span>
-                        <select id="qualitySelect" aria-label="选择画质" title="选择画质" class="h-8 max-w-[120px] bg-[#222] hover:bg-[#333] border border-[#333] text-white text-sm rounded-lg px-2 py-1 outline-none transition-colors">
-                            <option value="-1">自动</option>
-                        </select>
-                    </div>
-
-                    <!-- 倒序排列按钮 -->
-                    <button onclick="toggleEpisodeOrder()" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" id="orderIcon" viewBox="0 0 20 20" fill="currentColor">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
-                        </svg>
-                        <span id="orderText">倒序排列</span>
-                    </button>
-                    
-                    <!-- 复制链接按钮 -->
-                    <button title="复制播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 012-2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                        </svg>
-                    </button>
-                    
-                    <!-- 锁定控制按钮 - 始终显示在最右侧 -->
-                    <button id="lockToggle" onclick="toggleControlsLock()" title="锁定控制" 
-                            class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition flex-shrink-0">
-                        <svg id="lockIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <!-- 默认状态：未锁图标 -->
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z" />
-                        </svg>
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 集数网格 -->
-        <div class="player-container">
-            <div class="episode-grid" id="episodesGrid">
-                <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2" id="episodesList">
-                    <!-- 集数将在这里动态加载 -->
-                    <div class="col-span-full text-center text-gray-400 py-8">加载中...</div>
-                </div>
-            </div>
-        </div>
+            </section>
+            <section class="film-info" id="filmInfo" hidden>
+                <h2>影片介绍</h2>
+                <p id="filmSynopsis" hidden></p>
+                <button type="button" id="expandSynopsis" aria-expanded="false" aria-controls="filmSynopsis" hidden>展开简介</button>
+                <p id="filmDirector" hidden></p>
+                <p id="filmCast" hidden></p>
+            </section>
+        </aside>
     </main>
 
     <!-- 添加快捷键提示元素 -->
@@ -240,11 +206,12 @@
     <script src="js/proxy-auth.js"></script>
     <script src="js/customer_site.js"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/ui.js?v=a93bc6fee3"></script>
+    <script src="js/ui.js?v=c9baf0d292"></script>
     <script src="js/api.js?v=5bb72f6c30"></script>
     <script src="js/search.js?v=13acb5cea9"></script>
     <script src="js/quality.js?v=4d6599a7f3"></script>
-    <script src="js/player.js?v=e599c9a3b8"></script>
+    <script src="js/film-info.js?v=5200364d43"></script>
+    <script src="js/player.js?v=3f7f69d5e0"></script>
 
     <script>
         // 创建全局环境变量对象
