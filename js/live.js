@@ -198,6 +198,74 @@
         return loadingHls;
     }
 
+    function parseLiveManifest(text) {
+        const source = String(text || '');
+        const lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const endList = /#EXT-X-ENDLIST\b/i.test(source);
+        const vod = /#EXT-X-PLAYLIST-TYPE\s*:\s*VOD\b/i.test(source);
+        const targetMatch = source.match(/#EXT-X-TARGETDURATION\s*:\s*(\d+)/i);
+        const sequenceMatch = source.match(/#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)/i);
+        const segments = lines.filter(line => !line.startsWith('#'));
+        const variantIndex = lines.findIndex(line => /#EXT-X-STREAM-INF\b/i.test(line));
+        const variant = variantIndex >= 0 ? lines.slice(variantIndex + 1).find(line => !line.startsWith('#')) : null;
+        return {
+            endList,
+            vod,
+            isMaster: variantIndex >= 0,
+            variant,
+            targetDuration: targetMatch ? Number(targetMatch[1]) : 4,
+            mediaSequence: sequenceMatch ? Number(sequenceMatch[1]) : null,
+            lastSegment: segments.at(-1) || null
+        };
+    }
+
+    async function readLiveManifest(url, timeoutMs = 3500) {
+        if (typeof fetch !== 'function') return null;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+            const response = await fetch(url, {
+                cache: 'no-store',
+                credentials: 'omit',
+                signal: controller?.signal
+            });
+            if (!response.ok) return null;
+            const text = await response.text();
+            return { url, ...parseLiveManifest(text) };
+        } catch {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async function inspectLiveManifest(url) {
+        const first = await readLiveManifest(url);
+        if (!first) return null;
+        if (first.endList || first.vod) return { ok: false, reason: 'vod', manifest: first };
+        if (!first.isMaster || !first.variant) return { ok: true, manifest: first };
+        let childUrl;
+        try { childUrl = new URL(first.variant, url).href; } catch { return { ok: true, manifest: first }; }
+        const child = await readLiveManifest(childUrl);
+        if (!child) return { ok: true, manifest: first };
+        if (child.endList || child.vod) return { ok: false, reason: 'vod', manifest: child };
+        return { ok: true, manifest: child };
+    }
+
+    async function verifyManifestAdvances(info, id) {
+        if (!info?.manifest || typeof fetch !== 'function') return null;
+        const delay = Math.min(12000, Math.max(4000, (info.manifest.targetDuration || 4) * 1500));
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (id !== generation) return null;
+        const next = await readLiveManifest(info.manifest.url);
+        if (!next || next.endList || next.vod) return false;
+        const sequenceChanged = next.mediaSequence !== null && info.manifest.mediaSequence !== null &&
+            next.mediaSequence !== info.manifest.mediaSequence;
+        const segmentChanged = next.lastSegment && info.manifest.lastSegment &&
+            next.lastSegment !== info.manifest.lastSegment;
+        return sequenceChanged || segmentChanged;
+    }
+
     function stop() {
         generation++;
         clearTimeout(timeout);
@@ -244,16 +312,44 @@
             notice('此频道在官方直播页播放', false, channel);
             return;
         }
-        notice('正在连接直播…', false, channel);
+        const mediaType = detectMediaType(channel.url, channel.contentType || '');
+        channel.liveState = channel.flv || mediaType === 'flv' ? 'unknown' : 'checking';
+        render(true);
+        let manifestInfo = null;
+        if (!channel.flv && mediaType !== 'flv') {
+            manifestInfo = await inspectLiveManifest(channel.url);
+            if (id !== generation) return;
+            if (manifestInfo?.ok === false) {
+                channel.liveState = 'vod';
+                render(true);
+                notice('这个地址是点播清单，已阻止当作直播播放。', true, channel);
+                return;
+            }
+        }
+        notice('正在连接直播，实时性待验证…', false, channel);
         const fail = () => {
             if (id !== generation) return;
             stop();
+            channel.liveState = 'offline';
+            render(true);
             notice('频道暂时无法播放，可能受网络、地区或设备编码限制。请重试或切换频道。', true, channel);
         };
         timeout = setTimeout(fail, 22000);
         video.onplaying = () => {
             clearTimeout(timeout);
-            notice('');
+            if (!manifestInfo?.manifest || typeof fetch !== 'function') {
+                channel.liveState = 'unknown';
+                render(true);
+                notice('已连接，但暂时无法读取清单，实时性未确认。', false, channel);
+                return;
+            }
+            notice('已连接，正在确认直播清单持续更新…', false, channel);
+            verifyManifestAdvances(manifestInfo, id).then(advanced => {
+                if (id !== generation || advanced === null) return;
+                channel.liveState = advanced ? 'live' : 'stale';
+                render(true);
+                notice(advanced ? '实时直播' : '清单未更新，可能是录播或已暂停。', !advanced, channel);
+            });
         };
         video.onerror = fail;
         const start = () => {
@@ -356,8 +452,13 @@
             number.textContent = String(firstRow + list.childElementCount + 1).padStart(2, '0');
             const badge = document.createElement('small');
             if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
-            else if (channel.uhd) badge.textContent = '4K';
-            else badge.textContent = channel.group === '卫视' ? '站内播放' : channel.group;
+            else if (channel.liveState === 'vod') badge.textContent = '点播清单';
+            else if (channel.liveState === 'stale') badge.textContent = '未更新';
+            else if (channel.liveState === 'offline') badge.textContent = '源不可用';
+            else if (channel.liveState === 'live') badge.textContent = '实时直播';
+            else if (channel.liveState === 'checking') badge.textContent = '检查中';
+            else if (channel.uhd) badge.textContent = '4K · 待验证';
+            else badge.textContent = channel.group === '卫视' ? '待验证' : channel.group;
             if (channel.uhd) badge.className = 'uhd';
             const check = extra?.label(channel);
             if (check && !external) badge.textContent = check;

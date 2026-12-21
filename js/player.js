@@ -82,6 +82,7 @@ let currentVideoTitle = '';
 let currentEpisodeIndex = 0;
 let art = null; // 用于 ArtPlayer 实例
 let currentHls = null; // 跟踪当前HLS实例
+let currentFlv = null; // 跟踪当前 FLV 实例
 let currentEpisodes = [];
 let episodesReversed = false;
 let autoplayEnabled = true; // 默认开启自动连播
@@ -92,6 +93,7 @@ let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
 let releaseQuality = null;
+let playerGeneration = 0;
 const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function')
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
 
@@ -410,11 +412,24 @@ function initPlayer(videoUrl) {
         return
     }
 
+    const mediaType = detectMediaType(videoUrl);
+    const generation = ++playerGeneration;
+
+    function destroyFlv() {
+        const player = currentFlv;
+        currentFlv = null;
+        try { player?.pause?.(); } catch {}
+        try { player?.unload?.(); } catch {}
+        try { player?.detachMediaElement?.(); } catch {}
+        try { player?.destroy?.(); } catch {}
+    }
+
     // 销毁旧实例
     if (art) {
         art.destroy();
         art = null;
     }
+    destroyFlv();
 
     // 配置HLS.js选项
     const hlsConfig = {
@@ -456,7 +471,8 @@ function initPlayer(videoUrl) {
         container: '#player',
         controls: episodeControls,
         url: videoUrl,
-        type: 'm3u8',
+        // 只有 HLS 和 FLV 需要自定义解码器，MP4/WebM 交给浏览器原生播放。
+        type: mediaType === 'm3u8' || mediaType === 'flv' ? mediaType : '',
         title: currentVideoTitle,
         volume: 0.8,
         isLive: false,
@@ -537,11 +553,11 @@ function initPlayer(videoUrl) {
                 let sourceElement = video.querySelector('source');
                 if (sourceElement) {
                     // 更新现有source元素的URL
-                    sourceElement.src = videoUrl;
+                    sourceElement.src = url;
                 } else {
                     // 创建新的source元素
                     sourceElement = document.createElement('source');
-                    sourceElement.src = videoUrl;
+                    sourceElement.src = url;
                     video.appendChild(sourceElement);
                 }
                 video.disableRemotePlayback = false;
@@ -597,9 +613,50 @@ function initPlayer(videoUrl) {
                         }
                     }
                 });
+            },
+            // FLV 直播或点播使用 mpegts.js，按需加载避免增加首屏体积。
+            flv: function (video, url) {
+                releaseQuality?.();
+                releaseQuality = null;
+                destroyFlv();
+                const setup = async () => {
+                    try {
+                        if (!window.mpegts) await Library.loadScript('libs/mpegts.js?v=1.8.2');
+                        if (generation !== playerGeneration || !art || art.video !== video) return;
+                        if (!window.mpegts?.isSupported()) {
+                            showError('当前浏览器不支持 FLV 播放，请切换 MP4 或 HLS 播放源');
+                            return;
+                        }
+                        const player = window.mpegts.createPlayer({ type: 'flv', isLive: false, url }, {
+                            enableStashBuffer: true,
+                            stashInitialSize: 384 * 1024
+                        });
+                        if (generation !== playerGeneration || !art || art.video !== video) {
+                            try { player.destroy?.(); } catch {}
+                            return;
+                        }
+                        currentFlv = player;
+                        releaseQuality = bindVideoQuality(video, null, 'quality', 'preferredQualityHeight');
+                        player.on(window.mpegts.Events.ERROR, () => {
+                            if (player === currentFlv) showError('FLV 源加载失败，请切换播放源');
+                        });
+                        player.attachMediaElement(video);
+                        player.load();
+                        video.disableRemotePlayback = false;
+                        video.play().catch(() => {});
+                    } catch {
+                        if (generation === playerGeneration) showError('FLV 播放器加载失败，请切换播放源');
+                    }
+                };
+                setup();
             }
         }
     });
+
+    // 原生 MP4/WebM 不经过 customType，直接监听解码尺寸以显示实际分辨率。
+    if (mediaType !== 'm3u8' && mediaType !== 'flv' && art.video) {
+        releaseQuality = bindVideoQuality(art.video, null, 'quality', 'preferredQualityHeight');
+    }
 
     // artplayer 没有 'fullscreenWeb:enter', 'fullscreenWeb:exit' 等事件
     // 所以原控制栏隐藏代码并没有起作用
@@ -659,10 +716,14 @@ function initPlayer(videoUrl) {
         releaseQuality = null;
         currentHls?.destroy();
         currentHls = null;
+        destroyFlv();
     });
 
     // 播放器加载完成后初始隐藏工具栏
     art.on('ready', () => {
+        if (mediaType !== 'm3u8' && mediaType !== 'flv' && !releaseQuality && art.video) {
+            releaseQuality = bindVideoQuality(art.video, null, 'quality', 'preferredQualityHeight');
+        }
         hideControls();
     });
 

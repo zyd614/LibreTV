@@ -40,6 +40,18 @@ test('resolution readout reflects decoded video dimensions', () => {
     assert.equal(formatVideoResolution(0, 0), '');
 });
 
+test('media type detection keeps native formats out of the HLS custom player', () => {
+    const { detectMediaType } = playerContext();
+    assert.equal(detectMediaType('https://cdn.example/video.M3U8?token=1'), 'm3u8');
+    assert.equal(detectMediaType('https://cdn.example/video.flv?token=1'), 'flv');
+    assert.equal(detectMediaType('https://cdn.example/video.MP4?download=1'), 'mp4');
+    assert.equal(detectMediaType('https://cdn.example/video.m4v'), 'mp4');
+    assert.equal(detectMediaType('https://cdn.example/video.webm#fragment'), 'webm');
+    assert.equal(detectMediaType('https://cdn.example/stream?id=1', 'video/webm; codecs="vp9"'), 'webm');
+    assert.equal(detectMediaType('https://cdn.example/stream?id=1', 'application/vnd.apple.mpegurl'), 'm3u8');
+    assert.equal(detectMediaType('https://cdn.example/stream.bin'), '');
+});
+
 function settings() {
     const store = new Map([['hasInitializedDefaults', 'true'], ['selectedApiDefaultsVersion', 'all-builtins-v1']]);
     const context = vm.createContext({

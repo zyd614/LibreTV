@@ -6,6 +6,23 @@ function formatVideoResolution(width, height) {
     return (label ? label + ' · ' : '') + width + '×' + height;
 }
 
+// 根据 URL 和服务器声明的 MIME 类型判断媒体格式。URL 可能带查询参数，
+// 也可能没有扩展名，因此先看 MIME，再回退到路径后缀。
+function detectMediaType(url = '', contentType = '') {
+    const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
+    if (mime.includes('mpegurl') || mime.includes('vnd.apple.mpegurl') || mime === 'application/x-mpegurl') return 'm3u8';
+    if (mime === 'video/x-flv' || mime === 'video/flv') return 'flv';
+    if (mime === 'video/mp4' || mime === 'audio/mp4') return 'mp4';
+    if (mime === 'video/webm' || mime === 'audio/webm') return 'webm';
+    let path = String(url || '').split('#', 1)[0].split('?', 1)[0].toLowerCase();
+    try { path = new URL(path, window.location.href).pathname.toLowerCase(); } catch {}
+    if (/\.m3u8$/.test(path)) return 'm3u8';
+    if (/\.flv$/.test(path)) return 'flv';
+    if (/\.(?:mp4|m4v)$/.test(path)) return 'mp4';
+    if (/\.webm$/.test(path)) return 'webm';
+    return '';
+}
+
 function bindVideoQuality(video, hls, prefix, storageKey) {
     const status = document.getElementById(prefix + 'Resolution');
     const control = document.getElementById(prefix + 'Control');
@@ -18,6 +35,7 @@ function bindVideoQuality(video, hls, prefix, storageKey) {
     select.replaceChildren(new Option('自动', '-1'));
     video.addEventListener('loadedmetadata', update);
     video.addEventListener('resize', update);
+    update();
 
     function setup() {
         const levels = hls.levels.map((level, index) => ({
