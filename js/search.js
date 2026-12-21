@@ -10,6 +10,20 @@ function getCustomApiInfo(customApiIndex) {
 // 资源站有时会忽略 wd，返回最新更新列表。只按片名或明确的别名判断相关性。
 const SEARCH_RANK = { EXACT: 0, PREFIX: 1, CONTAINS: 2, ALIAS: 3 };
 
+function getQualityTags(item = {}) {
+    const text = [item.vod_name, item.vod_remarks, item.vod_play_from, item.vod_play_note].filter(Boolean).join(' ');
+    const tags = [];
+    const add = (label, pattern) => { if (pattern.test(text) && !tags.includes(label)) tags.push(label); };
+    add('BD', /(?:blu[- ]?ray|bdrip|bdmv|蓝光)/i);
+    add('BDRemux', /(?:bd[- ]?remux|bdremux|remux)/i);
+    add('WEB-DL', /(?:web[- ]?dl|web\.?rip)/i);
+    add('HDR', /(?:hdr10\+?|dolby[ -]?vision|杜比视界|\bhdr\b)/i);
+    add('无损音频', /(?:truehd|dts[- .]?hd|flac|无损音频)/i);
+    add('4K', /(?:2160p?|4k|uhd|超高清)/i);
+    if (Array.isArray(item.qualityTags)) for (const tag of item.qualityTags) if (tag && !tags.includes(tag)) tags.push(String(tag));
+    return tags.slice(0, 6);
+}
+
 function normalizeSearchTitle(title) {
     return title.normalize('NFKC').toLowerCase().replace(/[\s·•:《》\-_.]+/g, '');
 }
@@ -57,6 +71,12 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
         const site = isCustom ? getCustomApiInfo(apiId.slice('custom_'.length)) : API_SITES[apiId];
         const baseUrl = isCustom ? site?.url : site?.api;
         if (!baseUrl) return [];
+
+        if (site.kind === 'archive' && window.QualitySources) {
+            const archiveResults = await window.QualitySources.search(query, { signal, onPage });
+            answered = true;
+            return archiveResults;
+        }
 
         const config = API_CONFIG.search;
         const encodedQuery = encodeURIComponent(query);

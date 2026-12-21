@@ -135,6 +135,14 @@ const API_SITES = {
         name: '空内容测试源',
         adult: true
     },
+    archive: {
+        api: 'https://archive.org/advancedsearch.php',
+        name: '公版高码率（Internet Archive）',
+        kind: 'archive',
+        optional: true,
+        qualitySource: true,
+        detail: 'https://archive.org'
+    },
 };
 
 // 定义合并方法

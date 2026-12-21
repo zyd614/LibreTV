@@ -45,7 +45,7 @@ function showSourceChoices(film) {
             modal.close();
             showDetails(String(item.vod_id).replace(/[^\w-]/g,''),item.vod_name,item.source_code,item);
         });
-        const sub = [item.type_name,item.vod_year,item.vod_remarks].filter(x => x && x!=='0').join(' · ');
+        const sub = [item.type_name,item.vod_year,...(getQualityTags?.(item) || []),item.vod_remarks].filter(x => x && x!=='0').join(' · ');
         open.append(Library.element('small', sub));
         const probe = Library.button('测画质', check);
         const state = { row, height:0, ms:Infinity, check };
@@ -149,9 +149,14 @@ function showSourceChoices(film) {
             let ok=false;
             try {
                 const data = site(key);
+            if (data.kind === 'archive' && window.QualitySources) {
+                await window.QualitySources.search('public domain', { signal: AbortSignal.timeout(8000) });
+                ok=true;
+            } else {
                 const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
                 const resp = await fetch(url,{signal:AbortSignal.timeout(8000)});
                 ok=resp.ok && Array.isArray((await readCmsResponse(resp))?.list);
+            }
             } catch {}
             TVSettings.record(key,ok,Math.round(performance.now()-started));
             if (!job) render();

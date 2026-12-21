@@ -142,6 +142,10 @@ async function handleApiRequest(url) {
                 throw new Error('无效的API来源');
             }
 
+            if (sourceCode === 'archive' && window.QualitySources) {
+                return JSON.stringify(await window.QualitySources.detail(id));
+            }
+
             // 对于有detail参数的源，都使用特殊处理方式
             if (sourceCode !== 'custom' && API_SITES[sourceCode].detail) {
                 return await handleSpecialSourceDetail(id, sourceCode);
@@ -360,7 +364,7 @@ async function handleSpecialSourceDetail(id, sourceCode) {
 async function handleAggregatedSearch(searchQuery) {
     // 获取可用的API源列表（排除aggregated和custom）
     const availableSources = Object.keys(API_SITES).filter(key => 
-        key !== 'aggregated' && key !== 'custom'
+        key !== 'aggregated' && key !== 'custom' && API_SITES[key].kind !== 'archive'
     );
     
     if (availableSources.length === 0) {

@@ -7,7 +7,7 @@ function getDefaultSelectedAPIs() {
         return [...LEGACY_DEFAULT_SELECTED_APIS];
     }
 
-    return Object.keys(API_SITES).filter(apiKey => !API_SITES[apiKey].adult);
+    return Object.keys(API_SITES).filter(apiKey => !API_SITES[apiKey].adult && !API_SITES[apiKey].optional);
 }
 
 function hasSameApiSet(left, right) {
@@ -147,7 +147,7 @@ function initAPICheckboxes() {
                    class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
                    ${checked ? 'checked' : ''} 
                    data-api="${apiKey}">
-            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${escapeSearchHtmlAttribute(api.name)}</label>
+            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${escapeSearchHtmlAttribute(api.name)}${api.optional ? ' · 可选' : ''}</label>
         `;
         normaldiv.appendChild(checkbox);
 
@@ -799,6 +799,7 @@ function createSearchCard(item) {
     const type = escapeSearchHtmlAttribute(item.type_name);
     const year = item.vod_year === '0' ? '' : escapeSearchHtmlAttribute(item.vod_year);
     const remarks = escapeSearchHtmlAttribute(item.vod_remarks || '暂无介绍');
+    const quality = getQualityTags(item);
     template.innerHTML = `
         <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md">
             <div class="flex h-full">
@@ -815,6 +816,7 @@ function createSearchCard(item) {
                             ${item.searchRank === SEARCH_RANK.ALIAS ? '<span class="text-xs rounded bg-gray-800 text-gray-300">别名匹配</span>' : ''}
                             ${type ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">${type}</span>` : ''}
                             ${year ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">${year}</span>` : ''}
+                            ${quality.map(tag => `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-emerald-500 text-emerald-300">${escapeSearchHtmlAttribute(tag)}</span>`).join('')}
                         </div>
                         <p class="text-gray-400 line-clamp-2 mb-2">${remarks}</p>
                     </div>

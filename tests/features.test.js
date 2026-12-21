@@ -12,7 +12,7 @@ function page() {
         localStorage: { getItem:key=>store.get(key)??null, setItem:(key,v)=>store.set(key,v) },
         Hls:{ DefaultConfig:{ loader:class {} } }
     });
-    for (const name of ['config','library','feeds','live-tools','search','watch-tools','offline']) {
+    for (const name of ['config','quality-sources','library','feeds','live-tools','search','watch-tools','offline']) {
         const file = new URL('../js/'+name+'.js',import.meta.url);
         vm.runInContext(readFileSync(file,'utf8'),tab,{filename:name});
     }
@@ -99,4 +99,36 @@ test('下载只接受普通未加密的点播清单，保留原有节目断点',
     assert.equal(offline.parse(result,'https://example.org/v/l.m3u8').parts.length,2);
     assert.throws(()=>offline.parse(text.replace('#EXT-X-ENDLIST',''),'https://example.org/v/'));
     assert.throws(()=>offline.parse(text.replace('#EXTM3U','#EXTM3U\n#EXT-X-KEY:METHOD=AES-128'),'https://example.org/v/'));
+});
+
+test('质量标签与实际分辨率分开，蓝光声明不会冒充 4K',()=>{
+    const {tab}=page();
+    assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'示例电影 BluRay 1080p DTS-HD'})),['BD','无损音频']);
+    assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'示例电影 Remux HDR 4K'})),['BDRemux','HDR','4K']);
+    assert.deepEqual(Array.from(tab.getQualityTags({qualityTags:['公开授权','原始/高码率候选']})),['公开授权','原始/高码率候选']);
+});
+
+test('公开高质量目录是可选源，不会改变默认源集合',()=>{
+    const {run}=page();
+    assert.equal(run('API_SITES.archive.kind'),'archive');
+    assert.equal(run('API_SITES.archive.optional'),true);
+    assert.equal(run('typeof QualitySources.search'),'function');
+});
+
+test('公开目录适配器只接收明确授权并选择浏览器可播文件',async()=>{
+    const {run}=page();
+    run(`fetch=async()=>({ok:true,json:async()=>({response:{docs:[
+        {identifier:'public-film',title:'Public Film',rights:'Public domain',format:['MPEG4']},
+        {identifier:'copyright-film',title:'Copyright Film',rights:'All rights reserved'}
+    ]}})})`);
+    const results=await run("QualitySources.search('Public')");
+    assert.equal(results.length,1);
+    assert.equal(results[0].vod_id,'public-film');
+    run(`fetch=async()=>({ok:true,json:async()=>({metadata:{title:'Public Film',rights:'Public domain'},files:[
+        {name:'film.mkv',format:'Matroska',size:'999999999'},
+        {name:'film.mp4',format:'MPEG4',size:'12345'}
+    ]})})`);
+    const detail=await run("QualitySources.detail('public-film')");
+    assert.match(detail.episodes[0],/film\.mp4$/);
+    assert.deepEqual(Array.from(detail.videoInfo.quality_tags),['公开授权','原始/高码率候选']);
 });
