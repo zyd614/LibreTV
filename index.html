@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>try { document.documentElement.dataset.theme = localStorage.getItem('homeTheme') || 'light'; } catch {}</script>
     <title>LibreTV - 免费在线视频搜索与观看平台</title>
     <meta name="description" content="LibreTV是一个免费的在线视频搜索平台，无广告、安全，提供来自多个视频源的内容搜索与观看服务，无需注册即可使用。">
     <meta name="keywords" content="在线视频,免费视频,视频搜索,电影,电视剧,LibreTV">
@@ -13,11 +14,12 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
     
-    <script src="libs/tailwindcss.min.js"></script>
-    <link rel="stylesheet" href="css/styles.css">
-    <link rel="stylesheet" href="css/index.css">
+    <link rel="stylesheet" href="css/utilities.css?v=31f3e84748">
+    <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
+    <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=e50a93b1c1">
     <link rel="stylesheet" href="css/light.css?v=da22131dfe">
+    <link rel="stylesheet" href="css/features.css?v=ffa80b0b65">
 </head>
 <body class="page-bg text-white">
     <!-- 历史记录面板 - 标题居中 -->
@@ -31,6 +33,7 @@
             <h3 class="text-xl font-bold gradient-text mx-auto">观看历史</h3>
             <div class="w-4"></div> <!-- 添加一个占位元素以确保标题居中 -->
         </div>
+        <input id="historySearch" placeholder="搜索观看记录" aria-label="搜索观看记录">
         <div id="historyList" class="pb-4">
             <!-- 历史记录将在这里动态显示 -->
             <div class="text-center text-gray-500 py-8">暂无观看记录</div>
@@ -52,6 +55,7 @@
                 </svg>
             </button>
         </div>
+        <button id="openManager" class="action-primary">源管理与订阅</button>
         <div class="space-y-5">
             <!-- 数据源设置区域 -->
             <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
@@ -142,8 +146,8 @@
                 <!-- 豆瓣热门开关 -->
                 <div class="flex items-center justify-between">
                     <div>
-                        <label class="text-sm font-medium text-gray-400">豆瓣热门推荐</label>
-                        <p class="text-xs text-gray-500 mt-1">首页显示豆瓣热门影视内容</p>
+                        <label class="text-sm font-medium text-gray-400">首页推荐</label>
+                        <p class="text-xs text-gray-500 mt-1">首页展示热门影视、新番和榜单</p>
                     </div>
                     <div class="relative inline-block w-12 align-middle select-none">
                         <input type="checkbox" id="doubanToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
@@ -198,6 +202,9 @@
                     </svg>
                     <span>观看历史</span>
                 </button>
+                <button id="themeToggle" title="切换深浅色" aria-label="切换深浅色">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/></svg>
+                </button>
                 <button onclick="toggleSettings(event)" aria-label="打开设置" title="设置">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
@@ -217,7 +224,11 @@
                         <!-- 标题和刷新按钮一行 -->
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center">
-                                <h2>豆瓣热门</h2>
+                                <select id="recommendSource" aria-label="推荐来源">
+                                    <option value="douban">豆瓣热门</option>
+                                    <option value="calendar">新番放送</option>
+                                    <option value="rank">影视榜单</option>
+                                </select>
                                 <!-- 添加电影/电视剧切换开关 -->
                                 <div class="media-switch">
                                     <button id="douban-movie-toggle" class="px-3 py-1 text-sm rounded-full bg-pink-600 text-white">电影</button>
@@ -238,7 +249,9 @@
                     </div>
                     
                     <!-- 推荐内容 -->
+                    <div id="recommendTabs" class="feature-tabs" hidden></div>
                     <div id="douban-results" class="grid"></div>
+                    <button id="loadPosters" type="button" hidden>加载更多影片</button>
                 </div>
             </div>
             
@@ -367,6 +380,11 @@
     <dialog id="liveDialog" aria-labelledby="liveHeading">
         <header class="live-top">
             <h2 id="liveHeading"><span class="live-signal"></span>电视直播</h2>
+            <div class="live-actions">
+                <button id="livePrevious" disabled>上一台</button>
+                <button id="liveFavorite">☆ 收藏</button>
+                <button id="liveManage">管理源</button>
+            </div>
             <button id="closeLive" type="button" aria-label="关闭直播" autofocus>×</button>
         </header>
         <div class="live-layout">
@@ -384,6 +402,7 @@
                         <strong id="liveName"></strong>
                         <span id="liveResolution" title="实际播放分辨率"></span>
                     </div>
+                    <div id="liveGuideNow"></div>
                     <label id="liveControl">画质<select id="liveSelect" aria-label="直播画质"></select></label>
                 </div>
             </section>
@@ -394,6 +413,13 @@
                     <label class="live-direct"><input id="liveDirectOnly" type="checkbox" checked>仅站内</label>
                     <span id="liveCount" role="status"></span>
                 </div>
+                <div class="guide-options">
+                    <button id="liveFavorites" aria-pressed="false">只看收藏</button>
+                    <button id="liveProbe" title="检测当前筛选内的频道清单和分片">检测</button>
+                    <button id="liveExport" title="导出当前筛选的直连频道">导出 M3U</button>
+                    <span id="liveProbeState" role="status"></span>
+                </div>
+                <select id="liveSubscriptionGroup" aria-label="订阅分组" hidden></select>
                 <p id="liveEmpty" hidden>当前分类没有匹配的频道</p>
                 <div id="liveList"></div>
             </section>
@@ -422,19 +448,21 @@
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js?v=d5e141b616"></script>
-    <script src="js/proxy-auth.js"></script>
-    <script src="js/customer_site.js"></script>
-    <script src="js/ui.js?v=c9baf0d292"></script>
-    <script src="js/api.js?v=5bb72f6c30"></script>
-    <script src="js/douban.js?v=59063734ab"></script>
+    <script src="js/config.js?v=a4dc7a3a58"></script>
+    <script src="js/proxy-auth.js?v=e40f37108c"></script>
+    <script src="js/customer_site.js?v=bd94200cec"></script>
+    <script src="js/library.js?v=e88e99a6fc"></script>
+    <script src="js/feeds.js?v=fe51e44627"></script>
+    <script src="js/ui.js?v=13dafea934"></script>
+    <script src="js/api.js?v=d6aabbfa45"></script>
+    <script src="js/douban.js?v=8e69174025"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/search.js?v=13acb5cea9"></script>
+    <script src="js/search.js?v=026f1de82c"></script>
     <script src="js/film-info.js?v=5200364d43"></script>
-    <script src="js/app.js?v=2548a2989a"></script>
+    <script src="js/app.js?v=d38a56ad1c"></script>
 
     <!-- PWA 注册 -->
-    <script src="js/pwa-register.js"></script>
+    <script src="js/pwa-register.js?v=3c6a659a71"></script>
 
     <!-- 环境变量注入脚本 -->
     <script>
@@ -447,11 +475,14 @@
     </script>
 
     <!-- 版本检测脚本 -->
-    <script src="js/version-check.js"></script>
+    <script src="js/version-check.js?v=ef689ba20f"></script>
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
     <script src="js/index-page.js?v=a9312bc205"></script>
     <script src="js/quality.js?v=4d6599a7f3"></script>
-    <script src="js/live.js?v=d88db13489"></script>
+    <script src="js/manager.js?v=4ff1de429c"></script>
+    <script src="js/recommend.js?v=5ba1e83157"></script>
+    <script src="js/live-tools.js?v=24cd6ce760"></script>
+    <script src="js/live.js?v=b502ed675e"></script>
 </body>
 </html>

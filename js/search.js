@@ -45,7 +45,9 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     // 同一数据源的所有分页共用超时，后续页失败时保留已找到的结果。
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    let answered = false;
+    const timeoutId = setTimeout(() => controller.abort(), window.TVSettings?.timeout() ?? 15000);
+    const started = Date.now();
 
     try {
         const keyword = normalizeSearchTitle(query);
@@ -70,10 +72,11 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
             const response = await fetch(url, { headers: config.headers, signal: controller.signal });
             if (!response.ok) break;
 
-            const data = await response.json();
+            const data = await readCmsResponse(response);
             if (!Array.isArray(data?.list)) break;
+            answered = true;
             if (page === 1) {
-                pageCount = Math.min(Number(data.pagecount) || 1, config.maxPages);
+                pageCount = Math.min(Number(data.pagecount) || 1, window.TVSettings?.pages() ?? config.maxPages);
             }
 
             const previousCount = results.length;
@@ -100,8 +103,25 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
     } catch (error) {
         if (!controller.signal.aborted) console.warn('API 搜索失败:', apiId, error);
     } finally {
+        if (!signal?.aborted && onPage) window.TVSettings?.record(apiId, answered, Date.now() - started);
         clearTimeout(timeoutId);
         signal?.removeEventListener('abort', cancel);
     }
     return results;
+}
+
+// 不合并不同年份的翻拍或不同季。保留所有来源的原始 ID。
+function addSearchHit(groups, results, hit, merge) {
+    const title = hit.vod_name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+    const year = String(hit.vod_year || '').match(/(?:19|20)\d{2}/)?.[0] || '';
+    const key = JSON.stringify([title, year]);
+    const group = merge && groups.get(key);
+    if (group) {
+        group.alternatives.push(hit);
+        if (!group.vod_pic && hit.vod_pic) group.vod_pic = hit.vod_pic;
+        return;
+    }
+    const entry = { ...hit, alternatives: [hit] };
+    groups.set(key, entry);
+    results.push(entry);
 }

@@ -135,6 +135,7 @@ function updateSiteStatus(isAvailable) {
 }
 
 function closeModal() {
+    if (typeof sourceSearch !== 'undefined') sourceSearch?.abort();
     document.getElementById('modal').classList.add('hidden');
     // 清除 iframe 内容
     document.getElementById('modalContent').innerHTML = '';
@@ -383,7 +384,8 @@ function loadViewingHistory() {
     const historyList = document.getElementById('historyList');
     if (!historyList) return;
 
-    const history = getViewingHistory();
+    const keyword = document.getElementById('historySearch')?.value.trim().toLowerCase() || '';
+    const history = getViewingHistory().filter(x => !keyword || String(x.title).toLowerCase().includes(keyword));
 
     if (history.length === 0) {
         historyList.innerHTML = `<div class="text-center text-gray-500 py-8">暂无观看记录</div>`;
@@ -433,11 +435,11 @@ function loadViewingHistory() {
         }
 
         // 为防止XSS，使用encodeURIComponent编码URL
-        const safeURL = encodeURIComponent(item.url);
+        const safeURL = encodeURIComponent(item.url).replace(/'/g,'%27');
 
         // 构建历史记录项HTML，添加删除按钮，需要放在position:relative的容器中
         return `
-            <div class="history-item cursor-pointer relative group" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
+            <div class="history-item cursor-pointer relative group">
                 <button onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')"
                         class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-gray-400 hover:text-red-400 p-1 rounded-full hover:bg-gray-800 z-10"
                         title="删除记录">
@@ -461,6 +463,10 @@ function loadViewingHistory() {
         `;
     }).join('');
 
+    historyList.querySelectorAll('.history-item').forEach((node, index) => {
+        const item = history[index];
+        node.onclick = () => playFromHistory(item.url, item.title, item.episodeIndex || 0, item.playbackPosition || 0);
+    });
     // 检查是否存在较多历史记录，添加底部边距确保底部按钮不会挡住内容
     if (history.length > 5) {
         historyList.classList.add('pb-4');
@@ -490,7 +496,7 @@ function deleteHistoryItem(encodedUrl) {
         const newHistory = history.filter(item => item.url !== url);
 
         // 保存回localStorage
-        localStorage.setItem('viewingHistory', JSON.stringify(newHistory));
+        Library.history(newHistory);
 
         // 重新加载历史记录显示
         loadViewingHistory();
@@ -579,7 +585,7 @@ async function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
                         const idx = history.findIndex(item => item.url === url);
                         if (idx !== -1) {
                             history[idx] = { ...history[idx], ...historyItem }; // Merge, ensuring other properties are kept
-                            localStorage.setItem('viewingHistory', JSON.stringify(history));
+                            Library.history(history);
                             // console.log("观看历史中的剧集列表已更新。");
                         }
                     }
@@ -753,14 +759,14 @@ function addToViewingHistory(videoInfo) {
             // console.log(`创建新的历史记录 (addToViewingHistory): "${videoInfo.title}", Episode: ${videoInfo.episodeIndex !== undefined ? videoInfo.episodeIndex + 1 : 'N/A'}`);
         }
 
-        // 限制历史记录数量为50条
-        const maxHistoryItems = 50;
+        // 限制历史记录数量为100条
+        const maxHistoryItems = 100;
         if (history.length > maxHistoryItems) {
             history.splice(maxHistoryItems);
         }
 
         // 保存到本地存储
-        localStorage.setItem('viewingHistory', JSON.stringify(history));
+        Library.history(history);
     } catch (e) {
         // console.error('保存观看历史失败:', e);
     }
@@ -770,6 +776,7 @@ function addToViewingHistory(videoInfo) {
 function clearViewingHistory() {
     try {
         localStorage.removeItem('viewingHistory');
+        Library.remove('history').catch(() => {});
         loadViewingHistory(); // 重新加载空的历史记录
         showToast('观看历史已清空', 'success');
     } catch (e) {
@@ -849,6 +856,9 @@ function clearLocalStorage() {
     document.getElementById('confirmBoxModal').addEventListener('click', function () {
         // 清除所有localStorage数据
         localStorage.clear();
+        sessionStorage.removeItem('libretv:film');
+        Library.clear().catch(() => {});
+        if (window.caches) caches.delete('libretv-segments-v1').catch(() => {});
 
         // 清除所有cookie
         const cookies = document.cookie.split(";");

@@ -1,0 +1,262 @@
+// 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
+function featureDialog(label) {
+    const modal = Library.element('dialog', undefined, 'feature-dialog');
+    const header = Library.element('header');
+    const title = Library.element('h2',label);
+    const close = Library.button('关闭', () => modal.close());
+    header.append(title,close);
+    const content = Library.element('section');
+    modal.append(header,content);
+    document.body.append(modal);
+    modal.addEventListener('close', () => modal.remove(), {once:true});
+    modal.showModal();
+    return { modal, content };
+}
+
+async function inspectChoice(item) {
+    const params = new URLSearchParams({ id: item.vod_id, source: item.source_code });
+    if (item.api_url) {
+        params.set('source','custom');
+        params.set('customApi',item.api_url);
+        const detail = getCustomApiInfo(item.source_code.slice(7))?.detail;
+        if (detail) params.set('customDetail',detail);
+    }
+    const started = performance.now();
+    const result = await fetch('/api/detail?' + params);
+    const data = await result.json();
+    const url = data.episodes?.[0];
+    if (!url) throw new Error('无播放地址');
+    const r = await fetch(url, { signal: AbortSignal.timeout(6500), credentials:'omit', referrerPolicy:'no-referrer' });
+    const text = await Library.readText(r, 2*1024*1024);
+    if (!text.includes('#EXTM3U')) throw new Error('非 HLS');
+    const heights = Array.from(text.matchAll(/RESOLUTION=\d+x(\d+)/gi), m => Number(m[1]));
+    const height = Math.max(0,...heights);
+    return { ms: Math.round(performance.now()-started), height };
+}
+
+function showSourceChoices(film) {
+    const { modal, content } = featureDialog(film.vod_name);
+    const bar = Library.element('div',undefined,'feature-bar');
+    const text = Library.element('span',film.alternatives.length+' 条线路');
+    const list = Library.element('div',undefined,'choice-list');
+    const rows = film.alternatives.map(item => {
+        const row = Library.element('div',undefined,'choice-row');
+        const open = Library.button(item.source_name, () => {
+            modal.close();
+            showDetails(String(item.vod_id).replace(/[^\w-]/g,''),item.vod_name,item.source_code,item);
+        });
+        const sub = [item.type_name,item.vod_year,item.vod_remarks].filter(x => x && x!=='0').join(' · ');
+        open.append(Library.element('small', sub));
+        const probe = Library.button('测画质', check);
+        const state = { row, height:0, ms:Infinity, check };
+        async function check() {
+            if (probe.disabled || !modal.open) return;
+            probe.disabled = true;
+            probe.textContent = '检测中…';
+            try {
+                Object.assign(state, await inspectChoice(item));
+                const quality = state.height >= 2160 ? '4K' : state.height ? state.height + 'P' : '单档';
+                probe.textContent = quality + ' · ' + state.ms + 'ms';
+                probe.title = '播放清单声明的最高画质和响应时间，点击重试';
+            } catch { probe.textContent = '未知 · 重试'; }
+            finally { probe.disabled = false; }
+        }
+        row.append(open,probe);
+        list.append(row);
+        return state;
+    });
+    const all = Library.button('检测并排序', async () => {
+        all.disabled=true;
+        await Library.pool(rows,3,row=>row.check());
+        rows.sort((a,b) => b.height-a.height || a.ms-b.ms);
+        list.replaceChildren(...rows.map(v=>v.row));
+        all.disabled=false;
+    });
+    bar.append(text,all);
+    content.append(bar,list);
+}
+
+(() => {
+    const { button, element, pool } = Library;
+    const id = s => document.getElementById(s);
+    function preference(box,key,label,initial) {
+        const line = element('label',label,'setting-line');
+        const input = element('input');
+        input.type = 'checkbox';
+        input.checked = (localStorage.getItem(key) ?? String(initial))==='true';
+        input.onchange = () => localStorage.setItem(key,String(input.checked));
+        line.append(input);
+        box.append(line);
+    }
+    function configure(box) {
+        const list = element('div');
+        preference(list,'mergeTitles','合并同名同年份影片',true);
+        preference(list,'pauseBadSources','连续失败时暂时停用数据源',false);
+        list.append(element('p','连续失败 3、5、8 次时，分别暂停 30 分钟、24 小时、7 天。搜不到片名不会计入失败。','feature-help'));
+        for (const [key,title,min,max,value] of [
+            ['sourcePages','每个源最多搜索页数',1,50,TVSettings.pages()],
+            ['sourceSeconds','单个源超时（秒）',3,60,TVSettings.timeout()/1000]
+        ]) {
+            const line = element('label', title,'setting-line');
+            const input = element('input');
+            Object.assign(input,{type:'number',min,max,value});
+            input.onchange = () => {
+                input.value = Math.min(max,Math.max(min, Math.floor(Number(input.value)||value)));
+                localStorage.setItem(key,input.value);
+            };
+            line.append(input);
+            list.append(line);
+        }
+        preference(list,'loadMorePosters','滚动加载更多豆瓣影片',true);
+        preference(list,'proxyCover','优先用站点代理加载封面',false);
+        list.append(element('p','偏好保存在本机，下次搜索或刷新时生效。','feature-help'));
+        box.append(list);
+    }
+    function vodTools(box) {
+        const bar = element('div',undefined,'feature-bar');
+        const filter = element('input');
+        filter.type='search';
+        filter.placeholder='筛选点播源';
+        const body = element('div');
+        const all = Object.keys(API_SITES).filter(k=>!API_SITES[k].adult).concat(
+            customAPIs.map((v,i)=>v.isAdult?null:'custom_'+i).filter(Boolean));
+        const site = k => API_SITES[k] || getCustomApiInfo(k.slice(7));
+        const visible = () => all.filter(k=>site(k).name.toLowerCase().includes(filter.value.toLowerCase().trim()));
+        let job;
+        function render() {
+            body.replaceChildren();
+            for (const key of visible()) {
+                const name = site(key).name;
+                const info = TVSettings.health[key];
+                const state = TVSettings.paused(key) ? '暂停至 '+new Date(info.until).toLocaleString('zh-CN') :
+                    info?.fail ? '失败 '+info.fail+' 次' : info ? '可用 · '+info.ms+'ms' : '未检测';
+                const line = element('div',undefined,'setting-line');
+                const label = element('label');
+                const check = element('input');
+                check.type='checkbox';
+                check.checked=selectedAPIs.includes(key);
+                check.onchange=()=>{
+                    const native = document.querySelector(key.startsWith('custom_')?'#custom_api_'+key.slice(7):'#api_'+key);
+                    if (native) { native.checked=check.checked; updateSelectedAPIs(); }
+                };
+                label.append(check,' '+name,element('small',state));
+                line.append(label,button('检测',()=>probe(key)),button('恢复',()=>{TVSettings.restore(key);render();}));
+                body.append(line);
+            }
+        }
+        async function probe(key) {
+            const started=performance.now();
+            let ok=false;
+            try {
+                const data = site(key);
+                const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
+                const resp = await fetch(url,{signal:AbortSignal.timeout(8000)});
+                ok=resp.ok && Array.isArray((await readCmsResponse(resp))?.list);
+            } catch {}
+            TVSettings.record(key,ok,Math.round(performance.now()-started));
+            if (!job) render();
+        }
+        filter.oninput=render;
+        const batch=button('批量检测',async()=>{
+            if (job) return job.abort();
+            job=new AbortController();
+            const keys=visible();
+            let completed=0;
+            batch.textContent='停止';
+            await pool(keys,4,async key=>{
+                await probe(key);
+                batch.textContent='停止 '+(++completed)+'/'+keys.length;
+            },job.signal);
+            batch.textContent='批量检测';
+            job=null;
+            render();
+        });
+        bar.append(filter,batch,button('全部恢复',()=>{ TVSettings.restore();render(); }));
+        box.append(bar,body);
+        render();
+        return ()=>job?.abort();
+    }
+    function subscriptionTools(box) {
+        const form=element('form',undefined,'feed-form');
+        form.innerHTML='<label>订阅名称<input name="label" placeholder="我的频道"></label>'+
+            '<label>订阅或直播地址<input name="url" type="url" placeholder="https://… M3U / JSON / M3U8 / FLV"></label>'+
+            '<label>节目单（可选）<input name="guide" type="url" placeholder="XMLTV .xml 或 .xml.gz"></label>'+
+            '<label>刷新间隔（天）<input name="days" type="number" min="0" max="365" value="0"></label>'+
+            '<label>或选择本地文件<input name="upload" type="file" accept=".m3u,.m3u8,.json,.txt"></label>'+
+            '<button type="submit" class="action-primary">添加并检查</button>';
+        const status=element('p',undefined,'feature-help');
+        status.setAttribute('role','status');
+        const body=element('div');
+        function draw() {
+            body.replaceChildren();
+            for (const feed of Feeds.feeds) {
+                const line=element('div',undefined,'setting-line');
+                const label=element('span',feed.name);
+                label.append(element('small',feed.vod.length+' 个点播源 · '+feed.count+' 个频道'+(!feed.enabled?' · 已停用':'')));
+                line.append(label);
+                if (feed.url) {
+                    const schedule = button(feed.days ? feed.days+' 天' : '手动', ()=>{
+                        const value = prompt('刷新间隔（0 为手动，1–365 为天数）', String(feed.days));
+                        if (value === null || !/^\d+$/.test(value) || Number(value)>365) return;
+                        feed.days=Number(value);
+                        Library.save('mediaFeeds',Feeds.feeds);
+                        draw();
+                    });
+                    schedule.title='调整刷新间隔';
+                    line.append(schedule,button('更新',()=>run(()=>Feeds.refresh(feed))));
+                }
+                line.append(button(feed.enabled?'停用':'启用',()=>run(()=>Feeds.change(feed))),
+                    button('删除',()=>{ if (confirm('删除订阅“'+feed.name+'”？')) run(()=>Feeds.change(feed,true)); }));
+                body.append(line);
+            }
+        }
+        let busy=false;
+        async function run(action) {
+            if (busy) return;
+            busy=true;
+            status.textContent='正在处理…';
+            try { await action(); draw(); status.textContent='已保存到本设备'; }
+            catch(e) { status.textContent='未更新。'+e.message+'，远程文件需允许浏览器跨域读取。'; }
+            finally { busy=false; }
+        }
+        form.onsubmit=event=>{
+            event.preventDefault();
+            run(async()=>{
+                const values=new FormData(form);
+                const file=values.get('upload');
+                if (file?.size>12*1024*1024) throw new Error('请选择小于 12 MB 的文件');
+                if (file?.size && values.get('url')) throw new Error('请只选文件或网址之一');
+                await Feeds.add({name:values.get('label')||file?.name,url:values.get('url').trim(),epg:values.get('guide').trim(),
+                    days:values.get('days'),text:file?.size?await file.text():undefined});
+                form.reset();
+            });
+        };
+        const bar=element('div',undefined,'feature-bar');
+        bar.append(button('导出 LibreTV',()=>Feeds.exportList(false)),button('导出 TVBox',()=>Feeds.exportList(true)));
+        box.append(element('p','支持 M3U、LibreTV 源列表与 TVBox 的公开 HTTPS 接口。0 天表示手动更新。导出包含源地址，请勿分享含密钥的文件。','feature-help'),
+            form,status,body,bar);
+        draw();
+    }
+    function manage(tab) {
+        window.ensurePasswordProtection();
+        const { modal,content }=featureDialog('源管理与偏好');
+        const nav=element('nav',undefined,'feature-tabs');
+        const box=element('div');
+        content.append(nav,box);
+        let dispose;
+        for (const [label,show] of [['点播检测',vodTools],['订阅与直播',subscriptionTools],['搜索与推荐',configure]]) {
+            const btn=button(label,()=>{
+                dispose?.();
+                for (const b of nav.children) b.setAttribute('aria-pressed',String(b===btn));
+                box.replaceChildren();
+                dispose=show(box);
+            });
+            nav.append(btn);
+            if (label===tab) btn.click();
+        }
+        modal.addEventListener('close',()=>dispose?.());
+    }
+    id('openManager').onclick=()=>manage('点播检测');
+    id('liveManage').onclick=()=>manage('订阅与直播');
+    id('historySearch').oninput=()=>loadViewingHistory();
+})();

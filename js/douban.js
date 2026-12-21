@@ -325,6 +325,7 @@ function fetchDoubanTags() {
 // 渲染热门推荐内容
 let recommendationRequest = 0;
 function renderRecommend(tag, pageLimit, pageStart) {
+    if (window.Recommendations && window.Recommendations.source() !== 'douban') return window.Recommendations.load();
     const request = ++recommendationRequest;
     const container = document.getElementById("douban-results");
     if (!container) return;
@@ -347,7 +348,10 @@ function renderRecommend(tag, pageLimit, pageStart) {
     // 使用通用请求函数
     fetchDoubanData(target)
         .then(data => {
-            if (request === recommendationRequest) renderDoubanCards(data, container);
+            if (request === recommendationRequest) {
+                renderDoubanCards(data, container);
+                window.Recommendations?.showMore(data.subjects?.length >= pageLimit, pageStart);
+            }
         })
         .catch(error => {
             if (request !== recommendationRequest) return;
@@ -420,7 +424,7 @@ async function fetchDoubanData(url) {
 }
 
 // 抽取渲染豆瓣卡片的逻辑到单独函数
-function renderDoubanCards(data, container) {
+function renderDoubanCards(data, container, append = false) {
     // 创建文档片段以提高性能
     const fragment = document.createDocumentFragment();
     
@@ -443,8 +447,7 @@ function renderDoubanCards(data, container) {
             const poster = card.querySelector('.poster');
             const image = card.querySelector('img');
             if (/^https?:\/\//i.test(item.cover)) {
-                image.onerror = () => window.loadProxiedImage?.(image, item.cover);
-                image.src = item.cover;
+                Library.cover(image,item.cover,item.alternateCover);
             } else image.remove();
             const rating = card.querySelector('.rating');
             if (item.rate) {
@@ -471,7 +474,7 @@ function renderDoubanCards(data, container) {
     }
     
     // 清空并添加所有新元素
-    container.innerHTML = "";
+    if (!append) container.replaceChildren();
     container.appendChild(fragment);
 }
 

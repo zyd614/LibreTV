@@ -179,7 +179,23 @@ const API_CONFIG = {
 };
 
 // 优化后的正则表达式模式
-const M3U8_PATTERN = /\$https?:\/\/[^"'\s]+?\.m3u8/g;
+const M3U8_PATTERN = /\$https?:\/\/[^\s$#"'<>\\]+?\.m3u8(?:\?[^\s$#"'<>\\，。；、（）()]*)?/gi;
+
+// 仅在字符串外把长整型编号转成文本，避免 JSON.parse 先把它舍入。
+function parseCmsJson(text) {
+    return JSON.parse(text.replace(/"vod_id"\s*:\s*(-?\d{16,})(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+        (match, id) => id ? '"vod_id":"' + id + '"' : match));
+}
+
+async function readCmsResponse(response) {
+    return response.text ? parseCmsJson(await response.text()) : response.json();
+}
+
+function extractCmsStreams(text) {
+    return [...new Set((String(text || '').match(M3U8_PATTERN) || []).map(token =>
+        token.slice(1).replace(/&amp;/gi, '&').replace(/[,;]+$/, '')
+    ))];
+}
 
 // 添加自定义播放器URL
 const CUSTOM_PLAYER_URL = 'player.html'; // 使用相对路径引用本地player.html
@@ -228,3 +244,19 @@ const CUSTOM_API_CONFIG = {
 
 // 隐藏内置黄色采集站API的变量
 const HIDE_BUILTIN_ADULT_APIS = false;
+
+// 仅处理明确标注的广告区间和广告分片，不破坏普通的不连续点、密钥及字节范围。
+function filterAdsFromM3U8(text) {
+    if (!text || !text.includes('#EXT-X-ENDLIST') || /#EXT-X-(KEY|BYTERANGE|MAP):/.test(text)) return text;
+    const clean = text.replace(/^#EXT-X-CUE-OUT(?::[^\n]*)?\r?\n[\s\S]*?^#EXT-X-CUE-IN[^\n]*\n?/gm,'');
+    const lines = clean.split(/\r?\n/);
+    const result = [];
+    for (let i=0; i<lines.length; i++) {
+        if (lines[i].startsWith('#EXTINF:') && /(?:^|\/)(?:adjump|adsegment|advertisement)(?:\/|[-_.])/i.test(lines[i+1] || '')) {
+            i++;
+            continue;
+        }
+        result.push(lines[i]);
+    }
+    return result.some(line => line.startsWith('#EXTINF:')) ? result.join('\n') : text;
+}

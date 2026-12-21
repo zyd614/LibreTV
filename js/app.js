@@ -147,7 +147,7 @@ function initAPICheckboxes() {
                    class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
                    ${checked ? 'checked' : ''} 
                    data-api="${apiKey}">
-            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${api.name}</label>
+            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${escapeSearchHtmlAttribute(api.name)}</label>
         `;
         normaldiv.appendChild(checkbox);
 
@@ -199,7 +199,7 @@ function addAdultAPI() {
                        class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333] api-adult" 
                        ${checked ? 'checked' : ''} 
                        data-api="${apiKey}">
-                <label for="api_${apiKey}" class="ml-1 text-xs text-pink-400 truncate">${api.name}</label>
+                <label for="api_${apiKey}" class="ml-1 text-xs text-pink-400 truncate">${escapeSearchHtmlAttribute(api.name)}</label>
             `;
             adultdiv.appendChild(checkbox);
 
@@ -281,7 +281,7 @@ function renderCustomAPIsList() {
         const textColorClass = api.isAdult ? 'text-pink-400' : 'text-white';
         const adultTag = api.isAdult ? '<span class="text-xs text-pink-400 mr-1">(18+)</span>' : '';
         // 新增 detail 地址显示
-        const detailLine = api.detail ? `<div class="text-xs text-gray-400 truncate">detail: ${api.detail}</div>` : '';
+        const detailLine = api.detail ? `<div class="text-xs text-gray-400 truncate">detail: ${escapeSearchHtmlAttribute(api.detail)}</div>` : '';
         apiItem.innerHTML = `
             <div class="flex items-center flex-1 min-w-0">
                 <input type="checkbox" id="custom_api_${index}" 
@@ -290,9 +290,9 @@ function renderCustomAPIsList() {
                        data-custom-index="${index}">
                 <div class="flex-1 min-w-0">
                     <div class="text-xs font-medium ${textColorClass} truncate">
-                        ${adultTag}${api.name}
+                        ${adultTag}${escapeSearchHtmlAttribute(api.name)}
                     </div>
-                    <div class="text-xs text-gray-500 truncate">${api.url}</div>
+                    <div class="text-xs text-gray-500 truncate">${escapeSearchHtmlAttribute(api.url)}</div>
                     ${detailLine}
                 </div>
             </div>
@@ -689,7 +689,9 @@ async function search() {
     activeSearch?.abort();
     const request = new AbortController();
     activeSearch = request;
-    const sources = [...selectedAPIs];
+    const sources = selectedAPIs.filter(id => !window.TVSettings?.paused(id));
+    const groups = new Map();
+    const merge = localStorage.getItem('mergeTitles') !== 'false';
     const results = [];
     const cards = new Map();
     const pageSize = 36;
@@ -727,6 +729,11 @@ async function search() {
             results.slice(0, limit).forEach((item, i) => {
                 if (!cards.has(item)) cards.set(item, createSearchCard(item));
                 const card = cards.get(item);
+                const badge = card.querySelector('.source-count');
+                if (item.alternatives.length > 1) {
+                    const label = item.alternatives.length + ' 条线路 ›';
+                    if (badge.textContent !== label) badge.textContent = label;
+                }
                 if (grid.children[i] !== card) grid.insertBefore(card, grid.children[i] || null);
             });
             while (grid.childElementCount > limit) grid.lastElementChild.remove();
@@ -744,7 +751,7 @@ async function search() {
         if (request.signal.aborted) return;
         for (const item of items) {
             if (filter && banned.some(word => String(item.type_name || '').includes(word))) continue;
-            results.push(item);
+            addSearchHit(groups, results, item, merge);
             dirty = true;
         }
         scheduleRender();
@@ -768,12 +775,20 @@ async function search() {
         else history.pushState({ search: query }, '', path);
     }
     document.title = '搜索 ' + query + ' - LibreTV';
+    if (!sources.length) {
+        grid.textContent = '当前数据源均在暂停期，可在设置中恢复。';
+        return;
+    }
     await Promise.all(sources.map(async id => {
         await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
         completed++;
         if (!request.signal.aborted) scheduleRender();
     }));
     render();
+    if (!request.signal.aborted && results.length) {
+        const total = results.reduce((n, film) => n + film.alternatives.length, 0);
+        if (total > results.length) progress.textContent += ' · ' + total + ' 条线路';
+    }
 }
 
 function createSearchCard(item) {
@@ -781,7 +796,6 @@ function createSearchCard(item) {
     const safeName = escapeSearchHtmlAttribute(item.vod_name);
     const hasCover = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
     const sourceInfo = escapeSearchHtmlAttribute(item.source_name);
-    const safePicAttr = hasCover ? escapeSearchHtmlAttribute(item.vod_pic) : '';
     const type = escapeSearchHtmlAttribute(item.type_name);
     const year = item.vod_year === '0' ? '' : escapeSearchHtmlAttribute(item.vod_year);
     const remarks = escapeSearchHtmlAttribute(item.vod_remarks || '暂无介绍');
@@ -790,7 +804,7 @@ function createSearchCard(item) {
             <div class="flex h-full">
                 ${hasCover ? `
                 <div class="relative flex-shrink-0 search-card-img-container">
-                    <img src="${safePicAttr}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+                    <img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"
                          class="h-full w-full object-cover transition-transform hover:scale-110">
                     <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
                 </div>` : ''}
@@ -805,16 +819,21 @@ function createSearchCard(item) {
                         <p class="text-gray-400 line-clamp-2 mb-2">${remarks}</p>
                     </div>
                     <div class="pt-1 border-t border-gray-800">
-                        <span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${sourceInfo}</span>
+                        <span class="source-count bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${sourceInfo}</span>
                     </div>
                 </div>
             </div>
         </div>`;
     const card = template.content.firstElementChild;
     if (item.api_url) card.dataset.apiUrl = item.api_url;
-    card.onclick = () => showDetails(String(item.vod_id).replace(/[^\w-]/g, ''), item.vod_name, item.source_code, item);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); }
+    };
+    card.onclick = () => item.alternatives?.length > 1 ? showSourceChoices(item) : showDetails(String(item.vod_id).replace(/[^\w-]/g, ''), item.vod_name, item.source_code, item);
     const image = card.querySelector('img');
-    if (image) image.onerror = () => window.loadProxiedImage?.(image, item.vod_pic);
+    if (image) Library.cover(image,item.vod_pic);
     return card;
 }
 
@@ -1318,7 +1337,10 @@ async function exportConfig() {
         'yellowFilterEnabled',
         'adFilteringEnabled',
         'doubanEnabled',
-        'hasInitializedDefaults'
+        'hasInitializedDefaults', 'homeTheme', 'mergeTitles', 'pauseBadSources',
+        'sourceSeconds', 'sourcePages', 'proxyCover', 'loadMorePosters', 'liveFavorites',
+        'liveDirectOnly', 'recommendSource', 'skipMarks', 'videoPrefs',
+        'userMovieTags', 'userTvTags', 'selectedApiDefaultsVersion'
     ];
 
     // 导出设置项

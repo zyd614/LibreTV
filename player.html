@@ -12,14 +12,15 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
 
-    <script src="libs/tailwindcss.min.js"></script>
-    <script src="js/version-check.js"></script>
-    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/utilities.css?v=31f3e84748">
+    <script src="js/version-check.js?v=ef689ba20f"></script>
+    <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/player.css?v=3dd7fc21ec">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
+    <link rel="stylesheet" href="css/features.css?v=ffa80b0b65">
 </head>
 <body>
     <header class="cinema-header">
@@ -68,6 +69,8 @@
                     <button class="retry-source" onclick="showSwitchResourceModal()">切换资源</button>
                 </div>
             </div>
+            <div id="marksTrack" aria-hidden="true"></div>
+            <button id="undoSkip" hidden>撤销跳过</button>
             <div class="screen-tools">
                 <span id="qualityResolution" title="实际播放分辨率"></span>
                 <label id="qualityControl" style="display:none">画质
@@ -123,6 +126,31 @@
                     </label>
                 </div>
             </section>
+            <details id="watchExtras" class="playback-panel">
+                <summary>跳过标记与播放设置</summary>
+                <label><input id="enableSkips" type="checkbox" checked> 本剧自动跳过已标记片段</label>
+                <div class="mark-buttons">
+                    <button data-mark="I" title="Shift+I">片头结束</button>
+                    <button data-mark="S" title="Shift+S">中段起点</button>
+                    <button data-mark="E" title="Shift+E">中段终点</button>
+                    <button data-mark="O" title="Shift+O">片尾开始</button>
+                </div>
+                <p id="skipNote" role="status">拖到目标时刻再标记，片尾按剩余秒数保存。</p>
+                <div id="skipRanges"></div>
+                <label><input id="boostAudio" type="checkbox"> 音量增强 1.8 倍</label>
+                <label><input id="miniBar" type="checkbox"> 隐藏控制栏时保留进度条</label>
+            </details>
+            <details class="playback-panel">
+                <summary>本地缓存与下载</summary>
+                <label><input type="checkbox" id="cacheSegments"> 缓存最近播放的分片</label>
+                <div class="mark-buttons">
+                    <button id="clearSegments">清空缓存</button>
+                    <button id="saveTS">下载 TS</button>
+                    <button id="saveMP4">下载 MP4</button>
+                    <button id="cancelSave" hidden>取消</button>
+                </div>
+                <p id="saveNote" role="status">仅保存有权下载的非加密点播内容。</p>
+            </details>
             <section class="film-info" id="filmInfo" hidden>
                 <h2>影片介绍</h2>
                 <p id="filmSynopsis" hidden></p>
@@ -202,16 +230,20 @@
     <script src="libs/hls.min.js?v=1.7.5" crossorigin="anonymous"></script>
     <script src="libs/artplayer.min.js?v=5.4.0" crossorigin="anonymous"></script>
 
-    <script src="js/config.js?v=d5e141b616"></script>
-    <script src="js/proxy-auth.js"></script>
-    <script src="js/customer_site.js"></script>
+    <script src="js/config.js?v=a4dc7a3a58"></script>
+    <script src="js/proxy-auth.js?v=e40f37108c"></script>
+    <script src="js/customer_site.js?v=bd94200cec"></script>
+    <script src="js/library.js?v=e88e99a6fc"></script>
+    <script src="js/feeds.js?v=fe51e44627"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/ui.js?v=c9baf0d292"></script>
-    <script src="js/api.js?v=5bb72f6c30"></script>
-    <script src="js/search.js?v=13acb5cea9"></script>
+    <script src="js/ui.js?v=13dafea934"></script>
+    <script src="js/api.js?v=d6aabbfa45"></script>
+    <script src="js/search.js?v=026f1de82c"></script>
     <script src="js/quality.js?v=4d6599a7f3"></script>
     <script src="js/film-info.js?v=5200364d43"></script>
-    <script src="js/player.js?v=3f7f69d5e0"></script>
+    <script src="js/watch-tools.js?v=bbc105c3ef"></script>
+    <script src="js/offline.js?v=ab611c190a"></script>
+    <script src="js/player.js?v=7dfe7ab27e"></script>
 
     <script>
         // 创建全局环境变量对象

@@ -92,7 +92,7 @@ async function handleApiRequest(url) {
                     throw new Error(`API请求失败: ${response.status}`);
                 }
                 
-                const data = await response.json();
+                const data = await readCmsResponse(response);
                 
                 // 检查JSON格式的有效性
                 if (!data || !Array.isArray(data.list)) {
@@ -182,7 +182,7 @@ async function handleApiRequest(url) {
                 }
                 
                 // 解析JSON
-                const data = await response.json();
+                const data = await readCmsResponse(response);
                 
                 // 检查返回的数据是否有效
                 if (!data || !data.list || !Array.isArray(data.list) || data.list.length === 0) {
@@ -198,8 +198,7 @@ async function handleApiRequest(url) {
                 
                 // 如果没有找到播放地址，尝试使用正则表达式查找m3u8链接
                 if (episodes.length === 0 && videoDetail.vod_content) {
-                    const matches = videoDetail.vod_content.match(M3U8_PATTERN) || [];
-                    episodes = matches.map(link => link.replace(/^\$/, ''));
+                    episodes = extractCmsStreams(videoDetail.vod_content);
                 }
                 
                 return JSON.stringify({
@@ -273,17 +272,8 @@ async function handleCustomApiSpecialDetail(id, customApi) {
         // 获取HTML内容
         const html = await response.text();
         
-        // 使用通用模式提取m3u8链接
-        const generalPattern = /\$(https?:\/\/[^"'\s]+?\.m3u8)/g;
-        let matches = html.match(generalPattern) || [];
-        
-        // 处理链接
-        matches = matches.map(link => {
-            link = link.substring(1, link.length);
-            const parenIndex = link.indexOf('(');
-            return parenIndex > 0 ? link.substring(0, parenIndex) : link;
-        });
-        
+        const matches = extractCmsStreams(html);
+
         // 提取基本信息
         const titleMatch = html.match(/<h1[^>]*>([^<]+)<\/h1>/);
         const titleText = titleMatch ? titleMatch[1].trim() : '';
@@ -340,29 +330,8 @@ async function handleSpecialSourceDetail(id, sourceCode) {
         // 获取HTML内容
         const html = await response.text();
         
-        // 根据不同源类型使用不同的正则表达式
-        let matches = [];
-        
-        if (sourceCode === 'ffzy') {
-            // 非凡影视使用特定的正则表达式
-            const ffzyPattern = /\$(https?:\/\/[^"'\s]+?\/\d{8}\/\d+_[a-f0-9]+\/index\.m3u8)/g;
-            matches = html.match(ffzyPattern) || [];
-        }
-        
-        // 如果没有找到链接或者是其他源类型，尝试一个更通用的模式
-        if (matches.length === 0) {
-            const generalPattern = /\$(https?:\/\/[^"'\s]+?\.m3u8)/g;
-            matches = html.match(generalPattern) || [];
-        }
-        // 去重处理，避免一个播放源多集显示
-        matches = [...new Set(matches)];
-        // 处理链接
-        matches = matches.map(link => {
-            link = link.substring(1, link.length);
-            const parenIndex = link.indexOf('(');
-            return parenIndex > 0 ? link.substring(0, parenIndex) : link;
-        });
-        
+        const matches = extractCmsStreams(html);
+
         // 提取可能存在的标题、简介等基本信息
         const titleMatch = html.match(/<h1[^>]*>([^<]+)<\/h1>/);
         const titleText = titleMatch ? titleMatch[1].trim() : '';
@@ -423,7 +392,7 @@ async function handleAggregatedSearch(searchQuery) {
                 throw new Error(`${source}源请求失败: ${response.status}`);
             }
             
-            const data = await response.json();
+            const data = await readCmsResponse(response);
             
             if (!data || !Array.isArray(data.list)) {
                 throw new Error(`${source}源返回的数据格式无效`);
@@ -537,7 +506,7 @@ async function handleMultipleCustomSearch(searchQuery, customApiUrls) {
                 throw new Error(`自定义API ${index+1} 请求失败: ${response.status}`);
             }
             
-            const data = await response.json();
+            const data = await readCmsResponse(response);
             
             if (!data || !Array.isArray(data.list)) {
                 throw new Error(`自定义API ${index+1} 返回的数据格式无效`);
@@ -610,9 +579,9 @@ async function handleMultipleCustomSearch(searchQuery, customApiUrls) {
     const originalFetch = window.fetch;
     
     window.fetch = async function(input, init) {
-        const requestUrl = typeof input === 'string' ? new URL(input, window.location.origin) : input.url;
+        const requestUrl = new URL(input instanceof Request ? input.url : input, window.location.origin);
         
-        if (requestUrl.pathname.startsWith('/api/')) {
+        if (requestUrl.origin === location.origin && requestUrl.pathname.startsWith('/api/')) {
             if (window.isPasswordProtected && window.isPasswordVerified) {
                 if (window.isPasswordProtected() && !window.isPasswordVerified()) {
                     return;
@@ -657,7 +626,7 @@ async function testSiteAvailability(apiUrl) {
             return false;
         }
         
-        const data = await response.json();
+        const data = await readCmsResponse(response);
         
         // 检查API响应的有效性
         return data && data.code !== 400 && Array.isArray(data.list);

@@ -173,6 +173,12 @@
     let timeout;
     let generation = 0;
     let loadingHls;
+    let flvPlayer;
+    let filtered = [];
+    const rowHeight = 46;
+    let firstRow = 0;
+    const extra = typeof LiveTools === 'undefined' ? null :
+        LiveTools.mount(() => filtered, () => selected, () => render(true), play);
 
     function loadHls() {
         if (window.Hls) return Promise.resolve(window.Hls);
@@ -197,6 +203,13 @@
         clearTimeout(timeout);
         disposeQuality?.();
         disposeQuality = null;
+        if (flvPlayer) {
+            flvPlayer.pause();
+            flvPlayer.unload();
+            flvPlayer.detachMediaElement();
+            flvPlayer.destroy();
+            flvPlayer = null;
+        }
         instance?.destroy();
         instance = null;
         video.onplaying = video.onerror = null;
@@ -220,10 +233,12 @@
     async function play(channel) {
         stop();
         const id = generation;
+        const old = selected;
         selected = channel;
+        extra?.change(old, selected);
         byId('liveName').textContent = channel.name;
         for (const row of list.children) {
-            row.setAttribute('aria-current', String(row.dataset.name === channel.name));
+            row.setAttribute('aria-current', String(row.channel === channel));
         }
         if (!channel.url) {
             notice('此频道在官方直播页播放', false, channel);
@@ -252,6 +267,18 @@
             });
         };
         try {
+            if (channel.flv) {
+                if (!window.mpegts) await Library.loadScript('libs/mpegts.js?v=1.8.2');
+                if (id !== generation) return;
+                if (!window.mpegts?.isSupported()) return fail();
+                flvPlayer = window.mpegts.createPlayer({ type:'flv', isLive:true, url:channel.url }, {enableStashBuffer:false});
+                flvPlayer.on(window.mpegts.Events.ERROR, fail);
+                disposeQuality = bindVideoQuality(video, null, 'live', 'liveQualityHeight');
+                flvPlayer.attachMediaElement(video);
+                flvPlayer.load();
+                start();
+                return;
+            }
             const Hls = await loadHls();
             if (id !== generation) return;
             if (Hls?.isSupported()) {
@@ -277,24 +304,46 @@
         return channel.group === activeGroup;
     }
 
-    function render() {
+    function render(preserve = false) {
+        const scroll = preserve === true ? list.scrollTop : 0;
+
         for (const button of groups.children) {
             button.setAttribute('aria-pressed', String(button.textContent === activeGroup));
         }
-        list.replaceChildren();
         const keyword = search.value.trim().toLowerCase();
-        const visible = activeGroup === '卫视' ? satelliteChannels : channels;
+        const custom = typeof Feeds === 'undefined' ? [] : Feeds.live;
+        const group = byId('liveSubscriptionGroup');
+        const visible = group.value ? custom : activeGroup === '卫视' ? satelliteChannels : channels.concat(custom);
         let hiddenLinks = 0;
-        visible.forEach(channel => {
-            if (!matchesGroup(channel)) return;
-            if (!channel.name.toLowerCase().includes(keyword)) return;
+        filtered = visible.filter(channel => {
+            if (group.value ? group.value !== '*' && channel.group !== group.value : !matchesGroup(channel)) return false;
+            if (extra && !extra.visible(channel)) return false;
+            if (!channel.name.toLowerCase().includes(keyword)) return false;
+            if (!channel.url && directOnly.checked) { hiddenLinks++; return false; }
+            return true;
+        });
+        byId('liveCount').textContent = filtered.length + ' 个频道';
+        const empty = byId('liveEmpty');
+        empty.hidden = filtered.length !== 0;
+        empty.textContent = hiddenLinks ? '仅有官网入口，取消勾选“仅站内”即可查看。' : '当前分类没有匹配的频道';
+        renderWindow(scroll);
+    }
+
+    function renderWindow(scroll) {
+        const large = filtered.length > 200;
+        firstRow = large ? Math.max(0, Math.floor(scroll / rowHeight) - 12) : 0;
+        const end = large ? Math.min(firstRow+64,filtered.length) : filtered.length;
+        list.replaceChildren();
+        list.dataset.windowed = String(large);
+        if (list.style) {
+            list.style.setProperty('--before', firstRow * rowHeight + 'px');
+            list.style.setProperty('--after', (filtered.length-end) * rowHeight + 'px');
+        }
+        filtered.slice(firstRow,end).forEach(channel => {
             const external = !channel.url;
-            if (external && directOnly.checked) {
-                hiddenLinks++;
-                return;
-            }
             const row = document.createElement(external ? 'a' : 'button');
             row.dataset.name = channel.name;
+            row.channel = channel;
             row.setAttribute('aria-current', String(selected === channel));
             if (external) {
                 row.href = channel.page;
@@ -304,23 +353,40 @@
             row.onclick = () => play(channel);
             const number = document.createElement('span');
             number.className = 'number';
-            number.textContent = String(list.childElementCount + 1).padStart(2, '0');
+            number.textContent = String(firstRow + list.childElementCount + 1).padStart(2, '0');
             const badge = document.createElement('small');
             if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
             else if (channel.uhd) badge.textContent = '4K';
             else badge.textContent = channel.group === '卫视' ? '站内播放' : channel.group;
             if (channel.uhd) badge.className = 'uhd';
-            row.append(number, channel.name, badge);
+            const check = extra?.label(channel);
+            if (check && !external) badge.textContent = check;
+            row.append(number, (extra?.favorite(channel) ? '★ ' : '') + channel.name, badge);
             list.append(row);
         });
-        byId('liveCount').textContent = list.childElementCount + ' 个频道';
-        const empty = byId('liveEmpty');
-        empty.hidden = list.childElementCount !== 0;
-        empty.textContent = hiddenLinks ? '仅有官网入口，取消勾选“仅站内”即可查看。' : '当前分类没有匹配的频道';
-        list.scrollTop = 0;
+        list.scrollTop = scroll;
     }
 
-    search.oninput = render;
+    list.onscroll = () => {
+        if (filtered.length <= 200) return;
+        const row = Math.floor(list.scrollTop / rowHeight);
+        if ((row < firstRow + 5 && firstRow) || row >= firstRow + 34) renderWindow(list.scrollTop);
+    };
+    const subscribed = byId('liveSubscriptionGroup');
+    subscribed.onchange = () => {
+        activeGroup = '全部';
+        search.value = '';
+        render();
+    };
+    document.addEventListener('channelsChanged', () => {
+        const choice = subscribed.value;
+        subscribed.hidden = !Feeds.live.length;
+        subscribed.replaceChildren(new Option('频道分组', ''), new Option('全部订阅', '*'));
+        for (const group of new Set(Feeds.live.map(c => c.group))) subscribed.add(new Option(group, group));
+        subscribed.value = choice || '';
+        if (dialog.open) render();
+    });
+    search.oninput = () => render();
     directOnly.onchange = () => {
         try { localStorage.setItem('liveDirectOnly', String(directOnly.checked)); } catch {}
         render();
@@ -329,6 +395,7 @@
         const btn = document.createElement('button');
         btn.textContent = group;
         btn.onclick = () => {
+            subscribed.value = '';
             activeGroup = group;
             search.value = '';
             render();
@@ -340,6 +407,7 @@
         try { window.ensurePasswordProtection(); } catch { return; }
         search.value = '';
         activeGroup = group;
+        subscribed.value = '';
         render();
         if (!dialog.open) dialog.showModal();
         const first = channels.find(channel => channel.url && matchesGroup(channel));
