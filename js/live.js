@@ -18,7 +18,7 @@
         { name: '东方卫视', pid: '600002483', url: 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8' },
         { name: '北京卫视', pid: '600002309' },
         { name: '广东卫视', pid: '600002485', url: 'https://h5cdn3.kylintv.tv/live/gdtvhd_iphone.m3u8' },
-        { name: '深圳卫视', pid: '600002481' },
+        { name: '深圳卫视', pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
         { name: '山东卫视', pid: '600002513' },
         { name: '安徽卫视', pid: '600002532', url: 'https://restream.pdtvhd.com/memfs/c1cd2ed0-3b2b-4c25-af98-a7fb0b1eb130.m3u8' },
         { name: '河北卫视', pid: '600002493', url: 'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8' },
@@ -37,6 +37,9 @@
         { name: '云南卫视', pid: '600190402' },
         { name: '新疆卫视', pid: '600152138' },
         { name: '内蒙古卫视', url: 'https://play1-qk.nmtv.cn/live/1769652018126032.m3u8' },
+        { name: '甘肃卫视', url: 'https://live.gstv.com.cn/live/oxfhvoy.m3u8' },
+        { name: '三沙卫视', url: 'https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8' },
+        { name: '西藏卫视（藏语）', url: 'https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8' },
         { name: '人间卫视', url: 'https://5ddce30eb4b55.streamlock.net/bltvhd/bltv1/playlist.m3u8' },
         { name: '延边卫视', url: 'https://srs.iyb983.cn/video/CYS/index.m3u8' }
     ].map(({ pid, ...channel }) => ({
@@ -46,6 +49,48 @@
 
     // 公开频道目录 https://iptv-org.github.io/iptv/ ，保留来源标注和实测 4K 档。
     const internationalChannels = [
+        { name: 'Red Bull TV 极限运动', group: '体育', url: 'https://3ea22335.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWdiX1JlZEJ1bGxUVl9ITFM/playlist.m3u8' },
+        { name: 'Billiard TV 台球', group: '体育', url: 'https://pb-wm04vonaerv0k.akamaized.net/billi.m3u8' },
+        { name: 'Real Madrid TV 皇家马德里', group: '体育', url: 'https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8' },
+        { name: 'Rally TV 拉力赛', group: '体育', url: 'https://rally-tv-live.akamaized.net/hls/live/2117704/RallyTV-Pri/master.m3u8' },
+        { name: 'RACER International 赛车', group: '体育', url: 'https://amg00378-mavtv-amg00378c2-rakuten-us-1048.playouts.now.amagi.tv/playlist/amg00378-mavtvfast-motorsportsnetwork-rakutenus/playlist.m3u8' },
+        { name: 'AMC 惊悚电影', group: '电影', url: 'https://amc-rushbyamc-1-us.vizio.wurl.tv/playlist.m3u8' },
+        { name: 'GREAT! Movies 电影', group: '电影', url: 'https://amg01753-narrativeuk-amg01753c3-lg-gb-1833.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-greatmovies-lggb/playlist.m3u8' },
+        { name: 'GREAT! Romance 爱情片', group: '电影', url: 'https://amg01753-narrativeuk-amg01753c2-lg-gb-1832.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-greatchristmas-lggb/playlist.m3u8' },
+        { name: 'Grjngo 西部片', group: '电影', url: 'https://amogonetworx-grjngo-3-dk.samsung.wurl.tv/playlist.m3u8' },
+        { name: 'Sony One 动作片', group: '电影', url: 'https://5098a8b860504a3690fd2e7c0a18d68f.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-817-FR-SONYONEHITSACTION-LG_FR/playlist.m3u8' },
+        { name: 'Sony One 喜剧片', group: '电影', url: 'https://7aa9671895264ec9a384dfed1b992171.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-818-FR-SONYONEHITSCOMDIE-LG_FR/playlist.m3u8' },
+        { name: 'Tribeca 独立电影', group: '电影', url: 'https://amg02042-amg02042c43-vizio-us-11531.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'wedotv 英国电影', group: '电影', url: 'https://videosolu-w4freemovies-samsunguk-jpmp3.amagi.tv/playlist/videosolu-w4freemovies-samsunguk/playlist.m3u8' },
+        { name: 'BritBox 英伦悬疑', group: '综合', url: 'https://linear-796.frequency.stream/mt/vizio/796/hls/master/playlist.m3u8' },
+        { name: 'Terra Mater WILD 野生世界', group: '纪录', url: 'https://53ff3982.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmxheHhUVi1ldV9UZXJyYU1hdGVyV2lsZF9ITFM/playlist.m3u8' },
+        { name: 'WaterBear 自然人文', group: '纪录', url: 'https://amg01415-waterbearnetwor-waterbear-samsunguk-1h0y8.amagi.tv/playlist/amg01415-waterbearnetwor-waterbear-samsunguk/playlist.m3u8' },
+        { name: 'Love The Planet 地球', group: '纪录', url: 'https://amg01821-lovetvchannels-lovetheplanetuksamsung-samsunguk-apopw.amagi.tv/playlist/amg01821-lovetvchannels-lovetheplanetuksamsung-samsunguk/playlist.m3u8' },
+        { name: 'CNN Headlines 头条', group: '新闻', url: 'https://amg01918-cnnus-amg01918c1-vizio-us-1813.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnheadlines-vizious/playlist.m3u8' },
+        { name: 'CNBC 英国财经', group: '新闻', url: 'https://amg01079-nbcuuk-amg01079c2-samsung-gb-1258.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'Africanews 非洲新闻', group: '新闻', url: 'https://cdn-euronews.akamaized.net/live/eds/africanews-en/25049/index.m3u8' },
+        { name: 'USA Today 今日美国', group: '新闻', url: 'https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg00731-gannettcoinc-usatodaynews-plex/playlist.m3u8' },
+        { name: 'NOW 90s00s 金曲', group: '音乐', url: 'https://amg01076-amg01076c19-rakuten-gb-8653.playouts.now.amagi.tv/playlist/amg01076-lightning-now90s00s-rakutengb/playlist.m3u8' },
+        { name: 'The Country Network 乡村音乐', group: '音乐', url: 'https://amg00600-amg00600c1-thecountrynetwork-us-5497.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'Classic Arts 古典艺术', group: '音乐', url: 'https://classicarts.akamaized.net/hls/live/1024257/CAS/master.m3u8' },
+        { name: 'DroneTV 航拍', group: '纪录', url: 'https://airvuz-dronetv-1-us.ohlscdn.wurl.tv/playlist.m3u8' },
+        { name: 'INTRAVEL 旅行', group: '纪录', url: 'https://amg00861-amg00861c10-rakuten-uk-3152.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'FloHockey 冰球', group: '体育', url: 'https://amg02278-amg02278c2-flosports-worldwide-9916.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'FloRacing 赛车', group: '体育', url: 'https://amg02278-amg02278c1-flosports-worldwide-7592.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'Strongman 大力士联赛', group: '体育', url: 'https://rightsboosterltd-scl-1-us.xumo.wurl.tv/playlist.m3u8' },
+        { name: 'Swerve Combat 格斗', group: '体育', url: 'https://linear-253.frequency.stream/mt/roku/253/hls/master/playlist.m3u8' },
+        { name: 'BBC News 英语', group: '新闻', url: 'https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8' },
+        { name: 'Tastemade 英国美食', group: '综合', url: 'https://tastemade-tdint-rakuten.amagi.tv/playlist.m3u8' },
+        { name: 'Top Gear 汽车', group: '综合', url: 'https://amg00793-amg00793c5-vizio-us-2666.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbctopgear8minother-vizious/playlist.m3u8' },
+        { name: '憨豆先生动画版（西语）', group: '综合', url: 'https://amg00627-amg00627c30-rakuten-es-3990.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanescc-rakutenes/playlist.m3u8' },
+        { name: '憨豆先生 真人版', group: '综合', url: 'https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'BBC Drama 英剧', group: '综合', url: 'https://amg00793-amg00793c40-rakuten-es-5444.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'Hell’s Kitchen 地狱厨房', group: '综合', url: 'https://amg00654-itv-amg00654c1-samsung-au-1072.playouts.now.amagi.tv/itv-hellskitchen-samsung/playlist.m3u8' },
+        { name: 'Action Hollywood 好莱坞动作', group: '电影', url: 'https://cdn-apse1-prod.tsv2.amagi.tv/linear/amg01076-lightningintern-actionhollywood-samsungnz/playlist.m3u8' },
+        { name: 'Mango Mobile TV 印度电影', group: '电影', url: 'https://amg01911-mangotv-amg01911c1-xiaomi-in-1270.playouts.now.amagi.tv/playlist/amg01911-mangomassmedia-mangotv-xiaomiin/playlist.m3u8' },
+        { name: 'The Pet Collective 萌宠', group: '综合', url: 'https://the-pet-collective-international-gb.samsung.wurl.tv/playlist.m3u8' },
+        { name: 'Tiny Pop 动画', group: '综合', url: 'https://amg01753-narrativeuk-amg01753c1-lg-gb-1830.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-tinypop-lggb/playlist.m3u8' },
+        { name: 'Undercover Boss 卧底老板', group: '综合', url: 'https://all3media-international-undercoverboss-1-au.samsung.wurl.tv/playlist.m3u8' },
         { name: 'BBC Earth 自然', group: '纪录', url: 'https://amg00793-amg00793c6-vizio-us-2670.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbcearthaall-vizious/playlist.m3u8' },
         { name: 'Clarity 4K 自然', group: '纪录', uhd: true, url: 'https://pb-qyrvophnifz47.akamaized.net/Clarity_4K.m3u8' },
         { name: 'FIFA+ 足球', group: '体育', url: 'https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8' },
@@ -113,7 +158,8 @@
     cctv.forEach((title, i) => {
         const number = i + 1;
         const path = ({ 9: 'jilu', 14: 'child' })[number] || number;
-        channels.push({ group: '央视', name: 'CCTV-' + number + ' ' + title, page: 'https://tv.cctv.com/live/cctv' + path + '/' });
+        const url = number === 10 ? 'https://cdn4.skygo.mn/live/disk1/CCTV-10/HLSv3-FTA/CCTV-10.m3u8' : null;
+        channels.push({ group: '央视', name: 'CCTV-' + number + ' ' + title, url, page: 'https://tv.cctv.com/live/cctv' + path + '/' });
         if (number === 5) channels.push({ group: '央视', name: 'CCTV-5+ 体育赛事', page: 'https://tv.cctv.com/live/cctv5plus/' });
     });
 
