@@ -26,7 +26,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (location.pathname.startsWith(prefix)) {
         try { keyword = decodeURIComponent(location.pathname.slice(prefix.length)); } catch { return; }
     }
-    if (!keyword || ['#live', '#live-satellite'].includes(location.hash)) return;
+    if (!keyword || ['#live', '#live-satellite', '#live-world', '#live-4k'].includes(location.hash)) return;
     const submit = () => {
         document.getElementById('searchInput').value = keyword;
         search();

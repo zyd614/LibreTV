@@ -59,9 +59,9 @@ body:has(#liveDialog[open]) { overflow: hidden; }
 #liveControl { display: none; color: #485e7b; font-size: 13px; }
 #liveSelect { padding: 8px; max-width: 142px; color: #173970; background: #eaf1fc; border-radius: 8px; }
 .live-guide { contain: size; display: flex; flex-direction: column; background: #f5f8fe; min-height: 0; }
-#liveGroups { display: flex; gap: 2px; padding: 12px 8px; border-bottom: 1px solid #e0e8f3; }
+#liveGroups { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 8px; border-bottom: 1px solid #e0e8f3; }
 #liveGroups button {
-    flex: 1;
+    white-space: nowrap;
     font-size: 14px;
     padding: 6px 0;
     border-radius: 8px;
@@ -81,6 +81,17 @@ body:has(#liveDialog[open]) { overflow: hidden; }
     color: var(--ink);
 }
 #liveSearch:focus { outline-color: var(--accent); }
+.live-direct {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--ink);
+    cursor: pointer;
+}
+#liveDirectOnly { width: 15px; height: 15px; accent-color: var(--accent); }
+#liveCount { white-space: nowrap; }
 #liveCount, #liveEmpty { color: var(--subtle); font-size: 13px; }
 #liveEmpty { padding: 10px 16px; }
 #liveList { height: 0; flex: 1; overflow-y: auto; padding: 8px; overscroll-behavior: contain; scrollbar-color: #bccbe3 transparent; }
@@ -112,5 +123,8 @@ body:has(#liveDialog[open]) { overflow: hidden; }
 @media (orientation: landscape) and (max-height: 520px) {
     .live-layout { display: grid; grid-template-columns: minmax(0, 1fr) 282px; height: auto; }
     #liveVideo { max-height: 54dvh; }
+    #liveGroups { padding: 4px; }
+    #liveGroups button { padding: 3px 0; }
+    .live-filter { padding: 4px 8px; gap: 7px; }
     .live-top, .live-meta { padding: 6px 12px; }
 }
