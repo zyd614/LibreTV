@@ -13,6 +13,39 @@ function featureDialog(label) {
     return { modal, content };
 }
 
+function showYouTubeFilm(film) {
+    const {modal, content} = featureDialog(film.name + ' · ' + film.year);
+    modal.classList.add('youtube-dialog');
+    modal.setAttribute('aria-label',film.name);
+    const frame = Library.element('iframe');
+    frame.title = film.name + ' · YouTube 播放器';
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    const bar = Library.element('div',undefined,'youtube-info');
+    const info = Library.element('span');
+    const retry = Library.button('重试', () => load(current));
+    let current;
+    function load(version) {
+        current = version;
+        info.textContent = 'YouTube · ' + version.channel + ' · 最高 ' + version.resolution;
+        frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(version.id) + '?autoplay=1&playsinline=1&rel=0';
+    }
+    bar.append(info);
+    if (film.backup) {
+        const swap = Library.button('换备用线路', () => {
+            load(current === film ? film.backup : film);
+            swap.textContent = current === film ? '换备用线路' : '换回主线路';
+        });
+        bar.append(swap);
+    }
+    bar.append(retry);
+    const help = Library.element('p','在播放器设置中选择画质。播放需要能访问 YouTube，部分地区可能受限。','feature-help');
+    load(film);
+    content.append(frame,bar,help);
+    modal.addEventListener('close', () => frame.remove(), {once:true});
+}
+
 async function inspectChoice(item, signal) {
     const params = new URLSearchParams({ id: item.vod_id, source: item.source_code });
     if (item.api_url) {
@@ -47,6 +80,12 @@ function showSourceChoices(film) {
         open.append(Library.element('small', sub));
         const probe = Library.button('测画质', check);
         const state = { row, height:0, ms:Infinity, check };
+        const embedded = API_SITES[item.source_code]?.embedded;
+        if (embedded) {
+            probe.disabled = true;
+            probe.textContent = '播放器内选画质';
+            state.height = Number(QualitySources.youtubeFilm(item.vod_id)?.resolution.split('×')[1]) || 0;
+        }
         async function check() {
             if (probe.disabled || !modal.open) return;
             probe.disabled = true;
@@ -127,7 +166,8 @@ function showSourceChoices(film) {
             for (const key of visible()) {
                 const name = site(key).name;
                 const info = TVSettings.health[key];
-                const state = TVSettings.paused(key) ? '暂停至 '+new Date(info.until).toLocaleString('zh-CN') :
+                const state = site(key).embedded ? '本地片目 · 播放时连接 YouTube' :
+                    TVSettings.paused(key) ? '暂停至 '+new Date(info.until).toLocaleString('zh-CN') :
                     info?.fail ? '失败 '+info.fail+' 次' : info ? '可用 · '+info.ms+'ms' : '未检测';
                 const line = element('div',undefined,'setting-line');
                 const label = element('label');
@@ -139,7 +179,8 @@ function showSourceChoices(film) {
                     if (native) { native.checked=check.checked; updateSelectedAPIs(); }
                 };
                 label.append(check,' '+name,element('small',state));
-                line.append(label,button('检测',()=>probe(key)),button('恢复',()=>{TVSettings.restore(key);render();}));
+                line.append(label);
+                if (!site(key).embedded) line.append(button('检测',()=>probe(key)),button('恢复',()=>{TVSettings.restore(key);render();}));
                 body.append(line);
             }
         }
@@ -166,7 +207,7 @@ function showSourceChoices(film) {
         const batch=button('批量检测',async()=>{
             if (job) return job.abort();
             job=new AbortController();
-            const keys=visible();
+            const keys=visible().filter(key=>!site(key).embedded);
             let completed=0;
             batch.textContent='停止';
             await pool(keys,4,async key=>{
@@ -267,6 +308,9 @@ function showSourceChoices(film) {
         window.ensurePasswordProtection();
         const { modal, content } = featureDialog('蓝光与 4K 电影');
         modal.classList.add('cinema-dialog');
+        modal.addEventListener('close', () => {
+            if (location.hash === '#cinema') history.replaceState(history.state, '', location.pathname + location.search);
+        }, {once:true});
         const nav = element('nav',undefined,'feature-tabs');
         nav.setAttribute('aria-label','电影版本');
         const list = element('div',undefined,'cinema-list');
@@ -285,23 +329,23 @@ function showSourceChoices(film) {
         controls.append(hint,filter);
         const groups = ['全部','4K','蓝光','2160p','短片','原始文件'];
         const notes = {
-            '全部':'同片合并展示，点选版本查看详情。',
+            '全部':'YouTube 影片可直接在站内播放。',
             '4K':'宽度 ≥ 3840 像素，升频版已标注。',
             '蓝光':'无损音轨包括 FLAC、LPCM 和 DTS-HD MA。',
             '2160p':'画面高度为 2160 像素，保留原画幅，宽度小于 3840 像素。',
             '短片':'Blender 开放电影短片，单独列出。',
             '原始文件':'ISO 镜像和压缩包需下载后打开。'
         };
-        let active = '4K';
+        let active = '全部';
         content.append(search,nav,controls,list);
         function filmRow(film) {
             const row = element('div',undefined,'choice-row');
             const versions = element('div');
             for (const version of [film,...(film.variants || [])]) {
                 const open = button(version === film ? film.name : '', () => {
-                    modal.close();
+                    if (version.source !== 'youtube') modal.close();
                     if (id('settingsPanel').classList.contains('show')) toggleSettings();
-                    showDetails(version.id, film.name, film.source);
+                    showDetails(version.id, film.name, version.source);
                 });
                 if (film.year && version === film) open.append(element('span',film.year));
                 const label = element('small',version.files);

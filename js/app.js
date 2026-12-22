@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v4';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v5';
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
 function getDefaultSelectedAPIs() {
@@ -66,7 +66,8 @@ function initializeDefaultSettings() {
         const currentDefaults = getDefaultSelectedAPIs();
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
-            'all-builtins-v3': currentDefaults.filter(id => id !== 'nasa'),
+            'all-builtins-v4': currentDefaults.filter(id => id !== 'youtube'),
+            'all-builtins-v3': currentDefaults.filter(id => !['nasa','youtube'].includes(id)),
             'all-builtins-v2': v2Defaults,
             'all-builtins-v1': v2Defaults.filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
         })[defaultsVersion] || LEGACY_DEFAULT_SELECTED_APIS;
@@ -899,6 +900,13 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
     }
     if (!id) {
         showToast('视频ID无效', 'error');
+        return;
+    }
+    if (sourceCode === 'youtube') {
+        window.ensurePasswordProtection();
+        const film = QualitySources.youtubeFilm(id);
+        if (film) showYouTubeFilm(film);
+        else showToast('该影片已移出片库', 'error');
         return;
     }
 

@@ -232,6 +232,7 @@ const QualitySources = (() => {
 
     function filmTerms(film) {
         const terms = [];
+        if (film.source === 'youtube') terms.push('YouTube');
         if (is4K(film)) terms.push('4K','4K电影','4K超高清','超高清');
         if (film.resolution.endsWith('×2160')) terms.push('2160p');
         if (isBluRay(film)) terms.push('蓝光','蓝光电影');
@@ -248,6 +249,21 @@ const QualitySources = (() => {
             source_name:API_SITES.archive.name, source_code:'archive',
             qualityTags:[film.resolution, film.type, film.audio].filter(Boolean)
         };
+    }
+
+    function youtubeFilm(id) {
+        return FilmCatalog.youtube.find(film => film.id === id);
+    }
+
+    function youtubeSearch(query) {
+        const keyword = normalizeTitle(query);
+        return FilmCatalog.youtube.filter(film => titleMatches(film.name, keyword) ||
+            filmTerms(film).some(term => normalizeTitle(term) === keyword)).map(film => ({
+            vod_id:film.id, vod_name:film.name, vod_year:film.year, type_name:'电影',
+            vod_alias:filmTerms(film).join('/'), vod_remarks:film.channel + ' · ' + runtime(film),
+            source_name:API_SITES.youtube.name, source_code:'youtube',
+            qualityTags:[film.resolution,'站内嵌入']
+        }));
     }
 
     async function archiveSearch(query, signal) {
@@ -487,6 +503,7 @@ const QualitySources = (() => {
     }
 
     async function search(sourceCode, query, { signal } = {}) {
+        if (sourceCode === 'youtube') return youtubeSearch(query);
         if (sourceCode === 'nasa') {
             const keyword = normalizeTitle(query);
             return nasa.map(nasaItem).filter(item => titleMatches(item.vod_name, query) ||
@@ -508,6 +525,15 @@ const QualitySources = (() => {
     }
 
     async function detail(sourceCode, identifier, signal) {
+        if (sourceCode === 'youtube') {
+            const film = youtubeFilm(identifier);
+            if (!film) throw new Error('影片不在精选片库中');
+            // 嵌入页不能交给原生视频播放器或直链画质探测器。
+            return {code:200, episodes:[], embed:film, videoInfo:{
+                title:film.name, year:film.year, type:'电影', remarks:formatInfo(film),
+                source_name:API_SITES.youtube.name, source_code:'youtube'
+            }};
+        }
         if (sourceCode === 'nasa') return nasaDetail(identifier);
         if (sourceCode === 'blender') return blenderDetail(identifier, signal);
         if (sourceCode === 'archive') return archiveDetail(identifier, signal);
@@ -517,15 +543,16 @@ const QualitySources = (() => {
 
     function originals() {
         const catalog = [];
+        const longFilms = [...FilmCatalog.youtube, ...features];
         for (const group of ['全部','4K','蓝光','2160p']) {
             const titles = new Map();
-            for (const film of features) {
+            for (const film of longFilms) {
                 const match = group === '全部' || (group === '4K' && is4K(film)) ||
                     (group === '蓝光' && isBluRay(film)) ||
                     (group === '2160p' && !is4K(film) && film.resolution.endsWith('×2160'));
                 if (!match) continue;
                 const key = film.name + ' ' + film.year;
-                const row = {group, source:'archive', id:film.id, name:film.name, year:film.year,
+                const row = {group, source:film.source || 'archive', id:film.id, name:film.name, year:film.year,
                     files:formatInfo(film), terms:filmTerms(film), lossless:Boolean(film.audio), variants:[]};
                 if (titles.has(key)) titles.get(key).variants.push(row);
                 else titles.set(key,row);
@@ -541,6 +568,6 @@ const QualitySources = (() => {
                 files:movies.get(id).tags.join(' · ').replace('另有','')}))
         ];
     }
-    return { search, detail, originals, discFile, collectLocVideoFiles };
+    return { search, detail, originals, discFile, youtubeFilm, collectLocVideoFiles };
 })();
 window.QualitySources = QualitySources;

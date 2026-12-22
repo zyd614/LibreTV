@@ -186,22 +186,23 @@ test('电影片库按片名和年份合并各版本，4K 与无损音轨检索�
     const blu=catalog.filter(f=>f.group==='蓝光');
     const versions=rows=>rows.flatMap(f=>[f,...f.variants]);
     const ids=rows=>new Set(versions(rows).map(v=>v.id));
-    assert.equal(all.length,57);
+    assert.equal(all.length,62);
     assert.equal(new Set(all.map(f=>f.name+f.year)).size,all.length);
-    assert.equal(ids(all).size,65);
-    assert.ok(versions(all).every(f=>f.source==='archive' && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
+    assert.equal(ids(all).size,70);
+    assert.ok(versions(all).every(f=>['archive','youtube'].includes(f.source) && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
     assert.equal(blu.length,35);
     assert.equal(blu.filter(f=>versions([f]).some(v=>v.lossless)).length,22);
     const lossless=await run("searchByAPIAndKeyWord('archive','蓝光无损')");
     assert.deepEqual(new Set(lossless.map(f=>f.vod_id)),new Set(versions(blu).filter(v=>v.lossless).map(v=>v.id)));
     const narrow=catalog.filter(f=>f.group==='2160p');
-    assert.equal(narrow.length,19);
+    assert.equal(narrow.length,20);
     assert.ok(narrow.every(f=>parseInt(f.files,10)<3840 && f.files.includes('×2160')));
     const uhd=catalog.filter(f=>f.group==='4K');
-    assert.equal(uhd.length,15);
+    assert.equal(uhd.length,19);
     assert.ok(versions(uhd).every(f=>parseInt(f.files,10)>=3840));
     assert.equal(versions(uhd).filter(f=>f.lossless && f.files.startsWith('3840×2160')).length,8);
-    const found=await run("searchByAPIAndKeyWord('archive','4K电影')");
+    const found=[...await run("searchByAPIAndKeyWord('archive','4K电影')"),
+        ...await run("searchByAPIAndKeyWord('youtube','4K电影')")];
     assert.deepEqual(ids(uhd),new Set(found.map(f=>f.vod_id)));
     assert.equal(catalog.filter(f=>f.group==='短片').length,5);
     assert.equal(catalog.filter(f=>f.group==='原始文件').length,2);
@@ -210,6 +211,40 @@ test('电影片库按片名和年份合并各版本，4K 与无损音轨检索�
         for (const term of ['4K','4K电影','4k超高清','蓝光无损']) {
             assert.equal((await run("searchByAPIAndKeyWord('"+source+"','"+term+"')")).length,0);
         }
+    }
+});
+
+test('精选电影可离线按片名搜索，备用线路不重复计数，嵌入页不充当直链或蓝光',async()=>{
+    const {tab,run}=page();
+    const sources=tab.window.QualitySources;
+    const all=sources.originals().filter(v=>v.group==='全部');
+    const titles=['抓娃娃','好东西','飞驰人生2','火锅艺术家','龙骨遗冢'];
+    assert.deepEqual(Array.from(all.slice(0,5),v=>v.name),titles);
+    const ids=new Set();
+    for (const name of titles) {
+        const hits=await tab.searchByAPIAndKeyWord('youtube',name);
+        assert.equal(hits.length,1);
+        const [hit]=hits;
+        assert.equal(hit.searchRank,0);
+        assert.equal(hit.source_code,'youtube');
+        const detail=await sources.detail('youtube',hit.vod_id);
+        assert.equal(detail.episodes.length,0);
+        assert.equal(detail.embed.name,name);
+        assert.equal(detail.embed.resolution,hit.qualityTags[0]);
+        for (const v of [detail.embed,detail.embed.backup].filter(Boolean)) {
+            assert.match(v.id,/^[\w-]{11}$/);
+            ids.add(v.id);
+        }
+    }
+    assert.equal(ids.size,6);
+    for (const word of ['蓝光','蓝光无损','奥特曼','飞驰人生3']) {
+        assert.equal((await sources.search('youtube',word)).length,0);
+    }
+    assert.equal((await sources.search('youtube','2160p'))[0].vod_name,'抓娃娃');
+    assert.equal((await sources.search('youtube','4K')).length,4);
+    for (const id of ['https://example.org','qE6wok22soI?url=x','unknown']) {
+        assert.equal(sources.youtubeFilm(id),undefined);
+        await assert.rejects(sources.detail('youtube',id),/片库/);
     }
 });
 

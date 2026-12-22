@@ -94,6 +94,21 @@ body .action-primary, .feature-dialog button.action-primary {
 .cinema-list button + button { border-top:1px dashed var(--line); }
 .cinema-list small::after { content:'\00a0›'; color:var(--accent); }
 .cinema-list button:hover, .cinema-list button:hover small { color:var(--accent); }
+.youtube-dialog { width:min(96vw,1100px,calc((100dvh - 178px) * 16 / 9)); min-width:min(96vw,340px); max-height:96dvh; }
+.youtube-dialog::backdrop { background:#060a10da; }
+.youtube-dialog header { padding:8px 16px; }
+.feature-dialog.youtube-dialog section { padding:0; }
+.youtube-dialog iframe { display:block; width:100%; aspect-ratio:16/9; min-height:200px; border:0; background:#080a0d; }
+.youtube-info { padding:8px 16px 0; display:flex; flex-wrap:wrap; align-items:center; gap:0 12px; font-size:14px; }
+.youtube-info span { flex:1 0 auto; }
+.youtube-dialog .feature-help { margin:4px 16px 14px; }
+@media (max-width:570px) {
+    .youtube-info span { flex-basis:100%; }
+    .youtube-info button { padding-inline:0; }
+}
+@media (max-height:430px) and (orientation:landscape) {
+    .youtube-dialog { width: min(96vw,calc((96dvh - 52px) * 16 / 9)); }
+}
 @media (max-width:620px) {
     .cinema-dialog nav.feature-tabs:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr); gap:0 6px; }
 }

@@ -1,5 +1,13 @@
-// 仅记录已核对的完整电影。打开详情时再核对馆方的公开状态、文件名和大小。
+// 馆藏文件打开时再核对公开状态和文件信息。嵌入影片只保存已实测的公开播放编号。
 const FilmCatalog = {
+    youtube: [
+        {id:'qE6wok22soI', name:'抓娃娃', year:'2024', resolution:'3838×2160', duration:8019, channel:'优酷华语剧场',
+            backup:{id:'F02csBXiU_k', channel:'优酷微剧频道', resolution:'3838×2160'}},
+        {id:'8fheMc1Jf64', name:'好东西', year:'2024', resolution:'3840×1608', duration:7398, channel:'泰阁影视'},
+        {id:'kmGrKobQp_o', name:'飞驰人生2', year:'2024', resolution:'3840×1636', duration:7265, channel:'华语TV'},
+        {id:'AC0AdytljZM', name:'火锅艺术家', year:'2025', resolution:'3840×1608', duration:5871, channel:'华语TV'},
+        {id:'aW_yANOSlww', name:'龙骨遗冢', year:'2024', resolution:'3840×1634', duration:5691, channel:'唐阁影院'}
+    ].map(film => ({...film, source:'youtube', type:'YouTube'})),
     discs: [
         {
             id: "charade-1963-4k-uhd-rip", name: "谜中谜 Charade", year: "1963",

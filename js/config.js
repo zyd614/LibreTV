@@ -139,6 +139,12 @@ const API_SITES = {
         api: 'https://api.changzhang.tv/api.php/provide/vod',
         name: '厂长资源'
     },
+    youtube: {
+        api: 'https://www.youtube.com/embed/',
+        name: 'YouTube 精选电影',
+        qualitySource: true,
+        embedded: true
+    },
     archive: {
         api: 'https://archive.org/advancedsearch.php',
         name: 'Internet Archive 公版馆藏',
