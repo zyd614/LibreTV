@@ -74,7 +74,7 @@ const FilmInfo = (() => {
         const cached = load(source, id);
         if (cached) return display(cached);
         // 分享链接没有上一页的缓存，播放启动后再补充资料。
-        if (!Object.hasOwn(API_SITES, source) || !/^[\w-]+$/.test(id)) return;
+        if (!Object.hasOwn(API_SITES, source) || !/^[\w-][\w.-]*$/.test(id)) return;
         try {
             const params = new URLSearchParams({ source, id });
             const response = await fetch('/api/detail?' + params);

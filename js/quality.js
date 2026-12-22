@@ -1,3 +1,9 @@
+// 首页测画质和直播共用按需加载的解码器，播放页已通过 script 加载。
+async function loadHlsLibrary() {
+    if (!window.Hls) await Library.loadScript('libs/hls.min.js?v=1.7.5');
+    return window.Hls;
+}
+
 // 点播和直播共用。菜单来自 HLS 清单，当前分辨率只读取视频解码尺寸。
 function formatVideoResolution(width, height) {
     if (!width || !height) return '';
@@ -81,4 +87,96 @@ function bindVideoQuality(video, hls, prefix, storageKey) {
         control.style.display = 'none';
         status.textContent = '';
     };
+}
+
+function qualityProbeLabel({ width = 0, height = 0, ms = 0 } = {}) {
+    const resolution = width && height
+        ? width + '×' + height + (width >= 7680 && height >= 4320 ? ' · 8K' : width >= 3840 && height >= 2160 ? ' · 4K' : '')
+        : height ? height + 'P' : '分辨率未知';
+    return resolution + ' · ' + ms + 'ms';
+}
+
+// 清单不带尺寸时，只加载到浏览器能读出视频宽高为止。
+function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
+    return new Promise(resolve => {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        const events = ['loadedmetadata', 'loadeddata', 'resize'];
+        let hls;
+        let finished = false;
+        const finish = dimensions => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', cancel);
+            for (const event of events) video.removeEventListener(event, check);
+            video.onerror = null;
+            hls?.destroy();
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            resolve(dimensions);
+        };
+        const cancel = () => finish(null);
+        const check = () => {
+            if (video.videoWidth && video.videoHeight) {
+                finish({ width: video.videoWidth, height: video.videoHeight, decoded: true });
+            }
+        };
+        const timer = setTimeout(cancel, timeoutMs);
+        signal?.addEventListener('abort', cancel, { once: true });
+        for (const event of events) video.addEventListener(event, check);
+        video.onerror = cancel;
+        try {
+            const Hls = window.Hls;
+            if (useHls && Hls?.isSupported?.()) {
+                const config = { autoStartLoad: false, maxBufferLength: 2, maxMaxBufferLength: 4, lowLatencyMode: false };
+                // Pages 将子清单与分片重写到 /proxy/，只给本站代理路径补上鉴权。
+                if (proxy) config.xhrSetup = async (xhr, target) => {
+                    const child = new URL(target, location.href);
+                    if (child.origin === location.origin && child.pathname.startsWith('/proxy/') && !child.searchParams.has('auth')) {
+                        xhr.open('GET', await window.ProxyAuth.addAuthToProxyUrl(child.href), true);
+                    }
+                };
+                hls = new Hls(config);
+                hls.on(Hls.Events.ERROR, (_, data) => { if (data?.fatal) cancel(); });
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    const best = hls.levels.filter(l => l.width && l.height)
+                        .sort((a, b) => b.height - a.height || b.width - a.width)[0];
+                    if (best) return finish({ width: best.width, height: best.height });
+                    hls.startLoad();
+                    video.play().catch(() => {});
+                });
+                hls.attachMedia(video);
+                hls.loadSource(url);
+            } else {
+                video.src = url;
+                video.load();
+            }
+        } catch { cancel(); }
+    });
+}
+
+async function probeDecodedResolution(url, timeoutMs = 8500, signal) {
+    const hls = detectMediaType(url) === 'm3u8';
+    const unknown = { width: 0, height: 0 };
+    if (signal?.aborted) return unknown;
+    if (hls && !window.Hls) {
+        try { await loadHlsLibrary(); } catch {}
+    }
+    const canRetry = hls && window.ProxyAuth?.proxifyUrl;
+    const started = performance.now();
+    if (signal?.aborted) return unknown;
+    const direct = await probeDecodedResolutionOnce(url, canRetry ? timeoutMs * 0.65 : timeoutMs, hls, signal, false);
+    if (direct || signal?.aborted || !canRetry) return direct || unknown;
+    try {
+        const proxied = await window.ProxyAuth.proxifyUrl(url);
+        const remaining = timeoutMs - (performance.now() - started);
+        if (proxied && proxied !== url && remaining > 0 && !signal?.aborted) {
+            return await probeDecodedResolutionOnce(proxied, remaining, true, signal, true) || unknown;
+        }
+    } catch {}
+    return unknown;
 }

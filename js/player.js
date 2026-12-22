@@ -413,6 +413,8 @@ function initPlayer(videoUrl) {
     }
 
     const mediaType = detectMediaType(videoUrl);
+    // Archive 的下载节点允许原生视频播放，部分节点不提供跨域像素读取权限。
+    const archiveVideo = /^https:\/\/archive\.org\/download\//i.test(videoUrl);
     const generation = ++playerGeneration;
 
     function destroyFlv() {
@@ -481,7 +483,7 @@ function initPlayer(videoUrl) {
         pip: true,
         autoSize: false,
         autoMini: true,
-        screenshot: true,
+        screenshot: !archiveVideo,
         setting: true,
         loop: false,
         flip: false,
@@ -499,7 +501,7 @@ function initPlayer(videoUrl) {
         hotkey: false,
         theme: '#73d6b0',
         lang: navigator.language.toLowerCase(),
-        moreVideoAttr: {
+        moreVideoAttr: archiveVideo ? {} : {
             crossOrigin: 'anonymous',
         },
         customType: {
@@ -1528,7 +1530,7 @@ function renderResourceInfoBar() {
 }
 
 // 测试视频源速率的函数
-async function testVideoSourceSpeed(sourceKey, vodId) {
+async function testVideoSourceSpeed(sourceKey, vodId, signal) {
     try {
         const startTime = performance.now();
         
@@ -1575,13 +1577,8 @@ async function testVideoSourceSpeed(sourceKey, vodId) {
             return { speed: -1, error: '链接无效' };
         }
         
-        const playlist = await fetch(firstEpisodeUrl, {
-            signal: AbortSignal.timeout(6000), cache:'no-cache', credentials:'omit', referrerPolicy:'no-referrer'
-        });
-        const manifest = await Library.readText(playlist, 2*1024*1024);
-        if (!manifest.includes('#EXTM3U')) throw new Error();
-        const height = Math.max(0, ...Array.from(manifest.matchAll(/RESOLUTION=\d+x(\d+)/gi), match => Number(match[1])));
-        return { speed: Math.round(performance.now() - startTime), height, episodes:data.episodes.length };
+        const dimensions = await probeDecodedResolution(firstEpisodeUrl, 8500, signal);
+        return { ...dimensions, speed: dimensions.height ? Math.round(performance.now() - startTime) : -1, episodes:data.episodes.length };
     } catch { return { speed: -1, error: '未测通' }; }
 }
 
@@ -1605,10 +1602,10 @@ async function showSwitchResourceModal() {
     const rows = [];
     let done=0;
     const stale=()=>controller.signal.aborted || modal.classList.contains('hidden');
-    await Library.pool(sources,6,async key=>{
+    await Library.pool(sources,3,async key=>{
         if (stale()) return;
         const matches = await searchByAPIAndKeyWord(key,currentVideoTitle,{signal:controller.signal});
-        const choices = matches.filter(hit=>hit.searchRank===SEARCH_RANK.EXACT && /^[\w-]+$/.test(hit.vod_id));
+        const choices = matches.filter(hit=>hit.searchRank===SEARCH_RANK.EXACT && /^[\w.-]+$/.test(hit.vod_id));
         const hit = choices.find(item=>String(item.vod_year)===year) ||
             choices.find(item=>!year || year==='0' || !item.vod_year || item.vod_year==='0');
         if (hit && !stale()) {
@@ -1622,8 +1619,8 @@ async function showSwitchResourceModal() {
             const entry={row,priority:active?-1:Infinity};
             rows.push(entry);
             if (!active) {
-                const result=await testVideoSourceSpeed(key,hit.vod_id);
-                const quality=result.height>=2160?'4K':result.height?result.height+'P':'';
+                const result=await testVideoSourceSpeed(key,hit.vod_id,controller.signal);
+                const quality = formatVideoResolution(result.width, result.height);
                 const stats=[quality,result.episodes?result.episodes+' 集':'',result.speed<0?'未测通':result.speed+'ms'];
                 speed.textContent=stats.filter(Boolean).join(' · ');
                 if (result.speed>=0) entry.priority=result.speed;
@@ -1635,7 +1632,7 @@ async function showSwitchResourceModal() {
     if (stale()) return;
     rows.sort((a,b)=>a.priority-b.priority);
     list.replaceChildren(...rows.map(entry=>entry.row));
-    state.textContent=rows.length?'按播放清单响应时间排序 · 换源时保留进度':'没有找到同名且年份相符的线路';
+    state.textContent=rows.length?'按检测耗时排序 · 换源时保留进度':'没有找到同名且年份相符的线路';
 }
 
 // 切换资源的函数

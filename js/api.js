@@ -66,6 +66,17 @@ async function handleApiRequest(url) {
             if (!API_SITES[source] && source !== 'custom') {
                 throw new Error('无效的API来源');
             }
+
+            if (API_SITES[source]?.qualitySource && window.QualitySources) {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 15000);
+                try {
+                    const list = await window.QualitySources.search(source, searchQuery, { signal: controller.signal });
+                    return JSON.stringify({ code: 200, list });
+                } finally {
+                    clearTimeout(timeoutId);
+                }
+            }
             
             const apiUrl = customApi
                 ? `${customApi}${API_CONFIG.search.path}${encodeURIComponent(searchQuery)}`
@@ -129,7 +140,9 @@ async function handleApiRequest(url) {
             }
             
             // 验证ID格式 - 只允许数字和有限的特殊字符
-            if (!/^[\w-]+$/.test(id)) {
+            const sourceConfig = API_SITES[sourceCode];
+            const validId = sourceConfig?.qualitySource ? /^[\w.-]+$/.test(id) : /^[\w-]+$/.test(id);
+            if (!validId) {
                 throw new Error('无效的视频ID格式');
             }
 
@@ -142,8 +155,8 @@ async function handleApiRequest(url) {
                 throw new Error('无效的API来源');
             }
 
-            if (sourceCode === 'archive' && window.QualitySources) {
-                return JSON.stringify(await window.QualitySources.detail(id));
+            if (sourceConfig?.qualitySource && window.QualitySources) {
+                return JSON.stringify(await window.QualitySources.detail(sourceCode, id, AbortSignal.timeout(15000)));
             }
 
             // 对于有detail参数的源，都使用特殊处理方式
@@ -364,7 +377,7 @@ async function handleSpecialSourceDetail(id, sourceCode) {
 async function handleAggregatedSearch(searchQuery) {
     // 获取可用的API源列表（排除aggregated和custom）
     const availableSources = Object.keys(API_SITES).filter(key => 
-        key !== 'aggregated' && key !== 'custom' && API_SITES[key].kind !== 'archive'
+        key !== 'aggregated' && key !== 'custom' && !API_SITES[key].qualitySource
     );
     
     if (availableSources.length === 0) {

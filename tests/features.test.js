@@ -6,13 +6,13 @@ import vm from 'node:vm';
 function page() {
     const store = new Map([['viewingHistory','[]']]);
     const tab = vm.createContext({
-        URL, URLSearchParams, window: {}, console, Date,
+        URL, URLSearchParams, AbortController, setTimeout, clearTimeout, window: {}, console, Date,
         document: { body:{ classList:{toggle() {}} }, getElementById: () => ({ addEventListener() {}, value:'', querySelectorAll:()=>[] }),
             addEventListener() {}, dispatchEvent() {} },
         localStorage: { getItem:key=>store.get(key)??null, setItem:(key,v)=>store.set(key,v) },
         Hls:{ DefaultConfig:{ loader:class {} } }
     });
-    for (const name of ['config','quality-sources','library','feeds','live-tools','search','watch-tools','offline']) {
+    for (const name of ['config','quality-sources','library','feeds','live-tools','search','watch-tools','offline','quality','manager']) {
         const file = new URL('../js/'+name+'.js',import.meta.url);
         vm.runInContext(readFileSync(file,'utf8'),tab,{filename:name});
     }
@@ -108,27 +108,162 @@ test('质量标签与实际分辨率分开，蓝光声明不会冒充 4K',()=>{
     assert.deepEqual(Array.from(tab.getQualityTags({qualityTags:['公开授权','原始/高码率候选']})),['公开授权','原始/高码率候选']);
 });
 
-test('公开高质量目录是可选源，不会改变默认源集合',()=>{
+test('公开馆藏是内置默认源，可直接进入实际搜索流程',()=>{
     const {run}=page();
     assert.equal(run('API_SITES.archive.kind'),'archive');
-    assert.equal(run('API_SITES.archive.optional'),true);
+    assert.equal(run('API_SITES.archive.optional'),undefined);
+    assert.equal(run('API_SITES.archive.qualitySource'),true);
+    assert.equal(run('API_SITES.loc.qualitySource'),true);
     assert.equal(run('typeof QualitySources.search'),'function');
 });
 
 test('公开目录适配器只接收明确授权并选择浏览器可播文件',async()=>{
     const {run}=page();
-    run(`fetch=async()=>({ok:true,json:async()=>({response:{docs:[
+    run(`fetch=async(url)=>String(url).includes('/metadata/')?{ok:true,json:async()=>({metadata:{title:'Public Film',rights:'Public domain'},files:[
+        {name:'film.mkv',format:'Matroska',size:'999999999'},
+        {name:'film.mp4',format:'MPEG4',size:'12345'}
+    ]})}:{ok:true,json:async()=>({response:{docs:[
         {identifier:'public-film',title:'Public Film',rights:'Public domain',format:['MPEG4']},
         {identifier:'copyright-film',title:'Copyright Film',rights:'All rights reserved'}
-    ]}})})`);
-    const results=await run("QualitySources.search('Public')");
+    ]}})}`);
+    const results=await run("QualitySources.search('archive','Public')");
     assert.equal(results.length,1);
     assert.equal(results[0].vod_id,'public-film');
     run(`fetch=async()=>({ok:true,json:async()=>({metadata:{title:'Public Film',rights:'Public domain'},files:[
         {name:'film.mkv',format:'Matroska',size:'999999999'},
         {name:'film.mp4',format:'MPEG4',size:'12345'}
     ]})})`);
-    const detail=await run("QualitySources.detail('public-film')");
+    const detail=await run("QualitySources.detail('archive','public-film')");
     assert.match(detail.episodes[0],/film\.mp4$/);
-    assert.deepEqual(Array.from(detail.videoInfo.quality_tags),['公开授权','原始/高码率候选']);
+    assert.deepEqual(Array.from(detail.videoInfo.quality_tags),['公开授权','MP4 可播']);
+});
+
+test('Internet Archive 搜索会补查授权并过滤没有浏览器可播文件的条目',async()=>{
+    const {tab,run}=page();
+    tab.fetch=async url => {
+        const id = url.split('/').pop();
+        const data = url.includes('/metadata/') ? {
+            metadata: {title:'Metadata Public Film', rights:id==='closed'?'All rights reserved':'Public domain'},
+            files: [{name:id==='mkv-only'?'film.mkv':'film.mp4', private:id==='hidden'}]
+        } : {response:{docs:['metadata-public-film','mkv-only','hidden','closed'].map(identifier=>({
+            identifier, title:'Metadata Public Film'
+        }))}};
+        return {ok:true,json:async()=>data};
+    };
+    const items=await run("QualitySources.search('archive','Metadata Public Film')");
+    assert.equal(items.length,1);
+    assert.equal(items[0].vod_id,'metadata-public-film');
+});
+
+test('蓝光 M2TS 与在线播放版分开，原文件消失时不展示失效入口',async()=>{
+    const {tab,run}=page();
+    const files=[{name:'NightOfTheLivingDead.m2ts',size:'17487126528',source:'original'},
+        {name:'film.mp4',size:'50000'}];
+    tab.fetch=async()=>({ok:true,json:async()=>({metadata:{title:'Night of the Living Dead', rights:'Public Domain'},files})});
+    const items=await run("searchByAPIAndKeyWord('archive','活死人之夜')");
+    assert.equal(items[0].vod_id,'Night.Of.The.Living.Dead_1080p');
+    const get=()=>run("QualitySources.detail('archive','Night.Of.The.Living.Dead_1080p')");
+    const detail=await get();
+    assert.match(detail.episodes[0],/film\.mp4$/);
+    assert.match(detail.originals[0].url,/\.m2ts$/);
+    files[0].private=true;
+    assert.equal((await get()).originals.length,0);
+});
+
+test('Blender 用中文片名找到原盘，不把 ISO 和 FLAC 当成剧集',async()=>{
+    const {tab,run}=page();
+    const [film]=await run("searchByAPIAndKeyWord('blender','辛特尔')");
+    assert.equal(film.source_code,'blender');
+    assert.equal((await run("searchByAPIAndKeyWord('blender','奥特曼')")).length,0);
+    tab.fetch=async()=>({ok:true,json:async()=>({
+        uuid:film.vod_id,channel:{name:'blender_open_movies'},
+        files:[{height:720,fileUrl:'https://video.blender.org/object-storage/web_videos/sintel.mp4'},
+            {height:2160,fileUrl:'https://external.example.org/fake.mp4'}]
+    })});
+    const detail=await tab.window.QualitySources.detail('blender', film.vod_id);
+    assert.equal(detail.episodes.length,1);
+    assert.match(detail.episodes[0],/sintel\.mp4$/);
+    assert.ok(detail.originals.some(f=>f.url.endsWith('.iso')));
+    assert.ok(detail.originals.some(f=>f.url.endsWith('.flac')));
+});
+
+test('国会图书馆公开馆藏可返回站内可播的 MP4 直链',async()=>{
+    const {run}=page();
+    run('fetch=async(url)=>({ok:true,json:async()=>String(url).includes("/item/")?{item:{id:"https://www.loc.gov/item/2023600647/",title:"Facts About Film",date:"1948",access_restricted:false},resources:[{download_restricted:false,video_stream:"https://tile.loc.gov/streaming-services/iiif/film/default.m3u8",files:[[{download:"https://tile.loc.gov/storage-services/service/video/archive/facts.mp4",mimetype:"application/x-video",size:"390356767"},{url:"https://tile.loc.gov/storage-services/service/video/archive/facts.mp4",mimetype:"video/mp4",size:390356767},{url:"https://tile.loc.gov/storage-services/service/video/archive/facts.mov",mimetype:"video/quicktime",size:2008074761}]]}]}:{results:[{id:"https://www.loc.gov/item/2023600647/",title:"Facts About Film",date:"1948",access_restricted:false}]}})');
+    const items=await run("QualitySources.search('loc','Facts About Film')");
+    assert.equal(items.length,1);
+    assert.equal(items[0].vod_id,'2023600647');
+    const ranked=await run("searchByAPIAndKeyWord('loc','Facts About Film')");
+    assert.equal(ranked.length,1);
+    assert.equal(ranked[0].searchRank,0);
+    const detail=await run("QualitySources.detail('loc','2023600647')");
+    assert.equal(detail.episodes[0],'https://tile.loc.gov/storage-services/service/video/archive/facts.mp4');
+    assert.equal(detail.videoInfo.source_code,'loc');
+});
+
+test('画质显示宽高和检测耗时，4K、8K 需要同时满足宽高条件',()=>{
+    const {run}=page();
+    assert.equal(run('qualityProbeLabel({width:1920,height:1080,ms:420})'),'1920×1080 · 420ms');
+    assert.equal(run('qualityProbeLabel({width:3840,height:2160,ms:800})'),'3840×2160 · 4K · 800ms');
+    assert.equal(run('qualityProbeLabel({width:7680,height:4320,ms:900})'),'7680×4320 · 8K · 900ms');
+    assert.equal(run('qualityProbeLabel({width:1920,height:4320,ms:900})'),'1920×4320 · 900ms');
+    assert.equal(run('qualityProbeLabel({width:1280,height:720,ms:180})'),'1280×720 · 180ms');
+    assert.equal(run('qualityProbeLabel({width:0,height:0,ms:180})'),'分辨率未知 · 180ms');
+});
+
+test('单档 HLS 解码探测失败时会改用站内代理读取分辨率',async()=>{
+    const {tab,run}=page();
+    const video={
+        style:{}, addEventListener(){}, removeEventListener(){}, setAttribute(){}, removeAttribute(){},
+        pause(){}, load(){}, remove(){}, play(){return Promise.resolve()}
+    };
+    tab.document.createElement=()=>video;
+    tab.document.body.append=()=>{};
+    tab.performance={now:()=>0};
+    tab.window.ProxyAuth={proxifyUrl:async url=>'https://tv.example/proxy/'+encodeURIComponent(url)};
+    class FakeHls {
+        constructor(){this.handlers={};this.levels=[];}
+        on(name,callback){this.handlers[name]=callback;}
+        attachMedia(){}
+        loadSource(url){
+            if(url.startsWith('https://media.example/')) this.handlers.error(null,{fatal:true});
+            else {this.levels=[{width:1920,height:1080}];this.handlers.parsed();}
+        }
+        destroy(){}
+    }
+    FakeHls.Events={ERROR:'error',MANIFEST_PARSED:'parsed'};
+    FakeHls.isSupported=()=>true;
+    tab.window.Hls=FakeHls;
+    const dimensions=await run("probeDecodedResolution('https://media.example/single.m3u8',100)");
+    assert.equal(dimensions.width,1920);
+    assert.equal(dimensions.height,1080);
+});
+
+test('从未打开过直播的首页也会按需加载 HLS 并读取无尺寸清单的实际视频宽高',async()=>{
+    const {tab,run}=page();
+    const events={};
+    let disposed=0;
+    const video={
+        addEventListener(name,fn){events[name]=fn;},removeEventListener(name){delete events[name];},
+        pause(){},load(){},removeAttribute(){},play(){return Promise.resolve();}
+    };
+    class Hls {
+        static isSupported(){return true;}
+        static Events={ERROR:'error',MANIFEST_PARSED:'parsed'};
+        levels=[{width:0,height:0}];
+        on(name,fn){this[name]=fn;}
+        attachMedia(){}
+        loadSource(){this.parsed();}
+        startLoad(){Object.assign(video,{videoWidth:1280,videoHeight:718});events.loadedmetadata();}
+        destroy(){disposed++;}
+    }
+    tab.performance={now:()=>0};
+    tab.document.createElement=()=>video;
+    tab.document.head={append(script){tab.window.Hls=Hls;script.onload();}};
+    const result=await run("probeDecodedResolution('https://media.example/single.m3u8?token=123',100)");
+    assert.equal(result.width,1280);
+    assert.equal(result.height,718);
+    assert.equal(result.decoded,true);
+    assert.equal(disposed,1);
+    assert.deepEqual(Object.keys(events),[]);
 });

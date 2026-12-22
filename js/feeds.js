@@ -168,7 +168,7 @@ const Feeds = (() => {
         await loadChannels();
     }
     function exportList(tvbox) {
-        const sources = Object.values(API_SITES).filter(s => !s.adult && web(s.api)).map(s => ({ name:s.name, url:s.api, detail:s.detail }));
+        const sources = Object.values(API_SITES).filter(s => !s.adult && !s.qualitySource && web(s.api)).map(s => ({ name:s.name, url:s.api, detail:s.detail }));
         for (const custom of read('customAPIs', [])) {
             if (!custom.isAdult && web(custom.url)) sources.push({ name: custom.name, url: custom.url, detail: custom.detail });
         }

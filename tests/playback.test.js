@@ -52,8 +52,8 @@ test('media type detection keeps native formats out of the HLS custom player', (
     assert.equal(detectMediaType('https://cdn.example/stream.bin'), '');
 });
 
-function settings() {
-    const store = new Map([['hasInitializedDefaults', 'true'], ['selectedApiDefaultsVersion', 'all-builtins-v1']]);
+function settings(version = 'all-builtins-v1') {
+    const store = new Map([['hasInitializedDefaults', 'true'], ['selectedApiDefaultsVersion', version]]);
     const context = vm.createContext({
         window: {}, document: { addEventListener() {} },
         localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
@@ -62,15 +62,20 @@ function settings() {
     return { context, store };
 }
 
-test('extend the former full default, preserve user-defined subsets', () => {
-    for (const modified of [false, true]) {
-        const { context, store } = settings();
-        const builtins = Array.from(context.getDefaultSelectedAPIs());
-        const chosen = modified ? ['bfzy', 'custom_0'] : builtins.filter(k => !['jinying', 'hongniu', 'huya'].includes(k));
-        store.set('selectedAPIs', JSON.stringify(chosen));
-        vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', context);
-        assert.deepEqual(JSON.parse(store.get('selectedAPIs')), modified ? chosen : builtins);
-    }
+test('new public-library sources migrate existing defaults while preserving custom subsets', () => {
+    const v2 = settings('all-builtins-v2');
+    const current = Array.from(v2.context.getDefaultSelectedAPIs());
+    const oldV2 = current.filter(id => !['archive','loc','blender','changzhang'].includes(id));
+    assert.ok(['archive','loc','blender','changzhang'].every(id => current.includes(id)));
+    v2.store.set('selectedAPIs', JSON.stringify(oldV2));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v2.context);
+    assert.deepEqual(JSON.parse(v2.store.get('selectedAPIs')), current);
+
+    const customized = settings('all-builtins-v2');
+    const chosen = ['bfzy', 'custom_0'];
+    customized.store.set('selectedAPIs', JSON.stringify(chosen));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', customized.context);
+    assert.deepEqual(JSON.parse(customized.store.get('selectedAPIs')), chosen);
 });
 
 test('the player password prompt works without home-only elements', () => {

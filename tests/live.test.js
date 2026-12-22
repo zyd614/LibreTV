@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const script = readFileSync(new URL('../js/live.js', import.meta.url), 'utf8');
 
 // 只挂载频道目录，无需网络、密码或播放器。
-function channelList(saved) {
+function channelList(saved, playback = {}) {
     class Element {
         constructor(tag) {
             this.tag = tag;
@@ -18,6 +18,7 @@ function channelList(saved) {
         append(...items) { this.children.push(...items); }
         replaceChildren() { this.children = []; }
         setAttribute(key, value) { this[key] = value; }
+        removeAttribute(key) { delete this[key]; }
         addEventListener() {}
     }
     const ids = {};
@@ -28,7 +29,7 @@ function channelList(saved) {
     };
     const storage = new Map([['liveDirectOnly', saved]]);
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
-    vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {} } });
+    vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {} }, ...playback });
     const select = group => {
         ids.liveGroups.children.find(tab => tab.textContent === group).onclick();
         return ids.liveList.children;
@@ -88,9 +89,37 @@ test('海外直播支持分类和 4K 筛选，频道不会在全部列表中重�
     const all = select('全部').map(row => row.dataset.name);
     const world = select('海外').map(row => row.dataset.name);
     assert.ok(world.length > 0 && world.every(name => all.includes(name)));
+    assert.ok(world.includes('TV Brasil Internacional 巴西国际'));
+    assert.ok(world.includes('France 24 英语') && world.includes('France 24 法语'));
+    for (const name of ['NHK WORLD-JAPAN 日本国际','Eurovision Sport 欧洲体育','Sky News 英国','CGTN 俄语']) {
+        assert.ok(world.includes(name));
+    }
+    assert.ok(world.every(name => select('全部').find(row => row.dataset.name === name)?.tag === 'button'));
     for (const [group, name] of [['体育', 'FIFA+ 足球'], ['电影', 'MovieSphere 电影'], ['音乐', 'Vevo Pop 流行'], ['4K', 'Clarity 4K 自然']]) {
         assert.ok(world.includes(name) && select(group).some(row => row.dataset.name === name));
     }
     assert.ok(select('4K').some(row => row.dataset.name === '贵州卫视'));
     assert.equal(new Set(all).size, all.length);
+});
+
+test('开播即移除提示，清单复检完成后只更新频道列表', async () => {
+    let resume, sequence = 10;
+    const { ids, select } = channelList(undefined, {
+        detectMediaType: () => 'm3u8', loadHlsLibrary: async () => null,
+        bindVideoQuality() {}, clearTimeout() {},
+        setTimeout(fn, ms) { if (ms === 6000) resume = fn; },
+        fetch: async () => ({ ok:true, text: async () => '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:' + sequence++ + '\nsegment.ts' })
+    });
+    const video = ids.liveVideo;
+    Object.assign(video, { pause() {}, load() {}, canPlayType: () => 'maybe', play: async () => {} });
+    const row = select('海外').find(row => row.dataset.name === 'France 24 法语');
+    await row.onclick();
+    assert.equal(ids.liveNotice.hidden, false);
+    video.onplaying();
+    assert.equal(ids.liveNotice.hidden, true);
+    resume();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(row.channel.liveState, 'live');
+    assert.equal(ids.liveNotice.hidden, true);
+    assert.equal(ids.liveMessage.textContent, '');
 });

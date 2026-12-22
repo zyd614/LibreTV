@@ -13,7 +13,7 @@ function featureDialog(label) {
     return { modal, content };
 }
 
-async function inspectChoice(item) {
+async function inspectChoice(item, signal) {
     const params = new URLSearchParams({ id: item.vod_id, source: item.source_code });
     if (item.api_url) {
         params.set('source','custom');
@@ -26,12 +26,8 @@ async function inspectChoice(item) {
     const data = await result.json();
     const url = data.episodes?.[0];
     if (!url) throw new Error('无播放地址');
-    const r = await fetch(url, { signal: AbortSignal.timeout(6500), credentials:'omit', referrerPolicy:'no-referrer' });
-    const text = await Library.readText(r, 2*1024*1024);
-    if (!text.includes('#EXTM3U')) throw new Error('非 HLS');
-    const heights = Array.from(text.matchAll(/RESOLUTION=\d+x(\d+)/gi), m => Number(m[1]));
-    const height = Math.max(0,...heights);
-    return { ms: Math.round(performance.now()-started), height };
+    const dimensions = await probeDecodedResolution(url, 8500, signal);
+    return { ...dimensions, ms: Math.round(performance.now()-started) };
 }
 
 function showSourceChoices(film) {
@@ -39,11 +35,13 @@ function showSourceChoices(film) {
     const bar = Library.element('div',undefined,'feature-bar');
     const text = Library.element('span',film.alternatives.length+' 条线路');
     const list = Library.element('div',undefined,'choice-list');
+    const controller = new AbortController();
+    modal.addEventListener('close', () => controller.abort(), { once: true });
     const rows = film.alternatives.map(item => {
         const row = Library.element('div',undefined,'choice-row');
         const open = Library.button(item.source_name, () => {
             modal.close();
-            showDetails(String(item.vod_id).replace(/[^\w-]/g,''),item.vod_name,item.source_code,item);
+            showDetails(String(item.vod_id).replace(/[^\w.-]/g,''),item.vod_name,item.source_code,item);
         });
         const sub = [item.type_name,item.vod_year,...(getQualityTags?.(item) || []),item.vod_remarks].filter(x => x && x!=='0').join(' · ');
         open.append(Library.element('small', sub));
@@ -54,11 +52,12 @@ function showSourceChoices(film) {
             probe.disabled = true;
             probe.textContent = '检测中…';
             try {
-                Object.assign(state, await inspectChoice(item));
-                const quality = state.height >= 2160 ? '4K' : state.height ? state.height + 'P' : '单档';
-                probe.textContent = quality + ' · ' + state.ms + 'ms';
-                probe.title = '播放清单声明的最高画质和响应时间，点击重试';
-            } catch { probe.textContent = '未知 · 重试'; }
+                Object.assign(state, {decoded:false}, await inspectChoice(item, controller.signal));
+                probe.textContent = qualityProbeLabel(state);
+                probe.title = state.height
+                    ? (state.decoded ? '视频实际尺寸，点击重试' : '清单最高分辨率，点击重试')
+                    : '源没有声明分辨率，已尝试从实际解码结果读取，点击重试';
+            } catch { Object.assign(state, {height:0, ms:Infinity}); probe.textContent = '检测失败 · 重试'; }
             finally { probe.disabled = false; }
         }
         row.append(open,probe);
@@ -67,7 +66,7 @@ function showSourceChoices(film) {
     });
     const all = Library.button('检测并排序', async () => {
         all.disabled=true;
-        await Library.pool(rows,3,row=>row.check());
+        await Library.pool(rows,3,row=>row.check(),controller.signal);
         rows.sort((a,b) => b.height-a.height || a.ms-b.ms);
         list.replaceChildren(...rows.map(v=>v.row));
         all.disabled=false;
@@ -149,14 +148,16 @@ function showSourceChoices(film) {
             let ok=false;
             try {
                 const data = site(key);
-            if (data.kind === 'archive' && window.QualitySources) {
-                await window.QualitySources.search('public domain', { signal: AbortSignal.timeout(8000) });
-                ok=true;
-            } else {
-                const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
-                const resp = await fetch(url,{signal:AbortSignal.timeout(8000)});
-                ok=resp.ok && Array.isArray((await readCmsResponse(resp))?.list);
-            }
+                const signal = AbortSignal.timeout(10000);
+                if (data.qualitySource) {
+                    const sample = { archive:'Night.Of.The.Living.Dead_1080p', loc:'2023600647', blender:'0eb052d0-fd51-43e6-aa33-ecdbf77a5d40' };
+                    const entry = await QualitySources.detail(key, sample[key], signal);
+                    ok = !!entry.episodes?.length;
+                } else {
+                    const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
+                    const resp = await fetch(url,{signal});
+                    ok=resp.ok && Array.isArray((await readCmsResponse(resp))?.list);
+                }
             } catch {}
             TVSettings.record(key,ok,Math.round(performance.now()-started));
             if (!job) render();
@@ -262,6 +263,22 @@ function showSourceChoices(film) {
         modal.addEventListener('close',()=>dispose?.());
     }
     id('openManager').onclick=()=>manage('点播检测');
+    id('openOriginals').onclick=()=>{
+        window.ensurePasswordProtection();
+        const { modal, content } = featureDialog('蓝光原盘与无损音轨');
+        content.append(element('p','选择影片查看在线播放版和原始文件。4K 文件单独列出。','feature-help'));
+        for (const film of QualitySources.originals()) {
+            const row = element('div',undefined,'choice-row');
+            const open = button(film.name, () => {
+                modal.close();
+                if (id('settingsPanel').classList.contains('show')) toggleSettings();
+                showDetails(film.id, film.name, film.source);
+            });
+            open.append(element('small',API_SITES[film.source].name + ' · ' + film.files));
+            row.append(open, element('span','›'));
+            content.append(row);
+        }
+    };
     id('liveManage').onclick=()=>manage('订阅与直播');
     id('historySearch').oninput=()=>loadViewingHistory();
 })();

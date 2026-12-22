@@ -135,13 +135,28 @@ const API_SITES = {
         name: '空内容测试源',
         adult: true
     },
+    changzhang: {
+        api: 'https://api.changzhang.tv/api.php/provide/vod',
+        name: '厂长资源'
+    },
     archive: {
         api: 'https://archive.org/advancedsearch.php',
-        name: '公版高码率（Internet Archive）',
+        name: 'Internet Archive 公版馆藏',
         kind: 'archive',
-        optional: true,
         qualitySource: true,
         detail: 'https://archive.org'
+    },
+    loc: {
+        api: 'https://www.loc.gov/collections/national-screening-room/',
+        name: '国会图书馆国家放映室',
+        kind: 'public-media',
+        qualitySource: true,
+        detail: 'https://www.loc.gov/collections/national-screening-room/'
+    },
+    blender: {
+        api: 'https://video.blender.org/api/v1/video-channels/blender_open_movies/videos?count=100',
+        name: 'Blender 开放电影',
+        qualitySource: true
     },
 };
 

@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v2';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v3';
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
 function getDefaultSelectedAPIs() {
@@ -63,10 +63,15 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const previousDefaults = defaultsVersion === 'all-builtins-v1'
-            ? getDefaultSelectedAPIs().filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
-            : LEGACY_DEFAULT_SELECTED_APIS;
-        shouldUseAllBuiltInAPIs = !storedSelectedAPIs || hasSameApiSet(selectedAPIs, previousDefaults);
+        const currentDefaults = getDefaultSelectedAPIs();
+        const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
+        const previousDefaults = defaultsVersion === 'all-builtins-v2'
+            ? v2Defaults
+            : defaultsVersion === 'all-builtins-v1'
+                ? v2Defaults.filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
+                : LEGACY_DEFAULT_SELECTED_APIS;
+        shouldUseAllBuiltInAPIs = !storedSelectedAPIs || hasSameApiSet(selectedAPIs, previousDefaults) ||
+            (defaultsVersion === 'all-builtins-v2' && hasSameApiSet(selectedAPIs, [...v2Defaults, 'archive']));
     }
 
     if (shouldUseAllBuiltInAPIs) {
@@ -833,7 +838,7 @@ function createSearchCard(item) {
     card.onkeydown = event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); }
     };
-    card.onclick = () => item.alternatives?.length > 1 ? showSourceChoices(item) : showDetails(String(item.vod_id).replace(/[^\w-]/g, ''), item.vod_name, item.source_code, item);
+    card.onclick = () => item.alternatives?.length > 1 ? showSourceChoices(item) : showDetails(String(item.vod_id).replace(/[^\w.-]/g, ''), item.vod_name, item.source_code, item);
     const image = card.querySelector('img');
     if (image) Library.cover(image,item.vod_pic);
     return card;
@@ -982,7 +987,27 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
             currentEpisodes = data.episodes;
             currentEpisodeIndex = 0;
 
-            modalContent.innerHTML = `
+            if (API_SITES[sourceCode]?.qualitySource && currentEpisodes.length === 1) {
+                modalContent.innerHTML = detailInfoHtml;
+                const play = Library.button('站内播放', () => playVideo(data.episodes[0], vod_name, sourceCode, 0, id));
+                play.className = 'action-primary';
+                modalContent.append(play);
+                if (data.originals?.length) {
+                    const files = Library.element('section', undefined, 'original-files');
+                    files.append(Library.element('h3', '原始文件'),
+                        Library.element('p', '站内播放使用兼容版。原文件较大，请按需下载并用本地播放器打开。'));
+                    for (const file of data.originals) {
+                        const url = new URL(file.url);
+                        if (url.protocol !== 'https:' || !['download.blender.org', 'archive.org'].includes(url.hostname)) continue;
+                        const link = Library.element('a', file.label + ' ↗');
+                        link.href = url.href;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        files.append(link);
+                    }
+                    modalContent.append(files);
+                }
+            } else modalContent.innerHTML = `
                 ${detailInfoHtml}
                 <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
                     <div class="flex items-center gap-2">

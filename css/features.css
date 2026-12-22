@@ -42,6 +42,11 @@ body .action-primary, .feature-dialog button.action-primary {
     font-size: 14px;
 }
 #openManager { width:100%; margin:0 0 15px; }
+#openOriginals { display:flex; justify-content:space-between; width:100%; color:var(--accent); margin-bottom:15px; font-size:14px; }
+.original-files { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.original-files h3 { font-weight:600; }
+.original-files p { color:var(--subtle); margin:5px 0; font-size:13px; }
+.original-files a { display:block; padding:9px 0; color:var(--accent); font-size:14px; text-decoration:underline; text-underline-offset:3px; }
 .feature-dialog input:not([type=checkbox]), #historySearch, #liveSubscriptionGroup {
     padding:8px 10px;
     border:1px solid var(--line);

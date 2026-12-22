@@ -11,6 +11,7 @@ function getCustomApiInfo(customApiIndex) {
 const SEARCH_RANK = { EXACT: 0, PREFIX: 1, CONTAINS: 2, ALIAS: 3 };
 
 function getQualityTags(item = {}) {
+    if (API_SITES[item.source_code]?.qualitySource) return item.qualityTags || [];
     const text = [item.vod_name, item.vod_remarks, item.vod_play_from, item.vod_play_note].filter(Boolean).join(' ');
     const tags = [];
     const add = (label, pattern) => { if (pattern.test(text) && !tags.includes(label)) tags.push(label); };
@@ -72,10 +73,15 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
         const baseUrl = isCustom ? site?.url : site?.api;
         if (!baseUrl) return [];
 
-        if (site.kind === 'archive' && window.QualitySources) {
-            const archiveResults = await window.QualitySources.search(query, { signal, onPage });
+        if (site.qualitySource && window.QualitySources) {
+            const sourceResults = await window.QualitySources.search(apiId, query, { signal: controller.signal });
+            const matchedResults = sourceResults.map(item => ({
+                ...item,
+                searchRank: getSearchMatchRank(item, keyword)
+            })).filter(item => item.searchRank >= 0);
+            onPage?.(matchedResults);
             answered = true;
-            return archiveResults;
+            return matchedResults;
         }
 
         const config = API_CONFIG.search;

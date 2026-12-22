@@ -51,6 +51,28 @@
     const internationalChannels = [
         { name: 'Red Bull TV 极限运动', group: '体育', url: 'https://3ea22335.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWdiX1JlZEJ1bGxUVl9ITFM/playlist.m3u8' },
         { name: 'Billiard TV 台球', group: '体育', url: 'https://pb-wm04vonaerv0k.akamaized.net/billi.m3u8' },
+        { name: 'TV Brasil Internacional 巴西国际', group: '综合', url: 'https://tvbrasilinternacional-stream.ebc.com.br/index.m3u8' },
+        { name: 'France 24 英语', group: '新闻', url: 'https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8' },
+        { name: 'France 24 法语', group: '新闻', url: 'https://live.france24.com/hls/live/2037179-b/F24_FR_HI_HLS/master_5000.m3u8' },
+        { name: 'France 24 西语', group: '新闻', url: 'https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8' },
+        { name: 'France 24 阿拉伯语', group: '新闻', url: 'https://live.france24.com/hls/live/2037222-b/F24_AR_HI_HLS/master_5000.m3u8' },
+        { name: 'TRT World 土耳其', group: '新闻', url: 'https://dash2.antik.sk/live/test_trt_world_atktv/playlist.m3u8' },
+        { name: 'Sky News 英国', group: '新闻', url: 'https://dash4.antik.sk/live/test_skynews/playlist.m3u8' },
+        { name: 'Rai News 24 意大利', group: '新闻', url: 'https://d3k8wzt41aflvx.cloudfront.net/RAINEWS24/Live.m3u8' },
+        { name: '半岛电视台阿拉伯语', group: '新闻', url: 'https://live-hls-apps-aja-fa.getaj.net/AJA/01.m3u8' },
+        { name: 'CGTN 阿拉伯语', group: '新闻', url: 'https://arabic-liveali.cgtn.com/hls/LSveq57bErWLinBnxosqjisZ220802LSTefTAS9zc9mpU08y3np9TH220802cd/playlist.m3u8' },
+        { name: 'CGTN 法语', group: '新闻', url: 'https://francais-liveali.cgtn.com/hls/LSvev95OuFZtKLc6CeKEFYXj220802LSTeV6PO0Ut9r71Uq3k5goCA220802cd/playlist.m3u8' },
+        { name: 'CGTN 俄语', group: '新闻', url: 'https://russian-liveali.cgtn.com/hls/LSvexABhNipibK5KRuUkvHZ7220802LSTeze9o8tdFXMHsb1VosgoT220802cd/playlist.m3u8' },
+        { name: 'CGTN 西语', group: '新闻', url: 'https://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd/playlist.m3u8' },
+        { name: 'ABC News 澳大利亚', group: '新闻', url: 'https://abc-news-dmd-streams-1.akamaized.net/out/v1/701126012d044971b3fa89406a440133/index.m3u8' },
+        { name: 'DW 西语', group: '新闻', url: 'https://dwamdstream104.akamaized.net/hls/live/2015530/dwstream104/master.m3u8' },
+        { name: 'India Today 今日印度', group: '新闻', url: 'https://d2lk5u59tns74c.cloudfront.net/out/v1/d4435039c7d1433d9b9d0b6cdc9dd4ff/index.m3u8' },
+        { name: 'Eurovision Sport 欧洲体育', group: '体育', url: 'https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8' },
+        { name: 'CGTN Global Biz 环球财经', group: '新闻', url: 'https://fastlive.cctvplus.com/out/v1/2b3d8a0c805d437f9dc85b764c2ac599/index.m3u8' },
+        { name: 'KTV 韩国公共电视', group: '综合', url: 'https://hlive.ktv.go.kr/live/klive_h.stream/playlist.m3u8' },
+        { name: 'TV5MONDE Chefs 美食', group: '纪录', url: 'https://tvf-tv5ch.otteravision.com/tvf/tv5ch/tv5ch.m3u8' },
+        { name: 'Arirang TV 韩国', group: '综合', url: 'https://amdlive-ch01-g-ctnd-com.akamaized.net/arirang_1gch/smil:arirang_1gch.smil/playlist.m3u8' },
+        { name: 'NHK WORLD-JAPAN 日本国际', group: '综合', url: 'https://media-osa.hls.nhkworld.jp/hls/w/live/master.m3u8' },
         { name: 'Real Madrid TV 皇家马德里', group: '体育', url: 'https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8' },
         { name: 'Rally TV 拉力赛', group: '体育', url: 'https://rally-tv-live.akamaized.net/hls/live/2117704/RallyTV-Pri/master.m3u8' },
         { name: 'RACER International 赛车', group: '体育', url: 'https://amg00378-mavtv-amg00378c2-rakuten-us-1048.playouts.now.amagi.tv/playlist/amg00378-mavtvfast-motorsportsnetwork-rakutenus/playlist.m3u8' },
@@ -172,31 +194,12 @@
     let disposeQuality;
     let timeout;
     let generation = 0;
-    let loadingHls;
     let flvPlayer;
     let filtered = [];
     const rowHeight = 46;
     let firstRow = 0;
     const extra = typeof LiveTools === 'undefined' ? null :
         LiveTools.mount(() => filtered, () => selected, () => render(true), play);
-
-    function loadHls() {
-        if (window.Hls) return Promise.resolve(window.Hls);
-        if (!loadingHls) {
-            loadingHls = new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'libs/hls.min.js?v=1.7.5';
-                script.onload = () => resolve(window.Hls);
-                script.onerror = () => {
-                    loadingHls = null;
-                    script.remove();
-                    reject(new Error('播放器加载失败'));
-                };
-                document.head.appendChild(script);
-            });
-        }
-        return loadingHls;
-    }
 
     function parseLiveManifest(text) {
         const source = String(text || '');
@@ -231,7 +234,8 @@
             });
             if (!response.ok) return null;
             const text = await response.text();
-            return { url, ...parseLiveManifest(text) };
+            if (!text.trimStart().startsWith('#EXTM3U')) return null;
+            return { url: response.url || url, ...parseLiveManifest(text) };
         } catch {
             return null;
         } finally {
@@ -245,9 +249,9 @@
         if (first.endList || first.vod) return { ok: false, reason: 'vod', manifest: first };
         if (!first.isMaster || !first.variant) return { ok: true, manifest: first };
         let childUrl;
-        try { childUrl = new URL(first.variant, url).href; } catch { return { ok: true, manifest: first }; }
+        try { childUrl = new URL(first.variant, first.url).href; } catch { return null; }
         const child = await readLiveManifest(childUrl);
-        if (!child) return { ok: true, manifest: first };
+        if (!child) return null;
         if (child.endList || child.vod) return { ok: false, reason: 'vod', manifest: child };
         return { ok: true, manifest: child };
     }
@@ -258,7 +262,8 @@
         await new Promise(resolve => setTimeout(resolve, delay));
         if (id !== generation) return null;
         const next = await readLiveManifest(info.manifest.url);
-        if (!next || next.endList || next.vod) return false;
+        if (!next) return null;
+        if (next.endList || next.vod) return false;
         const sequenceChanged = next.mediaSequence !== null && info.manifest.mediaSequence !== null &&
             next.mediaSequence !== info.manifest.mediaSequence;
         const segmentChanged = next.lastSegment && info.manifest.lastSegment &&
@@ -312,6 +317,7 @@
             notice('此频道在官方直播页播放', false, channel);
             return;
         }
+        notice('正在连接直播…');
         const mediaType = detectMediaType(channel.url, channel.contentType || '');
         channel.liveState = channel.flv || mediaType === 'flv' ? 'unknown' : 'checking';
         render(true);
@@ -326,7 +332,6 @@
                 return;
             }
         }
-        notice('正在连接直播，实时性待验证…', false, channel);
         const fail = () => {
             if (id !== generation) return;
             stop();
@@ -336,19 +341,20 @@
         };
         timeout = setTimeout(fail, 22000);
         video.onplaying = () => {
+            if (id !== generation) return;
+            video.onplaying = null;
             clearTimeout(timeout);
+            notice('');
+            // 清单复检只更新频道列表，不能遮挡已开始播放的画面。
             if (!manifestInfo?.manifest || typeof fetch !== 'function') {
                 channel.liveState = 'unknown';
                 render(true);
-                notice('已连接，但暂时无法读取清单，实时性未确认。', false, channel);
                 return;
             }
-            notice('已连接，正在确认直播清单持续更新…', false, channel);
             verifyManifestAdvances(manifestInfo, id).then(advanced => {
-                if (id !== generation || advanced === null) return;
-                channel.liveState = advanced ? 'live' : 'stale';
+                if (id !== generation) return;
+                channel.liveState = advanced === null ? 'unknown' : advanced ? 'live' : 'stale';
                 render(true);
-                notice(advanced ? '实时直播' : '清单未更新，可能是录播或已暂停。', !advanced, channel);
             });
         };
         video.onerror = fail;
@@ -375,7 +381,7 @@
                 start();
                 return;
             }
-            const Hls = await loadHls();
+            const Hls = await loadHlsLibrary();
             if (id !== generation) return;
             if (Hls?.isSupported()) {
                 const hls = new Hls({ backBufferLength: 15, maxBufferLength: 15, capLevelToPlayerSize: false });
@@ -455,7 +461,7 @@
             else if (channel.liveState === 'vod') badge.textContent = '点播清单';
             else if (channel.liveState === 'stale') badge.textContent = '未更新';
             else if (channel.liveState === 'offline') badge.textContent = '源不可用';
-            else if (channel.liveState === 'live') badge.textContent = '实时直播';
+            else if (channel.liveState === 'live') badge.textContent = '直播中';
             else if (channel.liveState === 'checking') badge.textContent = '检查中';
             else if (channel.uhd) badge.textContent = '4K · 待验证';
             else badge.textContent = channel.group === '卫视' ? '待验证' : channel.group;
