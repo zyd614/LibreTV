@@ -1,4 +1,4 @@
-// 仅供片库中验证过的 H.264 蓝光文件。解封装和音频处理在浏览器内完成。
+// 仅供片库中验证过的 AVC / HEVC 蓝光文件。解封装和音频处理在浏览器内完成。
 const DiscPlayer = (() => {
     // 保留解码后的 PCM 样本，将浏览器不能直接播放的音轨封装为 FLAC。
     function registerFlac(M, Flac) {
@@ -227,7 +227,9 @@ const DiscPlayer = (() => {
                     track = await input.getPrimaryVideoTrack();
                     audio = await input.getPrimaryAudioTrack();
                     if (session !== job) return;
-                    if (!track || !audio || await track.getCodec() !== 'avc') throw new Error('不支持的蓝光格式');
+                    if (!track || !audio || await track.getCodec() !== (file.hevc ? 'hevc' : 'avc')) {
+                        throw new Error('源文件与片库记录的编码不符');
+                    }
                     const timestamp = await input.getFirstTimestamp([track, audio]);
                     origin ??= timestamp;
                     const lead = origin + position - timestamp;
@@ -239,7 +241,7 @@ const DiscPlayer = (() => {
                 }
                 if (session !== job) return;
                 const mime = 'video/mp4; codecs="' + await track.getCodecParameterString() + ', flac"';
-                if (!MediaSource.isTypeSupported(mime)) throw new Error('浏览器不支持 H.264 与 FLAC');
+                if (!MediaSource.isTypeSupported(mime)) throw new Error('浏览器不支持此蓝光视频与 FLAC 音轨的组合');
                 const packets = new M.EncodedPacketSink(track);
                 let first;
                 let from = origin;

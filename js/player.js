@@ -417,7 +417,7 @@ function initPlayer(videoUrl) {
     const mediaType = disc ? 'disc' : detectMediaType(videoUrl);
     let stopDisc;
     // Archive 的下载节点允许原生视频播放，部分节点不提供跨域像素读取权限。
-    const nativeVideo = /^https:\/\/(?:archive\.org\/download|assets\.science\.nasa\.gov\/content)\//i.test(videoUrl);
+    const nativeVideo = /^https:\/\/(?:archive\.org\/download|[\w.-]+\.archive\.org\/\d+\/items|assets\.science\.nasa\.gov\/content)\//i.test(videoUrl);
     const generation = ++playerGeneration;
 
     function destroyFlv() {

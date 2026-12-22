@@ -13,7 +13,7 @@
     // 官方频道编号来自央视频电视直播页。直连地址只使用已在浏览器播放的 HTTPS 流。
     const satelliteChannels = [
         { name: '湖南卫视', pid: '600002475' },
-        { name: '浙江卫视', pid: '600002520', url: 'https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8' },
+        { name: '浙江卫视', pid: '600002520', url: 'https://ali-xwl.cztv.com/live/channel011080Plxw.m3u8', segmentClock: true },
         { name: '江苏卫视', pid: '600002521' },
         { name: '东方卫视', pid: '600002483', url: 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8' },
         { name: '北京卫视', pid: '600002309' },
@@ -239,11 +239,22 @@
         const targetMatch = source.match(/#EXT-X-TARGETDURATION\s*:\s*(\d+)/i);
         const sequenceMatch = source.match(/#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)/i);
         const segments = lines.filter(line => !line.startsWith('#'));
+        // 时间标签指向下一片的开头。累加到最后一片，避免把较长的直播窗口当成回放。
+        let liveEdge = null;
+        for (const line of lines) {
+            if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+                const date = Date.parse(line.slice(line.indexOf(':')+1).trim().replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+                liveEdge = Number.isFinite(date) ? date : null;
+            } else if (liveEdge !== null && line.startsWith('#EXTINF:')) {
+                liveEdge += (parseFloat(line.slice(8)) || 0) * 1000;
+            }
+        }
         const variantIndex = lines.findIndex(line => /#EXT-X-STREAM-INF\b/i.test(line));
         const variant = variantIndex >= 0 ? lines.slice(variantIndex + 1).find(line => !line.startsWith('#')) : null;
         return {
             endList,
             vod,
+            liveEdge,
             isMaster: variantIndex >= 0,
             variant,
             targetDuration: targetMatch ? Number(targetMatch[1]) : 4,
@@ -286,19 +297,32 @@
         return { ok: true, manifest: child };
     }
 
-    async function verifyManifestAdvances(info, id) {
+    function currentWindow(manifest, channel) {
+        if (!manifest) return !channel.segmentClock;
+        // 浙江卫视新版清单在分片名中给出毫秒时间戳。其他台的数字文件名可能只是序号。
+        let edge = manifest.liveEdge;
+        if (channel.segmentClock && edge === null) {
+            const stamp = manifest.lastSegment?.match(/(?:^|\/)(\d{13})\.ts(?:[?#]|$)/);
+            if (!stamp) return false;
+            edge = Number(stamp[1]) + manifest.targetDuration * 1000;
+        }
+        return edge === null || Math.abs(Date.now() - edge) <= 10 * 60 * 1000;
+    }
+
+    async function verifyManifestAdvances(info, id, channel) {
         if (!info?.manifest || typeof fetch !== 'function') return null;
         const delay = Math.min(12000, Math.max(4000, (info.manifest.targetDuration || 4) * 1500));
         await new Promise(resolve => setTimeout(resolve, delay));
         if (id !== generation) return null;
         const next = await readLiveManifest(info.manifest.url);
         if (!next) return null;
-        if (next.endList || next.vod) return false;
+        if (next.endList || next.vod || !currentWindow(next, channel)) return false;
         const sequenceChanged = next.mediaSequence !== null && info.manifest.mediaSequence !== null &&
-            next.mediaSequence !== info.manifest.mediaSequence;
+            next.mediaSequence > info.manifest.mediaSequence;
         const segmentChanged = next.lastSegment && info.manifest.lastSegment &&
             next.lastSegment !== info.manifest.lastSegment;
-        return sequenceChanged || segmentChanged;
+        if (next.mediaSequence !== null && info.manifest.mediaSequence !== null) return sequenceChanged;
+        return Boolean(segmentChanged);
     }
 
     function stop() {
@@ -361,6 +385,12 @@
                 notice('这个地址是点播清单，已阻止当作直播播放。', true, channel);
                 return;
             }
+            if (!currentWindow(manifestInfo?.manifest, channel)) {
+                channel.liveState = 'stale';
+                render(true);
+                notice('无法确认这是当前时段的直播，已停止加载。请重试或换台。', true, channel);
+                return;
+            }
         }
         const fail = () => {
             if (id !== generation) return;
@@ -381,7 +411,7 @@
                 render(true);
                 return;
             }
-            verifyManifestAdvances(manifestInfo, id).then(advanced => {
+            verifyManifestAdvances(manifestInfo, id, channel).then(advanced => {
                 if (id !== generation) return;
                 channel.liveState = advanced === null ? 'unknown' : advanced ? 'live' : 'stale';
                 render(true);

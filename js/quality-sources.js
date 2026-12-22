@@ -15,7 +15,6 @@ const QualitySources = (() => {
     const STEEL = '8533ea43-4271-4a57-9694-e9d0b35e1aa1';
     const BUNNY = '6402b77c-b61f-4a06-96ca-c8420a2becf4';
     const BLENDER = 'https://video.blender.org';
-    const originalTerms = ['蓝光','蓝光原盘','蓝光无损','无损'];
     // 仅给实测过的原文件启用站内转封装。详情会再次检查文件名、大小及访问状态。
     const discs = [
         {
@@ -47,7 +46,13 @@ const QualitySources = (() => {
             file:'His.Girl.Friday.1940.1080p.iNTERNAL.BluRay.x264-MOOVEE_no_criterion_splash.mkv',
             size:20367433424, duration:5516.6
         },
+        ...FilmCatalog.discs,
     ];
+    const features = [...discs, ...FilmCatalog.features];
+    const is4K = film => parseInt(film.resolution, 10) >= 3840;
+    const isBluRay = film => film.type.includes('蓝光');
+    const runtime = film => Math.round(film.duration / 60) + ' 分钟';
+    const formatInfo = film => [film.resolution, film.type, film.audio, runtime(film)].filter(Boolean).join(' · ');
     const nasaBase = 'https://assets.science.nasa.gov/content/dam/science/cds/svs/';
     const nasa = [
         ['20220-2', '贝努小行星之旅', 'a020000/a020200/a020220/Bennu4k169Letterbox_h264.mp4', '3840×2160', '6:00'],
@@ -65,7 +70,7 @@ const QualitySources = (() => {
 
     function nasaItem(film) {
         return {
-            vod_id:film.id, vod_name:film.name, vod_alias:'NASA/4K/4K超高清/超高清',
+            vod_id:film.id, vod_name:film.name, vod_alias:'NASA/NASA 4K/美国航天局',
             type_name:'科普影像', vod_remarks:film.resolution + ' · ' + film.length,
             source_name:API_SITES.nasa.name, source_code:'nasa', qualityTags:['4K']
         };
@@ -85,7 +90,7 @@ const QualitySources = (() => {
 
     const movies = new Map([
         [SINTEL, {
-            title: '辛特尔 Sintel', year: '2010', aliases: ['寻龙记','辛特尔','Sintel',...originalTerms],
+            title: '辛特尔 Sintel', year: '2010', aliases: ['寻龙记','辛特尔','Sintel','蓝光短片'],
             tags: ['另有蓝光 ISO','独立 FLAC'],
             files: [
                 ['蓝光原盘 ISO · 1.59 GB','durian/movies/Sintel-Bluray.iso'],
@@ -95,17 +100,30 @@ const QualitySources = (() => {
         }],
         [STEEL, {
             title: '钢铁之泪 Tears of Steel', year: '2012', aliases: ['钢铁之泪','Tears of Steel'],
-            tags: ['另有 4K DCP'],
+            tags: ['另有 4K DCP'], resolution:'3840×1714', duration:734,
+            webm:'1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm',
             files: [
                 ['4K 数字电影包 DCP · 14 GB','demo/movies/ToS/ToS_4k_DCP.zip'],
                 ['立体声 AIFF · 211 MB','demo/movies/ToS/TOS_DVDSTEREOMIX.aif']
             ]
         }],
         [BUNNY, {
-            title: '大雄兔 Big Buck Bunny（60 帧版）', year: '2008', aliases: ['大兔子','大雄兔','肥兔子','Big Buck Bunny','4K','4K超高清','超高清'],
-            tags: ['4K · 60 帧可播'],
+            title: '大雄兔 Big Buck Bunny（60 帧版）', year: '2008', aliases: ['大兔子','大雄兔','肥兔子','Big Buck Bunny','4K短片'],
+            tags: ['4K · 60 帧可播'], resolution:'3840×2160', duration:635,
             files: [['4K 60 帧 MP4 压缩包 · 672 MB','demo/movies/BBB/bbb_sunflower_2160p_60fps_normal.mp4.zip']]
-        }]
+        }],
+        ['04da454b-9893-4184-98f3-248d00625efe', {
+            title:'充能 Charge', year:'2022', resolution:'3840×1608', duration:263,
+            webm:'7/7a/Charge_-_Blender_Open_Movie-full_movie.webm'
+        }],
+        ['64222c8a-c4c7-4b3b-9850-7fb2078edcf6', {
+            title:'半杯水 Glass Half', year:'2015', resolution:'3840×2160', duration:193,
+            webm:'0/02/Glass_Half_-_Blender_Open_Movie-full_movie.webm'
+        }],
+        ['1ba07bbb-1456-4293-99a6-833fa450eda0', {
+            title:'奇点 Singularity', resolution:'3840×1608', duration:391,
+            webm:'f/f2/SINGULARITY_-_Blender_Open_Movie-full_movie.webm'
+        }],
     ]);
 
     async function json(url, signal) {
@@ -205,23 +223,39 @@ const QualitySources = (() => {
             item.vod_alias = disc.name.split(' ')[0];
             item.vod_remarks = disc.year + ' · 兼容版 ' + format;
             if (originalArchiveFiles(doc.identifier, metadata.files).length) {
-                item.vod_alias += '/' + discTerms(disc).join('/');
+                item.vod_alias += '/' + filmTerms(disc).join('/');
                 item.qualityTags.push(disc.type, disc.audio);
             }
         }
         return item;
     }
 
-    function discTerms(disc) {
-        return originalTerms.filter(term => term !== '蓝光原盘' || !disc.type.includes('转制'));
+    function filmTerms(film) {
+        const terms = [];
+        if (is4K(film)) terms.push('4K','4K电影','4K超高清','超高清');
+        if (film.resolution.endsWith('×2160')) terms.push('2160p');
+        if (isBluRay(film)) terms.push('蓝光','蓝光电影');
+        if (film.audio) terms.push('蓝光无损','无损','无损音轨');
+        if (film.audio && !film.type.includes('转制')) terms.push('蓝光原盘');
+        if (film.hevc) terms.push('4K蓝光','蓝光4K','UHD');
+        return terms;
+    }
+
+    function filmItem(film) {
+        return {
+            vod_id:film.id, vod_name:film.name, vod_year:film.year, vod_pic:image(film.id),
+            vod_alias:filmTerms(film).join('/'), vod_remarks:formatInfo(film), type_name:'电影',
+            source_name:API_SITES.archive.name, source_code:'archive',
+            qualityTags:[film.resolution, film.type, film.audio].filter(Boolean)
+        };
     }
 
     async function archiveSearch(query, signal) {
         const keyword = normalizeTitle(query);
-        const indexed = discs.filter(d => discTerms(d).includes(keyword) || titleMatches(d.name, keyword));
-        if (indexed.length) {
-            return mapPool(indexed, 3, d => archiveResult({identifier:d.id}, signal), signal);
-        }
+        // 浏览片库时使用本地片目，避免搜索一次就并发读取几十份馆藏详情。
+        const indexed = features.filter(film => titleMatches(film.name,keyword) ||
+            filmTerms(film).some(term => normalizeTitle(term) === keyword));
+        if (indexed.length) return indexed.map(filmItem);
         const data = await json(archiveSearchUrl(query), signal);
         const docs = (data?.response?.docs || []).filter(doc => /^[\w-][\w.-]*$/.test(doc.identifier) && titleMatches(doc.title, query))
             .sort((a,b) => a.title.length - b.title.length).slice(0, 12);
@@ -314,11 +348,38 @@ const QualitySources = (() => {
         return candidates[0];
     }
 
+    function featureDetail(film, data) {
+        const files = data.files || [];
+        const original = files.find(f => f.name === film.file && f.source === 'original' &&
+            Number(f.size) === film.size && !f.private);
+        if (!original) throw new Error('该版本已从馆藏移除或文件已变更，请选择其他版本');
+        const canonical = archiveFileUrl(film.id, original.name);
+        const trusted = /^(?:ia|dn)\d+\.us\.archive\.org$/.test(data.server) &&
+            /^\/\d+\/items\/[\w.-]+$/.test(data.dir) && data.dir.endsWith('/' + film.id);
+        const url = trusted ? 'https://' + data.server + data.dir + '/' + encodeURIComponent(original.name) : canonical;
+        // 只把相同正片的低分辨率副本列为兼容版，不能选中同一条目里的预告片。
+        const fallback = files.find(f => !f.private && f.name === original.name.replace(/\.mp4$/i, '.ia.mp4') &&
+            Number(f.height) <= 1080 && Math.abs(Number(f.length) - film.duration) < 10);
+        const label = '播放 ' + film.resolution;
+        return {
+            code:200, episodes:[fallback ? archiveFileUrl(film.id, fallback.name) : url],
+            alternate: fallback ? {label, url} : undefined, playLabel:label,
+            detailUrl:ARCHIVE + '/details/' + encodeURIComponent(film.id),
+            videoInfo:{
+                title:film.name, cover:image(film.id), type:'电影', year:film.year,
+                remarks:formatInfo(film), desc:clean(String(data.metadata.description || '').replace(/<[^>]*>/g,' '), 460),
+                source_name:API_SITES.archive.name, source_code:'archive'
+            }
+        };
+    }
+
     async function archiveDetail(identifier, signal) {
         if (!/^[\w-][\w.-]*$/.test(identifier)) throw new Error('无效的 Internet Archive 编号');
         const data = await json(ARCHIVE + '/metadata/' + encodeURIComponent(identifier), signal);
         const meta = data?.metadata || {};
         if (!allowedRights.test(rightsText(meta))) throw new Error('该条目没有明确的公开授权信息');
+        const feature = FilmCatalog.features.find(film => film.id === identifier);
+        if (feature) return featureDetail(feature, data);
         const file = chooseArchiveFile(data?.files);
         if (!file) throw new Error('该条目没有浏览器可直接播放的 MP4/WebM 文件');
         const title = clean(meta.title || identifier, 180);
@@ -336,7 +397,7 @@ const QualitySources = (() => {
             videoInfo: {
                 title: disc?.name || title, cover: image(identifier), desc: clean(description, 1200),
                 type: disc?.type || '公开影像', year: disc?.year || year, area: clean(meta.country || '', 120),
-                remarks: disc ? disc.resolution + ' · ' + disc.audio :
+                remarks: disc ? formatInfo(disc) :
                     (clean(rightsText(meta), 180) || '公开授权') + ' · ' + clean(file.format || '', 100),
                 quality_tags: tags, source_name: API_SITES.archive.name, source_code: 'archive'
             }
@@ -369,13 +430,13 @@ const QualitySources = (() => {
         const movie = movies.get(doc.uuid);
         return {
             vod_id: doc.uuid, vod_name: movie?.title || clean(doc.name, 180),
-            vod_alias: [...(movie?.aliases || []), 'Blender'].join('/'),
+            vod_alias: [...(movie?.aliases || []), 'Blender', ...(movie?.webm ? ['4K短片'] : [])].join('/'),
             vod_pic: BLENDER + '/lazy-static/thumbnails/' + doc.uuid + '.jpg',
             vod_year: movie?.year || '', type_name: '开放电影',
             vod_remarks: movie ? '在线播放版与原始文件分开提供' : 'Blender 开放电影频道',
             vod_content: clean(doc.description || '', 600),
             source_name: API_SITES.blender.name, source_code: 'blender',
-            qualityTags: movie?.tags || []
+            qualityTags: movie?.webm ? [movie.resolution, '短片'] : movie?.tags || []
         };
     }
 
@@ -383,6 +444,7 @@ const QualitySources = (() => {
     async function blenderSearch(query, signal) {
         // 内置中文片名与原始文件索引，英文目录从制片方更新。
         const keyword = normalizeTitle(query);
+        if (['4k','4k电影','4k超高清','超高清','2160p','uhd'].includes(keyword)) return [];
         const indexed = [...movies.keys()].map(uuid => blenderItem({ uuid }));
         const matches = item => titleMatches(item.vod_name, query) ||
             item.vod_alias.split('/').some(alias => normalizeTitle(alias) === keyword);
@@ -405,14 +467,20 @@ const QualitySources = (() => {
         if (!file) throw new Error('暂无可在线播放的 MP4');
         const item = blenderItem(doc);
         const originals = (movies.get(id)?.files || []).map(([label, path]) => ({ label, url: 'https://download.blender.org/' + path }));
+        const movie = movies.get(id);
+        const alternate = id === BUNNY ? {
+            label:'播放 4K · 60 帧', url:'https://archive.org/download/big-buck-bunny-4k-60fps/BigBuckBunny4k60fps.mp4'
+        } : movie?.webm ? {
+            label:'播放 ' + movie.resolution, url:'https://upload.wikimedia.org/wikipedia/commons/' + movie.webm
+        } : undefined;
         return {
             code: 200, episodes: [file.fileUrl], originals,
-            alternate: id === BUNNY ? {label:'播放 4K · 60 帧',url:'https://archive.org/download/big-buck-bunny-4k-60fps/BigBuckBunny4k60fps.mp4'} : undefined,
+            alternate,
             detailUrl: BLENDER + '/videos/watch/' + id,
             videoInfo: {
                 title: item.vod_name, cover: item.vod_pic, desc: item.vod_content,
                 type: item.type_name, year: item.vod_year, source_name: item.source_name, source_code: 'blender',
-                remarks: (id === BUNNY ? '3840×2160 · 60 帧，兼容版 MP4' : '在线播放 MP4') +
+                remarks: (alternate ? movie.resolution + ' · ' + runtime(movie) + '，兼容版 MP4' : '在线播放 MP4') +
                     (file.width && file.height ? ' · ' + file.width + '×' + file.height : '')
             }
         };
@@ -448,11 +516,27 @@ const QualitySources = (() => {
     }
 
     function originals() {
-        return [
-            ...discs.map(d => ({group:'蓝光', source:'archive', id:d.id, name:d.name,
-                files:[d.year,d.resolution,d.type,d.audio].join(' · ')})),
-            {group:'4K', source:'blender', id:BUNNY, name:movies.get(BUNNY).title, files:'3840×2160 · 60 帧'},
-            ...nasa.map(f => ({group:'4K', source:'nasa', id:f.id, name:f.name, files:f.resolution+' · '+f.length})),
+        const catalog = [];
+        for (const group of ['全部','4K','蓝光','2160p']) {
+            const titles = new Map();
+            for (const film of features) {
+                const match = group === '全部' || (group === '4K' && is4K(film)) ||
+                    (group === '蓝光' && isBluRay(film)) ||
+                    (group === '2160p' && !is4K(film) && film.resolution.endsWith('×2160'));
+                if (!match) continue;
+                const key = film.name + ' ' + film.year;
+                const row = {group, source:'archive', id:film.id, name:film.name, year:film.year,
+                    files:formatInfo(film), terms:filmTerms(film), lossless:Boolean(film.audio), variants:[]};
+                if (titles.has(key)) titles.get(key).variants.push(row);
+                else titles.set(key,row);
+            }
+            catalog.push(...titles.values());
+        }
+        return [...catalog,
+            ...[...movies].filter(([,movie]) => movie.resolution).map(([id,movie]) => ({
+                group:'短片', source:'blender', id, name:movie.title, year:movie.year,
+                files:movie.resolution + ' · ' + runtime(movie)
+            })),
             ...[SINTEL,STEEL].map(id => ({group:'原始文件', source:'blender', id, name:movies.get(id).title,
                 files:movies.get(id).tags.join(' · ').replace('另有','')}))
         ];

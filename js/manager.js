@@ -265,32 +265,82 @@ function showSourceChoices(film) {
     id('openManager').onclick=()=>manage('点播检测');
     id('openCinema').onclick=id('openOriginals').onclick=()=>{
         window.ensurePasswordProtection();
-        const { modal, content } = featureDialog('蓝光与 4K 片库');
+        const { modal, content } = featureDialog('蓝光与 4K 电影');
+        modal.classList.add('cinema-dialog');
         const nav = element('nav',undefined,'feature-tabs');
-        const list = element('div');
+        nav.setAttribute('aria-label','电影版本');
+        const list = element('div',undefined,'cinema-list');
         const films = QualitySources.originals();
-        content.append(nav,list);
+        const search = element('input');
+        search.type = 'search';
+        search.placeholder = '搜索片名、年份或音轨';
+        search.setAttribute('aria-label',search.placeholder);
+        const controls = element('div',undefined,'cinema-filters');
+        const hint = element('p',undefined,'feature-help');
+        hint.setAttribute('aria-live','polite');
+        const filter = element('label');
+        const lossless = element('input');
+        lossless.type = 'checkbox';
+        filter.append(lossless,'仅无损音轨');
+        controls.append(hint,filter);
+        const groups = ['全部','4K','蓝光','2160p','短片','原始文件'];
+        const notes = {
+            '全部':'同片合并展示，点选版本查看详情。',
+            '4K':'宽度 ≥ 3840 像素，升频版已标注。',
+            '蓝光':'无损音轨包括 FLAC、LPCM 和 DTS-HD MA。',
+            '2160p':'画面高度为 2160 像素，保留原画幅，宽度小于 3840 像素。',
+            '短片':'Blender 开放电影短片，单独列出。',
+            '原始文件':'ISO 镜像和压缩包需下载后打开。'
+        };
+        let active = '4K';
+        content.append(search,nav,controls,list);
         function filmRow(film) {
             const row = element('div',undefined,'choice-row');
-            const open = button(film.name, () => {
-                modal.close();
-                if (id('settingsPanel').classList.contains('show')) toggleSettings();
-                showDetails(film.id, film.name, film.source);
-            });
-            const info = film.group === '蓝光' ? film.files : API_SITES[film.source].name + ' · ' + film.files;
-            open.append(element('small',info));
-            row.append(open, element('span','›'));
+            const versions = element('div');
+            for (const version of [film,...(film.variants || [])]) {
+                const open = button(version === film ? film.name : '', () => {
+                    modal.close();
+                    if (id('settingsPanel').classList.contains('show')) toggleSettings();
+                    showDetails(version.id, film.name, film.source);
+                });
+                if (film.year && version === film) open.append(element('span',film.year));
+                const label = element('small',version.files);
+                open.setAttribute('aria-label',film.name + ' ' + version.files);
+                open.append(label);
+                versions.append(open);
+            }
+            row.append(versions);
             return row;
         }
-        for (const group of ['蓝光','4K','原始文件']) {
+        const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[\s’'《》-]/g,'');
+        function render() {
+            const term = normalize(search.value);
+            filter.hidden = !['全部','4K','蓝光'].includes(active);
+            const onlyLossless = !filter.hidden && lossless.checked;
+            const items = [];
+            for (const film of films) {
+                if (film.group !== active) continue;
+                const [first,...variants] = [film,...(film.variants || [])].filter(v =>
+                    (!onlyLossless || v.lossless) && (!term || [v.name,v.year,v.files,...(v.terms || [])]
+                        .some(value => value && normalize(value).includes(term))));
+                if (first) items.push({...first,variants});
+            }
+            hint.textContent = term || onlyLossless ? '找到 ' + items.length + ' 部' : notes[active];
+            list.replaceChildren(...items.map(filmRow));
+            list.scrollTop = 0;
+        }
+        search.oninput = render;
+        lossless.onchange = render;
+        for (const group of groups) {
             const items = films.filter(f => f.group === group);
             const tab = button(group+' · '+items.length, () => {
+                active = group;
                 for (const b of nav.children) b.setAttribute('aria-pressed',String(tab===b));
-                list.replaceChildren(...items.map(filmRow));
+                render();
             });
             nav.append(tab);
         }
-        nav.firstElementChild.click();
+        nav.children[groups.indexOf(active)].click();
     };
     id('liveManage').onclick=()=>manage('订阅与直播');
     id('historySearch').oninput=()=>loadViewingHistory();

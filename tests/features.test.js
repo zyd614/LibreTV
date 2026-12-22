@@ -12,7 +12,7 @@ function page() {
         localStorage: { getItem:key=>store.get(key)??null, setItem:(key,v)=>store.set(key,v) },
         Hls:{ DefaultConfig:{ loader:class {} } }
     });
-    for (const name of ['config','quality-sources','library','feeds','live-tools','search','watch-tools','offline','quality','manager']) {
+    for (const name of ['config','film-catalog','quality-sources','library','feeds','live-tools','search','watch-tools','offline','quality','manager']) {
         const file = new URL('../js/'+name+'.js',import.meta.url);
         vm.runInContext(readFileSync(file,'utf8'),tab,{filename:name});
     }
@@ -179,19 +179,48 @@ test('蓝光 M2TS 与在线播放版分开，原文件消失时不展示失效�
     assert.equal((await get()).originals.length,0);
 });
 
-test('4K 片库可用搜索找到，独立下载文件不计入在线播放数',async()=>{
+test('电影片库按片名和年份合并各版本，4K 与无损音轨检索只返回对应长片',async()=>{
     const {tab,run}=page();
     const catalog=tab.window.QualitySources.originals();
-    assert.equal(catalog.filter(f=>f.group==='蓝光').length,5);
-    assert.equal(catalog.filter(f=>f.group==='原始文件').length,2);
+    const all=catalog.filter(f=>f.group==='全部');
+    const blu=catalog.filter(f=>f.group==='蓝光');
+    const versions=rows=>rows.flatMap(f=>[f,...f.variants]);
+    const ids=rows=>new Set(versions(rows).map(v=>v.id));
+    assert.equal(all.length,57);
+    assert.equal(new Set(all.map(f=>f.name+f.year)).size,all.length);
+    assert.equal(ids(all).size,65);
+    assert.ok(versions(all).every(f=>f.source==='archive' && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
+    assert.equal(blu.length,35);
+    assert.equal(blu.filter(f=>versions([f]).some(v=>v.lossless)).length,22);
+    const lossless=await run("searchByAPIAndKeyWord('archive','蓝光无损')");
+    assert.deepEqual(new Set(lossless.map(f=>f.vod_id)),new Set(versions(blu).filter(v=>v.lossless).map(v=>v.id)));
+    const narrow=catalog.filter(f=>f.group==='2160p');
+    assert.equal(narrow.length,19);
+    assert.ok(narrow.every(f=>parseInt(f.files,10)<3840 && f.files.includes('×2160')));
     const uhd=catalog.filter(f=>f.group==='4K');
-    const space=await run("searchByAPIAndKeyWord('nasa','4k超高清')");
+    assert.equal(uhd.length,15);
+    assert.ok(versions(uhd).every(f=>parseInt(f.files,10)>=3840));
+    assert.equal(versions(uhd).filter(f=>f.lossless && f.files.startsWith('3840×2160')).length,8);
+    const found=await run("searchByAPIAndKeyWord('archive','4K电影')");
+    assert.deepEqual(ids(uhd),new Set(found.map(f=>f.vod_id)));
+    assert.equal(catalog.filter(f=>f.group==='短片').length,5);
+    assert.equal(catalog.filter(f=>f.group==='原始文件').length,2);
+    assert.ok(!catalog.some(f=>f.source==='nasa'));
+    for (const source of ['nasa','blender']) {
+        for (const term of ['4K','4K电影','4k超高清','蓝光无损']) {
+            assert.equal((await run("searchByAPIAndKeyWord('"+source+"','"+term+"')")).length,0);
+        }
+    }
+});
+
+test('科普影像和动画短片仍可按来源和片名查找',async()=>{
+    const {tab,run}=page();
+    const space=await run("searchByAPIAndKeyWord('nasa','NASA')");
     assert.equal(space.length,11);
     assert.equal((await run("searchByAPIAndKeyWord('nasa','奥特曼')")).length,0);
     assert.equal((await run("searchByAPIAndKeyWord('nasa','月球之旅')")).length,1);
-    const [bunny]=await run("searchByAPIAndKeyWord('blender','4K')");
-    assert.match(bunny.vod_name,/大雄兔/);
-    assert.deepEqual(new Set(uhd.map(f=>f.id)),new Set([bunny,...space].map(f=>f.vod_id)));
+    const bunny=(await run("searchByAPIAndKeyWord('blender','4K短片')")).find(f=>f.vod_name.includes('大雄兔'));
+    assert.ok(bunny);
     const urls=new Set();
     for (const item of space) {
         const detail=await tab.window.QualitySources.detail('nasa', item.vod_id);
@@ -208,6 +237,44 @@ test('4K 片库可用搜索找到，独立下载文件不计入在线播放数',
     const film=await tab.window.QualitySources.detail('blender',bunny.vod_id);
     assert.match(film.alternate.url,/BigBuckBunny4k60fps\.mp4$/);
     assert.notEqual(film.alternate.url,film.episodes[0]);
+});
+
+test('电影详情核对原文件和授权，兼容版必须是同名同片长的副本',async()=>{
+    const {tab,run}=page();
+    const film=run('FilmCatalog.features[0]');
+    const original={name:film.file,source:'original',size:String(film.size)};
+    const copy={name:film.file.replace(/\.mp4$/,'.ia.mp4'),height:720,length:film.duration};
+    const data={metadata:{rights:'Public Domain'},server:'ia801009.us.archive.org',dir:'/25/items/'+film.id,
+        files:[{name:'trailer.mp4'},original,copy]};
+    tab.fetch=async()=>({ok:true,json:async()=>data});
+    const get=()=>tab.window.QualitySources.detail('archive',film.id);
+    const detail=await get();
+    assert.equal(detail.alternate.url,'https://'+data.server+data.dir+'/'+encodeURIComponent(film.file));
+    assert.match(detail.episodes[0],/\.ia\.mp4$/);
+    copy.length=60;
+    data.server='unknown.example.org';
+    const changed=await get();
+    assert.equal(changed.alternate,undefined);
+    assert.equal(changed.episodes[0],'https://archive.org/download/'+film.id+'/'+encodeURIComponent(film.file));
+    original.private=true;
+    await assert.rejects(get(),/文件已变更/);
+    original.private=false;
+    original.size='1';
+    await assert.rejects(get(),/文件已变更/);
+    data.metadata.rights='';
+    await assert.rejects(get(),/授权/);
+});
+
+test('4K 蓝光原文件保留 HEVC 编码信息，兼容版走普通播放',async()=>{
+    const {tab,run}=page();
+    const film=run('FilmCatalog.discs.find(f=>f.hevc)');
+    const files=[{name:film.file,source:'original',size:film.size},{name:'film.mp4'}];
+    tab.fetch=async()=>({ok:true,json:async()=>({metadata:{rights:'Public domain'},files})});
+    const {detail,discFile}=tab.window.QualitySources;
+    const movie=await detail('archive',film.id);
+    assert.equal(discFile(film.id,movie.originals[0].url).hevc,true);
+    assert.equal(discFile(film.id,movie.episodes[0]),null);
+    assert.match(movie.videoInfo.remarks,/3840×2160/);
 });
 
 test('Blender 用中文片名找到原盘，不把 ISO 和 FLAC 当成剧集',async()=>{

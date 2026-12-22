@@ -990,7 +990,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
             if (API_SITES[sourceCode]?.qualitySource && currentEpisodes.length === 1) {
                 modalContent.innerHTML = detailInfoHtml;
                 const disc = QualitySources.discFile(id, data.originals?.[0]?.url);
-                const special = disc ? {label:'播放蓝光 · 无损音轨', url:disc.url} : data.alternate;
+                const special = disc ? {label:disc.hevc ? '播放 4K 蓝光 · 无损音轨' : '播放蓝光 · 无损音轨', url:disc.url} : data.alternate;
                 const actions = Library.element('div', undefined, 'version-actions');
                 const play = Library.button(special ? '兼容版' : data.playLabel || '站内播放',
                     () => playVideo(data.episodes[0], vod_name, sourceCode, 0, id));
@@ -1004,6 +1004,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
                 if (disc) {
                     const mbps = Math.round(disc.size * 8 / disc.duration / 1e6);
                     modalContent.append(Library.element('p',
+                        (disc.hevc ? '需要设备支持 HEVC 10 位解码。' : '') +
                         '原文件平均码率约 ' + mbps + ' Mbps，按需加载。网络较慢或浏览器不支持时可选兼容版。','feature-help'));
                 }
                 if (data.originals?.length) {

@@ -80,6 +80,23 @@ body .action-primary, .feature-dialog button.action-primary {
 .feature-bar > :first-child, .setting-line > :first-child, .choice-row > :first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
 .choice-row > button:first-child { font-size:16px; color:var(--ink); text-align:left; white-space:normal; }
 .choice-row > button:first-child:hover { color:var(--accent); }
+.cinema-dialog section { display:flex; flex-direction:column; max-height:calc(88dvh - 68px); }
+.cinema-dialog .feature-tabs { flex-wrap:wrap; flex-shrink:0; margin:8px 0 0; padding:0; }
+.cinema-dialog input { flex-shrink:0; }
+.cinema-filters { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0 14px; }
+.cinema-filters .feature-help { margin:0; }
+.cinema-filters label { font-size:13px; white-space:nowrap; cursor:pointer; }
+.cinema-filters input { vertical-align:middle; margin:0 5px 2px 0; }
+.cinema-list { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.cinema-list .choice-row { padding:6px 0; }
+.cinema-list button { width:100%; text-align:left; white-space:normal; font-size:16px; color:var(--ink); }
+.cinema-list button span { font-size:13px; margin-left:8px; color:var(--subtle); font-weight:400; }
+.cinema-list button + button { border-top:1px dashed var(--line); }
+.cinema-list small::after { content:'\00a0›'; color:var(--accent); }
+.cinema-list button:hover, .cinema-list button:hover small { color:var(--accent); }
+@media (max-width:620px) {
+    .cinema-dialog nav.feature-tabs:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr); gap:0 6px; }
+}
 .feature-dialog small, .feature-help { display:block; font-size:13px; margin:4px 0; font-weight:400; color:var(--subtle); }
 .feed-form { display:grid; gap:10px; padding-block:12px; }
 .feed-form label { display:grid; gap:4px; font-size:14px; }

@@ -130,3 +130,45 @@ test('开播即移除提示，清单复检完成后只更新频道列表', async
     assert.equal(ids.liveNotice.hidden, true);
     assert.equal(ids.liveMessage.textContent, '');
 });
+
+test('浙江卫视拒绝过期节目时间、过期分片和无法确认时间的清单', async () => {
+    const old=Date.now()-86400000;
+    for (const segment of [
+        '#EXT-X-PROGRAM-DATE-TIME:2025-12-30T11:12:11+0800\n#EXTINF:8,\nsegment.ts',
+        'video/'+old+'.ts?token=1', 'unknown.ts'
+    ]) {
+        const {ids,select}=channelList(undefined,{
+            detectMediaType:()=> 'm3u8',clearTimeout(){},setTimeout(){},
+            fetch:async()=>({ok:true,text:async()=> '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10\n'+segment})
+        });
+        Object.assign(ids.liveVideo,{pause(){},load(){}});
+        const row=select('卫视').find(r=>r.dataset.name==='浙江卫视');
+        await row.onclick();
+        assert.equal(row.channel.liveState,'stale');
+        assert.ok(!ids.liveVideo.src);
+        assert.equal(ids.liveNotice.hidden,false);
+        assert.match(ids.liveMessage.textContent,/当前时段/);
+    }
+});
+
+test('浙江卫视分片时间有效，清单序号向前更新才显示直播中', async () => {
+    for (const step of [1,0,-1]) {
+        let resume, sequence=100;
+        const {ids,select}=channelList(undefined,{
+            detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},clearTimeout(){},
+            setTimeout(fn,ms){ if(ms===12000) resume=fn; },
+            fetch:async()=>({ok:true,text:async()=> '#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:'+
+                (sequence+=step)+'\nvideo/'+Date.now()+'.ts'})
+        });
+        const video=ids.liveVideo;
+        Object.assign(video,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{}});
+        const row=select('卫视').find(r=>r.dataset.name==='浙江卫视');
+        await row.onclick();
+        assert.equal(video.src,'https://ali-xwl.cztv.com/live/channel011080Plxw.m3u8');
+        video.onplaying();
+        resume();
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.equal(row.channel.liveState,step>0?'live':'stale');
+        assert.equal(ids.liveNotice.hidden,true);
+    }
+});

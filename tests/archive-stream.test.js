@@ -60,6 +60,17 @@ test('忽略 Range、响应区间不匹配、非馆方跳转均会被拒绝',asy
     assert.equal(end.status,416);
 });
 
+test('4K 原片使用馆方指定的分区和完整文件名',async()=>{
+    const path='charade-1963-4k-uhd-rip/Charade%20(1963)%20%5B4K%20Rip%5D.mkv';
+    const calls=[];
+    const result=await archiveRange('https://archive.org/download/'+path,'bytes=0-2',undefined,async target=>{
+        calls.push(target);
+        return new Response('abc',{status:206,headers:{'Content-Range':'bytes 0-2/81284651124'}});
+    });
+    assert.deepEqual(calls,['https://ia801009.us.archive.org/25/items/'+path]);
+    assert.equal(result.status,206);
+});
+
 test('馆方优先节点失效时回到原始下载地址',async()=>{
     const url='https://archive.org/download/Night.Of.The.Living.Dead_1080p/NightOfTheLivingDead.m2ts';
     const calls=[];
