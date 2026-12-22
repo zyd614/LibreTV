@@ -32,11 +32,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (location.hash === '#cinema') return openCinemaLink();
 
     // 分享的搜索链接等验证和首次确认完成后再执行。
-    const prefix = '/s=';
-    let keyword = new URLSearchParams(location.search).get('s');
-    if (location.pathname.startsWith(prefix)) {
-        try { keyword = decodeURIComponent(location.pathname.slice(prefix.length)); } catch { return; }
-    }
+    const keyword = searchQueryFromUrl();
     if (!keyword || ['#live', '#live-satellite', '#live-world', '#live-4k'].includes(location.hash)) return;
     const submit = () => {
         document.getElementById('searchInput').value = keyword;

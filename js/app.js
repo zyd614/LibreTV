@@ -562,6 +562,13 @@ function toggleSettings(e) {
 
 // 设置事件监听器
 function setupEventListeners() {
+    document.getElementById('searchBack').onclick = () => {
+        // 只有站内发起的搜索才后退。直接打开分享链接时留在本站。
+        if (typeof history.state?.previousSearch === 'string') history.back();
+        else resetSearchArea('replace');
+    };
+    window.addEventListener('popstate', restoreSearchPage);
+
     // 回车搜索
     document.getElementById('searchInput').addEventListener('keypress', function (e) {
         if (e.key === 'Enter' && !e.isComposing) {
@@ -622,47 +629,52 @@ function setupEventListeners() {
     }
 }
 
-// 重置搜索区域
 let activeSearch = null;
+let displayedQuery = '';
+const recentResults = new Map();
 
-function resetSearchArea() {
-    activeSearch?.abort();
-    activeSearch = null;
-    // 清理搜索结果
-    document.getElementById('results').innerHTML = '';
-    document.getElementById('searchInput').value = '';
-    window.scrollTo(0, 0);
-
-    // 恢复搜索区域的样式
-    document.getElementById('resultsArea').classList.add('hidden');
-
-    // 确保页脚正确显示，移除相对定位
-    const footer = document.querySelector('.footer');
-    if (footer) {
-        footer.style.position = '';
+function searchQueryFromUrl() {
+    if (location.pathname.startsWith('/s=')) {
+        try { return decodeURIComponent(location.pathname.slice(3)).trim(); }
+        catch { return ''; }
     }
-
-    // 如果有豆瓣功能，检查是否需要显示豆瓣推荐区域
-    if (typeof updateDoubanVisibility === 'function') {
-        updateDoubanVisibility();
-    }
-
-    // 重置URL为主页
-    try {
-        window.history.pushState(
-            {},
-            `LibreTV - 免费在线视频搜索与观看平台`,
-            `/`
-        );
-        // 更新页面标题
-        document.title = `LibreTV - 免费在线视频搜索与观看平台`;
-    } catch (e) {
-        console.error('更新浏览器历史失败:', e);
-    }
+    return new URLSearchParams(location.search).get('s')?.trim() || '';
 }
 
-// 搜索功能 - 修改为支持多选API和多页结果
-async function search() {
+function restoreSearchPage() {
+    const query = searchQueryFromUrl();
+    // 只切换片库、直播等散列地址时，不重新触发搜索。
+    if (query === displayedQuery || !localStorage.getItem('hasSeenDisclaimer') ||
+        !window.isPasswordVerified() || window.isPasswordRequired()) return;
+    document.querySelectorAll('dialog.feature-dialog[open]').forEach(dialog => dialog.close());
+    closeModal();
+    hideLoading();
+    if (!query) return resetSearchArea('restore');
+    document.getElementById('searchInput').value = query;
+    return search({restoring:true});
+}
+
+function resetSearchArea(mode = 'push') {
+    if (mode === 'replace') history.replaceState({}, '', '/');
+    else if (mode === 'push' && displayedQuery) history.pushState({}, '', '/');
+    displayedQuery = '';
+    activeSearch?.abort();
+    activeSearch = null;
+    document.getElementById('results').replaceChildren();
+    document.getElementById('searchProgress').textContent = '';
+    document.getElementById('searchResultsCount').textContent = '0';
+    document.getElementById('moreResults').hidden = true;
+    document.getElementById('searchInput').value = '';
+    document.getElementById('resultsArea').classList.add('hidden');
+    const footer = document.querySelector('.footer');
+    if (footer) footer.style.position = '';
+    if (typeof updateDoubanVisibility === 'function') updateDoubanVisibility();
+    if (mode !== 'restore') window.scrollTo(0, 0);
+    document.title = 'LibreTV - 免费在线视频搜索与观看平台';
+}
+
+// 恢复历史记录不创建新记录，也不调整最近搜索的顺序。
+async function search({restoring = false} = {}) {
     // 强化的密码保护校验 - 防止绕过
     try {
         if (window.ensurePasswordProtection) {
@@ -687,10 +699,24 @@ async function search() {
         return;
     }
 
-    if (selectedAPIs.length === 0) {
+    if (!restoring && selectedAPIs.length === 0) {
         showToast('请至少选择一个API源', 'warning');
         return;
     }
+
+    // 在更换列表和滚动到顶部之前入栈，让浏览器保存上一页的位置。
+    const path = '/s=' + encodeURIComponent(query);
+    if (!restoring && query !== searchQueryFromUrl()) {
+        history.pushState({search:query, previousSearch:displayedQuery}, '', path);
+    } else if (location.pathname !== path || new URLSearchParams(location.search).has('s')) {
+        history.replaceState({...history.state, search:query}, '', path);
+    }
+    displayedQuery = query;
+    const back = document.getElementById('searchBack');
+    const previous = history.state?.previousSearch;
+    back.querySelector('span').textContent = previous ? '返回上一步' : '返回首页';
+    back.title = previous ? '返回搜索“' + previous + '”' : '返回首页';
+    document.title = '搜索 ' + query + ' - LibreTV';
 
     activeSearch?.abort();
     const request = new AbortController();
@@ -698,27 +724,30 @@ async function search() {
     const sources = selectedAPIs.filter(id => !window.TVSettings?.paused(id));
     const groups = new Map();
     const merge = localStorage.getItem('mergeTitles') !== 'false';
-    const results = [];
+    const filter = localStorage.getItem('yellowFilterEnabled') === 'true';
+    // 仅在前进、后退时复用本页最近的搜索。主动搜索或更换数据源后重新查询。
+    const key = JSON.stringify([query, sources, customAPIs, merge, filter]);
+    const cached = restoring && recentResults.get(key);
+    const results = cached ? cached.results : [];
     const cards = new Map();
     const pageSize = 36;
-    let limit = pageSize;
-    let completed = 0;
+    let limit = cached ? cached.limit : pageSize;
+    let completed = cached ? sources.length : 0;
     let timer = null;
-    let dirty = false;
+    let dirty = Boolean(cached);
     const grid = document.getElementById('results');
     const more = document.getElementById('moreResults');
     const count = document.getElementById('searchResultsCount');
     const progress = document.getElementById('searchProgress');
-    const filter = localStorage.getItem('yellowFilterEnabled') === 'true';
     const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
     document.activeElement?.blur();
-    window.scrollTo(0, 0);
+    if (!restoring) window.scrollTo(0, 0);
     document.getElementById('resultsArea').classList.remove('hidden');
     document.getElementById('doubanArea').classList.add('hidden');
     grid.replaceChildren();
     count.textContent = '0';
     more.hidden = true;
-    saveSearchHistory(query);
+    if (!restoring) saveSearchHistory(query);
 
     function render() {
         clearTimeout(timer);
@@ -765,6 +794,8 @@ async function search() {
 
     more.onclick = () => {
         limit += pageSize;
+        const snapshot = recentResults.get(key);
+        if (snapshot) snapshot.limit = limit;
         dirty = true;
         render();
     };
@@ -775,25 +806,27 @@ async function search() {
     }, { once: true });
 
     render();
-    const path = '/s=' + encodeURIComponent(query);
-    if (location.pathname !== path) {
-        if (new URLSearchParams(location.search).has('s')) history.replaceState({ search: query }, '', path);
-        else history.pushState({ search: query }, '', path);
-    }
-    document.title = '搜索 ' + query + ' - LibreTV';
     if (!sources.length) {
-        grid.textContent = '当前数据源均在暂停期，可在设置中恢复。';
+        grid.textContent = selectedAPIs.length ? '当前数据源均在暂停期，可在设置中恢复。' : '请在设置中选择数据源。';
         return;
     }
-    await Promise.all(sources.map(async id => {
-        await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
-        completed++;
-        if (!request.signal.aborted) scheduleRender();
-    }));
-    render();
+    if (!cached) {
+        recentResults.delete(key);
+        await Promise.all(sources.map(async id => {
+            await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
+            completed++;
+            if (!request.signal.aborted) scheduleRender();
+        }));
+        if (request.signal.aborted) return;
+        render();
+    }
     if (!request.signal.aborted && results.length) {
         const total = results.reduce((n, film) => n + film.alternatives.length, 0);
         if (total > results.length) progress.textContent += ' · ' + total + ' 条线路';
+        if (total <= 500) {
+            recentResults.set(key, {results, limit});
+            if (recentResults.size > 4) recentResults.delete(recentResults.keys().next().value);
+        }
     }
 }
 
@@ -910,6 +943,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
         return;
     }
 
+    const originatingSearch = activeSearch;
     showLoading();
     try {
         // 构建API参数
@@ -942,6 +976,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
 
         const data = await response.json();
 
+        if (originatingSearch !== activeSearch) return;
         const modal = document.getElementById('modal');
         if (data.episodes?.length) FilmInfo.save(sourceCode, id, data.videoInfo, item);
         if (data.videoInfo) {
@@ -1062,10 +1097,11 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
 
         modal.classList.remove('hidden');
     } catch (error) {
+        if (originatingSearch !== activeSearch) return;
         console.error('获取详情错误:', error);
         showToast('获取详情失败，请稍后重试', 'error');
     } finally {
-        hideLoading();
+        if (originatingSearch === activeSearch) hideLoading();
     }
 }
 

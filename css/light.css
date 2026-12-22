@@ -160,7 +160,18 @@ body * { scrollbar-color: #cdd6d3 transparent; }
     opacity: 0;
 }
 .film:hover .douban-link, .film .douban-link:focus { opacity: 1; }
-#searchProgress { font-size: 19px; color: var(--ink); font-weight: 600; }
+#searchBack {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    gap: 5px;
+    min-height: 40px;
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 550;
+}
+#searchBack:hover span { text-decoration: underline; text-underline-offset: 4px; }
+#searchProgress { flex: 1; min-width: 0; padding-left: 14px; border-left: 1px solid var(--line); font-size: 19px; color: var(--ink); font-weight: 600; }
 #resultsArea .card-hover {
     background: #fff;
     border-color: var(--line);
@@ -273,6 +284,9 @@ body #liveDialog { border-radius: 10px; }
     .site-tools #openLive { font-size: 14px; }
     #searchArea { grid-row: 2; grid-column: 1 / -1; }
     .query-bar #searchInput { font-size: 16px; }
+    .search-summary { gap: 8px; margin-bottom: 10px; }
+    #searchBack { font-size: 14px; gap: 3px; }
+    #searchProgress { font-size: 16px; padding-left: 8px; }
     .home-shell { padding-block: 19px 32px; }
     #doubanArea h2 { font-size: 20px; margin-right: 19px; }
     .media-switch { gap: 14px; }

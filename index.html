@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=e50a93b1c1">
-    <link rel="stylesheet" href="css/light.css?v=da22131dfe">
+    <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
     <link rel="stylesheet" href="css/features.css?v=e41b277348">
 </head>
 <body class="page-bg text-white">
@@ -260,7 +260,13 @@
             <!-- 搜索结果：初始隐藏 -->
             <div id="resultsArea" class="w-full hidden">
                 <div class="mx-auto max-w-7xl px-2"> <!-- 添加最大宽度限制并居中 -->
-                    <div class="flex justify-between gap-3 items-center mb-4 text-sm text-gray-400">
+                    <div class="search-summary flex gap-3 items-center mb-4 text-sm text-gray-400">
+                        <button id="searchBack" type="button">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M20 12H4m7-7-7 7 7 7"/>
+                            </svg>
+                            <span>返回首页</span>
+                        </button>
                         <span id="searchProgress" class="truncate" role="status"></span>
                         <div class="whitespace-nowrap">
                             <span id="searchResultsCount">0</span> 个结果
@@ -463,7 +469,7 @@
     <script src="js/password.js?v=eca8c17dcd"></script>
     <script src="js/search.js?v=11a346c6cf"></script>
     <script src="js/film-info.js?v=a4ff77e192"></script>
-    <script src="js/app.js?v=18878e4ff2"></script>
+    <script src="js/app.js?v=b8a9983ac5"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js?v=3c6a659a71"></script>
@@ -482,7 +488,7 @@
     <script src="js/version-check.js?v=ef689ba20f"></script>
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
-    <script src="js/index-page.js?v=53f0773d43"></script>
+    <script src="js/index-page.js?v=743fece64f"></script>
     <script src="js/quality.js?v=76750abafc"></script>
     <script src="js/manager.js?v=de33386230"></script>
     <script src="js/recommend.js?v=5ba1e83157"></script>
