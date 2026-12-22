@@ -16,6 +16,73 @@ const QualitySources = (() => {
     const BUNNY = '6402b77c-b61f-4a06-96ca-c8420a2becf4';
     const BLENDER = 'https://video.blender.org';
     const originalTerms = ['蓝光','蓝光原盘','蓝光无损','无损'];
+    // 仅给实测过的原文件启用站内转封装。详情会再次检查文件名、大小及访问状态。
+    const discs = [
+        {
+            id: NIGHT, name:'活死人之夜 Night of the Living Dead', year:'1968',
+            type:'蓝光 M2TS', audio:'DTS-HD MA 16 位', resolution:'1920×1080',
+            file:'NightOfTheLivingDead.m2ts', size:17487126528, duration:5752.82, recoveryPoints:true
+        },
+        {
+            id:'detour.-1945.1080p.-blu-ray.-remux.-avc.-lpcm.-1.0-fgt',
+            name:'绕道 Detour', year:'1945', type:'蓝光 Remux', audio:'LPCM 24 位', resolution:'1920×1080',
+            file:'Detour.1945.1080p.BluRay.REMUX.AVC.LPCM.1.0-FGT.mkv',
+            size:18807986912, duration:4145.23, recoveryPoints:true
+        },
+        {
+            id:'the-bat-1959-bd-mkv',
+            name:'蝙蝠 The Bat', year:'1959', type:'蓝光 Remux', audio:'LPCM 16 位', resolution:'1920×1080',
+            file:'The Bat (1959) {tmdb-35813} {edition-Widescreen} [Remux-1080p][PCM 2.0][h264].mkv',
+            size:19539810975, duration:4797.96
+        },
+        {
+            id:'a.-star.is.-born.-1937.-bluray.-1080p.-dts-hd-2.0.x-264-grym',
+            name:'一个明星的诞生 A Star Is Born', year:'1937', type:'蓝光转制', audio:'DTS-HD MA 24 位', resolution:'1920×1080',
+            file:'A.Star.is.Born.1937.Bluray.1080p.DTS-HD-2.0.x264-Grym.mkv',
+            size:13198000209, duration:6694.53
+        },
+        {
+            id:'his.-girl.-friday.-1940.1080p.i-nternal.-blu-ray.x-264-moovee-no-criterion-splash',
+            name:'女友礼拜五 His Girl Friday', year:'1940', type:'蓝光转制', audio:'FLAC 24 位', resolution:'1440×1080',
+            file:'His.Girl.Friday.1940.1080p.iNTERNAL.BluRay.x264-MOOVEE_no_criterion_splash.mkv',
+            size:20367433424, duration:5516.6
+        },
+    ];
+    const nasaBase = 'https://assets.science.nasa.gov/content/dam/science/cds/svs/';
+    const nasa = [
+        ['20220-2', '贝努小行星之旅', 'a020000/a020200/a020220/Bennu4k169Letterbox_h264.mp4', '3840×2160', '6:00'],
+        ['12034-1', '从地球到宇宙', 'a010000/a012000/a012034/Synthesis_NASA_data_Vis_UHD_YouTube.mp4', '3840×2160', '17:45'],
+        ['12034-3', '太阳观测站的三十分钟', 'a010000/a012000/a012034/SDO_UHD_30mins_YouTube.mp4', '3840×2160', '30:24'],
+        ['13537-1', '阿波罗 13 号眼中的月球', 'a010000/a013500/a013537/13537_Apollo13ViewsMoon4K_YouTube4K.mp4', '3840×2160', '2:24'],
+        ['4619-1', '月球之旅', 'a000000/a004600/a004619/moontour_narrated_2160p30.mp4', '3840×2160', '4:56'],
+        ['4768-6', '月相与天平动', 'a000000/a004700/a004768/MoonPhase2020_NorthUp_YouTube4k.mp4', '3840×2160', '5:03'],
+        ['14381-1', '韦布空间望远镜任务', 'a010000/a014300/a014381/Mission_Overview_2023_Master_4K.mp4', '4608×2592', '3:35'],
+        ['4593-4', '地出', 'a000000/a004500/a004593/G2018_Earthrise_Master.mp4', '3840×2160', '6:46'],
+        ['12034-9', '格陵兰冰缘', 'a010000/a012000/a012034/Ice_Edge_UHD_YouTube.mp4', '3840×2160', '4:16'],
+        ['12034-11', '拉塞尔冰川末端', 'a010000/a012000/a012034/Russell_Terminus_UHD_YouTube.mp4', '3840×2160', '8:14'],
+        ['12034-12', '格陵兰史密斯营地', 'a010000/a012000/a012034/Smith_Camp_UHD_YouTube.mp4', '3840×2160', '27:45'],
+    ].map(([id, name, path, resolution, length]) => ({ id, name, url:nasaBase+path, resolution, length }));
+
+    function nasaItem(film) {
+        return {
+            vod_id:film.id, vod_name:film.name, vod_alias:'NASA/4K/4K超高清/超高清',
+            type_name:'科普影像', vod_remarks:film.resolution + ' · ' + film.length,
+            source_name:API_SITES.nasa.name, source_code:'nasa', qualityTags:['4K']
+        };
+    }
+
+    function nasaDetail(id) {
+        const film = nasa.find(row => row.id === id);
+        if (!film) throw new Error('无效的 NASA 片目');
+        const item = nasaItem(film);
+        return {
+            code:200, episodes:[film.url], playLabel:'播放 4K',
+            detailUrl:'https://svs.gsfc.nasa.gov/' + id.split('-')[0] + '/',
+            videoInfo:{title:film.name, type:item.type_name, remarks:item.vod_remarks,
+                source_name:item.source_name, source_code:'nasa'}
+        };
+    }
+
     const movies = new Map([
         [SINTEL, {
             title: '辛特尔 Sintel', year: '2010', aliases: ['寻龙记','辛特尔','Sintel',...originalTerms],
@@ -35,8 +102,8 @@ const QualitySources = (() => {
             ]
         }],
         [BUNNY, {
-            title: '大雄兔 Big Buck Bunny（60 帧版）', year: '2008', aliases: ['大兔子','大雄兔','肥兔子','Big Buck Bunny'],
-            tags: ['另有 4K 60 帧文件'],
+            title: '大雄兔 Big Buck Bunny（60 帧版）', year: '2008', aliases: ['大兔子','大雄兔','肥兔子','Big Buck Bunny','4K','4K超高清','超高清'],
+            tags: ['4K · 60 帧可播'],
             files: [['4K 60 帧 MP4 压缩包 · 672 MB','demo/movies/BBB/bbb_sunflower_2160p_60fps_normal.mp4.zip']]
         }]
     ]);
@@ -109,14 +176,19 @@ const QualitySources = (() => {
         return results.filter(Boolean);
     }
 
+    function discFile(id, url) {
+        const disc = discs.find(row => row.id === id);
+        return disc && archiveFileUrl(id, disc.file) === url ? { ...disc, url } : null;
+    }
+
     function originalArchiveFiles(id, files) {
-        if (id !== NIGHT) return [];
-        const file = files?.find(f => f.source === 'original' && !f.private &&
-            f.name === 'NightOfTheLivingDead.m2ts' && Number(f.size) === 17487126528);
-        return file ? [{
-            label: '蓝光 M2TS · 1920×1080 · DTS-HD MA · 17.49 GB',
-            url: archiveFileUrl(id, file.name)
-        }] : [];
+        const disc = discs.find(row => row.id === id);
+        if (!disc || !files?.some(f => f.source === 'original' && !f.private &&
+            f.name === disc.file && Number(f.size) === disc.size)) return [];
+        return [{
+            label: [disc.type, disc.resolution, disc.audio, (disc.size / 1e9).toFixed(2) + ' GB'].join(' · '),
+            url: archiveFileUrl(id, disc.file)
+        }];
     }
 
     async function archiveResult(doc, signal) {
@@ -126,21 +198,29 @@ const QualitySources = (() => {
         if (!file) return null;
         const format = /\.webm$/i.test(file.name) ? 'WebM' : 'MP4';
         item.qualityTags = ['公开授权', format + ' 可播'];
-        if (doc.identifier === NIGHT) {
-            item.vod_alias = '活死人之夜';
-            item.vod_remarks = '活死人之夜 · 站内播放 ' + format;
+        const disc = discs.find(row => row.id === doc.identifier);
+        if (disc) {
+            item.vod_name = disc.name;
+            item.vod_year = disc.year;
+            item.vod_alias = disc.name.split(' ')[0];
+            item.vod_remarks = disc.year + ' · 兼容版 ' + format;
             if (originalArchiveFiles(doc.identifier, metadata.files).length) {
-                item.vod_alias += '/' + originalTerms.join('/');
-                item.qualityTags.push('另有蓝光 M2TS','DTS-HD MA');
+                item.vod_alias += '/' + discTerms(disc).join('/');
+                item.qualityTags.push(disc.type, disc.audio);
             }
         }
         return item;
     }
 
+    function discTerms(disc) {
+        return originalTerms.filter(term => term !== '蓝光原盘' || !disc.type.includes('转制'));
+    }
+
     async function archiveSearch(query, signal) {
-        if (['活死人之夜', 'nightofthelivingdead', ...originalTerms].includes(normalizeTitle(query))) {
-            const item = await archiveResult({ identifier: NIGHT }, signal);
-            if (item) return [item];
+        const keyword = normalizeTitle(query);
+        const indexed = discs.filter(d => discTerms(d).includes(keyword) || titleMatches(d.name, keyword));
+        if (indexed.length) {
+            return mapPool(indexed, 3, d => archiveResult({identifier:d.id}, signal), signal);
         }
         const data = await json(archiveSearchUrl(query), signal);
         const docs = (data?.response?.docs || []).filter(doc => /^[\w-][\w.-]*$/.test(doc.identifier) && titleMatches(doc.title, query))
@@ -246,14 +326,18 @@ const QualitySources = (() => {
         const size = Number(file.size || 0);
         const tags = ['公开授权', /\.webm$/i.test(file.name) ? 'WebM 可播' : 'MP4 可播'];
         if (size >= 2 * 1024 * 1024 * 1024) tags.push('大文件');
+        const originals = originalArchiveFiles(identifier, data.files);
+        const disc = discFile(identifier, originals[0]?.url);
+        const description = String(meta.description || '').replace(/<[^>]*>/g, ' ');
         return {
             code: 200, episodes: [archiveFileUrl(identifier, file.name)],
             detailUrl: ARCHIVE + '/details/' + encodeURIComponent(identifier),
-            originals: originalArchiveFiles(identifier, data.files),
+            originals,
             videoInfo: {
-                title, cover: image(identifier), desc: clean(meta.description || '', 1200),
-                type: '公开影像', year, area: clean(meta.subject || meta.collection || '', 120),
-                remarks: (clean(rightsText(meta), 180) || '公开授权') + ' · ' + clean(file.format || '', 100),
+                title: disc?.name || title, cover: image(identifier), desc: clean(description, 1200),
+                type: disc?.type || '公开影像', year: disc?.year || year, area: clean(meta.country || '', 120),
+                remarks: disc ? disc.resolution + ' · ' + disc.audio :
+                    (clean(rightsText(meta), 180) || '公开授权') + ' · ' + clean(file.format || '', 100),
                 quality_tags: tags, source_name: API_SITES.archive.name, source_code: 'archive'
             }
         };
@@ -323,16 +407,23 @@ const QualitySources = (() => {
         const originals = (movies.get(id)?.files || []).map(([label, path]) => ({ label, url: 'https://download.blender.org/' + path }));
         return {
             code: 200, episodes: [file.fileUrl], originals,
+            alternate: id === BUNNY ? {label:'播放 4K · 60 帧',url:'https://archive.org/download/big-buck-bunny-4k-60fps/BigBuckBunny4k60fps.mp4'} : undefined,
             detailUrl: BLENDER + '/videos/watch/' + id,
             videoInfo: {
                 title: item.vod_name, cover: item.vod_pic, desc: item.vod_content,
                 type: item.type_name, year: item.vod_year, source_name: item.source_name, source_code: 'blender',
-                remarks: '在线播放 MP4' + (file.width && file.height ? ' · ' + file.width + '×' + file.height : '')
+                remarks: (id === BUNNY ? '3840×2160 · 60 帧，兼容版 MP4' : '在线播放 MP4') +
+                    (file.width && file.height ? ' · ' + file.width + '×' + file.height : '')
             }
         };
     }
 
     async function search(sourceCode, query, { signal } = {}) {
+        if (sourceCode === 'nasa') {
+            const keyword = normalizeTitle(query);
+            return nasa.map(nasaItem).filter(item => titleMatches(item.vod_name, query) ||
+                item.vod_alias.split('/').some(alias => normalizeTitle(alias) === keyword));
+        }
         if (sourceCode === 'blender') return blenderSearch(query, signal);
         if (sourceCode === 'archive') return archiveSearch(query, signal);
         if (sourceCode === 'loc') {
@@ -349,6 +440,7 @@ const QualitySources = (() => {
     }
 
     async function detail(sourceCode, identifier, signal) {
+        if (sourceCode === 'nasa') return nasaDetail(identifier);
         if (sourceCode === 'blender') return blenderDetail(identifier, signal);
         if (sourceCode === 'archive') return archiveDetail(identifier, signal);
         if (sourceCode === 'loc') return locDetail(identifier, signal);
@@ -357,12 +449,14 @@ const QualitySources = (() => {
 
     function originals() {
         return [
-            { source: 'archive', id: NIGHT, name: '活死人之夜', files: '蓝光 M2TS · DTS-HD MA' },
-            ...[...movies].map(([id, movie]) => ({
-                source: 'blender', id, name: movie.title, files: movie.tags.join(' · ').replace('另有','')
-            }))
+            ...discs.map(d => ({group:'蓝光', source:'archive', id:d.id, name:d.name,
+                files:[d.year,d.resolution,d.type,d.audio].join(' · ')})),
+            {group:'4K', source:'blender', id:BUNNY, name:movies.get(BUNNY).title, files:'3840×2160 · 60 帧'},
+            ...nasa.map(f => ({group:'4K', source:'nasa', id:f.id, name:f.name, files:f.resolution+' · '+f.length})),
+            ...[SINTEL,STEEL].map(id => ({group:'原始文件', source:'blender', id, name:movies.get(id).title,
+                files:movies.get(id).tags.join(' · ').replace('另有','')}))
         ];
     }
-    return { search, detail, originals, collectLocVideoFiles };
+    return { search, detail, originals, discFile, collectLocVideoFiles };
 })();
 window.QualitySources = QualitySources;

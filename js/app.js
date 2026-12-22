@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v3';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v4';
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
 function getDefaultSelectedAPIs() {
@@ -65,11 +65,11 @@ function initializeDefaultSettings() {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
         const currentDefaults = getDefaultSelectedAPIs();
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
-        const previousDefaults = defaultsVersion === 'all-builtins-v2'
-            ? v2Defaults
-            : defaultsVersion === 'all-builtins-v1'
-                ? v2Defaults.filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
-                : LEGACY_DEFAULT_SELECTED_APIS;
+        const previousDefaults = ({
+            'all-builtins-v3': currentDefaults.filter(id => id !== 'nasa'),
+            'all-builtins-v2': v2Defaults,
+            'all-builtins-v1': v2Defaults.filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
+        })[defaultsVersion] || LEGACY_DEFAULT_SELECTED_APIS;
         shouldUseAllBuiltInAPIs = !storedSelectedAPIs || hasSameApiSet(selectedAPIs, previousDefaults) ||
             (defaultsVersion === 'all-builtins-v2' && hasSameApiSet(selectedAPIs, [...v2Defaults, 'archive']));
     }
@@ -989,13 +989,27 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
 
             if (API_SITES[sourceCode]?.qualitySource && currentEpisodes.length === 1) {
                 modalContent.innerHTML = detailInfoHtml;
-                const play = Library.button('站内播放', () => playVideo(data.episodes[0], vod_name, sourceCode, 0, id));
-                play.className = 'action-primary';
-                modalContent.append(play);
+                const disc = QualitySources.discFile(id, data.originals?.[0]?.url);
+                const special = disc ? {label:'播放蓝光 · 无损音轨', url:disc.url} : data.alternate;
+                const actions = Library.element('div', undefined, 'version-actions');
+                const play = Library.button(special ? '兼容版' : data.playLabel || '站内播放',
+                    () => playVideo(data.episodes[0], vod_name, sourceCode, 0, id));
+                if (special) {
+                    const main = Library.button(special.label, () => playVideo(special.url, vod_name, sourceCode, 0, id));
+                    main.className = 'action-primary';
+                    actions.append(main);
+                } else play.className = 'action-primary';
+                actions.append(play);
+                modalContent.append(actions);
+                if (disc) {
+                    const mbps = Math.round(disc.size * 8 / disc.duration / 1e6);
+                    modalContent.append(Library.element('p',
+                        '原文件平均码率约 ' + mbps + ' Mbps，按需加载。网络较慢或浏览器不支持时可选兼容版。','feature-help'));
+                }
                 if (data.originals?.length) {
                     const files = Library.element('section', undefined, 'original-files');
                     files.append(Library.element('h3', '原始文件'),
-                        Library.element('p', '站内播放使用兼容版。原文件较大，请按需下载并用本地播放器打开。'));
+                        Library.element('p', '以下为独立文件。ISO 镜像和压缩包需下载后打开。'));
                     for (const file of data.originals) {
                         const url = new URL(file.url);
                         if (url.protocol !== 'https:' || !['download.blender.org', 'archive.org'].includes(url.hostname)) continue;

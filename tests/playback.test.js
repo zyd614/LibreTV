@@ -65,13 +65,19 @@ function settings(version = 'all-builtins-v1') {
 test('new public-library sources migrate existing defaults while preserving custom subsets', () => {
     const v2 = settings('all-builtins-v2');
     const current = Array.from(v2.context.getDefaultSelectedAPIs());
-    const oldV2 = current.filter(id => !['archive','loc','blender','changzhang'].includes(id));
-    assert.ok(['archive','loc','blender','changzhang'].every(id => current.includes(id)));
+    const oldV2 = current.filter(id => !['archive','loc','blender','changzhang','nasa'].includes(id));
+    assert.ok(['archive','loc','blender','changzhang','nasa'].every(id => current.includes(id)));
     v2.store.set('selectedAPIs', JSON.stringify(oldV2));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v2.context);
     assert.deepEqual(JSON.parse(v2.store.get('selectedAPIs')), current);
 
-    const customized = settings('all-builtins-v2');
+    const v3 = settings('all-builtins-v3');
+    v3.store.set('selectedAPIs', JSON.stringify(current.filter(id => id !== 'nasa')));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v3.context);
+    assert.deepEqual(JSON.parse(v3.store.get('selectedAPIs')), current);
+    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v4');
+
+    const customized = settings('all-builtins-v3');
     const chosen = ['bfzy', 'custom_0'];
     customized.store.set('selectedAPIs', JSON.stringify(chosen));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', customized.context);

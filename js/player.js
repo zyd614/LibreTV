@@ -412,9 +412,12 @@ function initPlayer(videoUrl) {
         return
     }
 
-    const mediaType = detectMediaType(videoUrl);
+    const params = new URLSearchParams(location.search);
+    const disc = (params.get('source_code') || params.get('source')) === 'archive' && QualitySources.discFile(params.get('id'), videoUrl);
+    const mediaType = disc ? 'disc' : detectMediaType(videoUrl);
+    let stopDisc;
     // Archive 的下载节点允许原生视频播放，部分节点不提供跨域像素读取权限。
-    const archiveVideo = /^https:\/\/archive\.org\/download\//i.test(videoUrl);
+    const nativeVideo = /^https:\/\/(?:archive\.org\/download|assets\.science\.nasa\.gov\/content)\//i.test(videoUrl);
     const generation = ++playerGeneration;
 
     function destroyFlv() {
@@ -432,6 +435,24 @@ function initPlayer(videoUrl) {
         art = null;
     }
     destroyFlv();
+
+    const controls = document.getElementById('discControls');
+    controls.hidden = !disc;
+    if (disc) {
+        document.getElementById('discFormat').textContent = disc.type + ' · ' + disc.audio +
+            (disc.audio.startsWith('FLAC') ? '' : ' → FLAC');
+        document.getElementById('useCompatible').onclick = async () => {
+            try {
+                const detail = await QualitySources.detail('archive', disc.id, AbortSignal.timeout(15000));
+                if (generation !== playerGeneration) return;
+                const destination = new URL(location.href);
+                destination.searchParams.set('url',detail.episodes[0]);
+                destination.searchParams.set('position',Math.floor(art.currentTime || 0));
+                destination.searchParams.delete('episodes');
+                location.replace(destination.href);
+            } catch { showToast('兼容版暂时无法加载，请稍后重试','error'); }
+        };
+    }
 
     // 配置HLS.js选项
     const hlsConfig = {
@@ -474,7 +495,7 @@ function initPlayer(videoUrl) {
         controls: episodeControls,
         url: videoUrl,
         // 只有 HLS 和 FLV 需要自定义解码器，MP4/WebM 交给浏览器原生播放。
-        type: mediaType === 'm3u8' || mediaType === 'flv' ? mediaType : '',
+        type: ['m3u8', 'flv', 'disc'].includes(mediaType) ? mediaType : '',
         title: currentVideoTitle,
         volume: 0.8,
         isLive: false,
@@ -483,7 +504,7 @@ function initPlayer(videoUrl) {
         pip: true,
         autoSize: false,
         autoMini: true,
-        screenshot: !archiveVideo,
+        screenshot: !nativeVideo,
         setting: true,
         loop: false,
         flip: false,
@@ -501,10 +522,18 @@ function initPlayer(videoUrl) {
         hotkey: false,
         theme: '#73d6b0',
         lang: navigator.language.toLowerCase(),
-        moreVideoAttr: archiveVideo ? {} : {
+        moreVideoAttr: nativeVideo ? {} : {
             crossOrigin: 'anonymous',
         },
         customType: {
+            disc: function (video) {
+                stopDisc?.();
+                stopDisc = DiscPlayer.mount(video, disc, () => {
+                    if (generation !== playerGeneration) return;
+                    document.getElementById('discFormat').textContent = '蓝光播放中断，请切回兼容版';
+                    showError('蓝光加载失败，当前网络或浏览器可能不支持。请选择“切回兼容版”。');
+                });
+            },
             m3u8: function (video, url) {
                 releaseQuality?.();
                 currentHls?.destroy();
@@ -712,6 +741,7 @@ function initPlayer(videoUrl) {
     }
 
     art.on('destroy', () => {
+        stopDisc?.();
         clearTimeout(hideTimer);
         document.removeEventListener('mouseout', handleMouseOut);
         releaseQuality?.();

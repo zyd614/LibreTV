@@ -14,12 +14,12 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
     
-    <link rel="stylesheet" href="css/utilities.css?v=ece0cbd790">
+    <link rel="stylesheet" href="css/utilities.css?v=2ae15fc534">
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=e50a93b1c1">
     <link rel="stylesheet" href="css/light.css?v=da22131dfe">
-    <link rel="stylesheet" href="css/features.css?v=8274696e96">
+    <link rel="stylesheet" href="css/features.css?v=0cfd6cb781">
 </head>
 <body class="page-bg text-white">
     <!-- 历史记录面板 - 标题居中 -->
@@ -56,7 +56,7 @@
             </button>
         </div>
         <button id="openManager" class="action-primary">源管理与订阅</button>
-        <button id="openOriginals" type="button">蓝光原盘与无损音轨 <span aria-hidden="true">›</span></button>
+        <button id="openOriginals" type="button">蓝光与 4K 片库 <span aria-hidden="true">›</span></button>
         <div class="space-y-5">
             <!-- 数据源设置区域 -->
             <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
@@ -194,6 +194,7 @@
                 <div id="recentSearches" aria-label="最近搜索记录"></div>
             </div>
             <nav class="site-tools" aria-label="快捷操作">
+                <button id="openCinema" type="button" aria-haspopup="dialog" aria-label="蓝光与 4K 片库">蓝光 · 4K</button>
                 <button id="openLive" type="button" aria-haspopup="dialog" aria-controls="liveDialog">
                     <span class="live-signal"></span>电视直播
                 </button>
@@ -449,11 +450,11 @@
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js?v=32dea2ac32"></script>
+    <script src="js/config.js?v=29f903d067"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
     <script src="js/library.js?v=e88e99a6fc"></script>
-    <script src="js/quality-sources.js?v=58cd846f4f"></script>
+    <script src="js/quality-sources.js?v=3a98752997"></script>
     <script src="js/feeds.js?v=071b2e2a45"></script>
     <script src="js/ui.js?v=13dafea934"></script>
     <script src="js/api.js?v=d367155c52"></script>
@@ -461,7 +462,7 @@
     <script src="js/password.js?v=eca8c17dcd"></script>
     <script src="js/search.js?v=11a346c6cf"></script>
     <script src="js/film-info.js?v=a4ff77e192"></script>
-    <script src="js/app.js?v=23faedb05f"></script>
+    <script src="js/app.js?v=2b88b9dde0"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js?v=3c6a659a71"></script>
@@ -482,9 +483,9 @@
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
     <script src="js/index-page.js?v=a9312bc205"></script>
     <script src="js/quality.js?v=76750abafc"></script>
-    <script src="js/manager.js?v=cafacdcffe"></script>
+    <script src="js/manager.js?v=08d0f39ac3"></script>
     <script src="js/recommend.js?v=5ba1e83157"></script>
     <script src="js/live-tools.js?v=24cd6ce760"></script>
-    <script src="js/live.js?v=1d2fa5e3f9"></script>
+    <script src="js/live.js?v=c543af4f39"></script>
 </body>
 </html>

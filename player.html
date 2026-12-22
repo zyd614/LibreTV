@@ -12,15 +12,15 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
 
-    <link rel="stylesheet" href="css/utilities.css?v=ece0cbd790">
+    <link rel="stylesheet" href="css/utilities.css?v=2ae15fc534">
     <script src="js/version-check.js?v=ef689ba20f"></script>
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
-    <link rel="stylesheet" href="css/player.css?v=3dd7fc21ec">
+    <link rel="stylesheet" href="css/player.css?v=e5e078362e">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <link rel="stylesheet" href="css/features.css?v=8274696e96">
+    <link rel="stylesheet" href="css/features.css?v=0cfd6cb781">
 </head>
 <body>
     <header class="cinema-header">
@@ -107,6 +107,10 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4"/></svg>
                     切换资源
                 </button>
+            </div>
+            <div id="discControls" hidden>
+                <span id="discFormat"></span>
+                <button type="button" id="useCompatible">切回兼容版</button>
             </div>
             <section id="episodePanel" hidden>
                 <div class="episode-tools">
@@ -230,11 +234,11 @@
     <script src="libs/hls.min.js?v=1.7.5" crossorigin="anonymous"></script>
     <script src="libs/artplayer.min.js?v=5.4.0" crossorigin="anonymous"></script>
 
-    <script src="js/config.js?v=32dea2ac32"></script>
+    <script src="js/config.js?v=29f903d067"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
     <script src="js/library.js?v=e88e99a6fc"></script>
-    <script src="js/quality-sources.js?v=58cd846f4f"></script>
+    <script src="js/quality-sources.js?v=3a98752997"></script>
     <script src="js/feeds.js?v=071b2e2a45"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
     <script src="js/ui.js?v=13dafea934"></script>
@@ -244,7 +248,8 @@
     <script src="js/film-info.js?v=a4ff77e192"></script>
     <script src="js/watch-tools.js?v=bbc105c3ef"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
-    <script src="js/player.js?v=a2a5c46193"></script>
+    <script src="js/disc.js?v=21ac43f897"></script>
+    <script src="js/player.js?v=cc46eacea3"></script>
 
     <script>
         // 创建全局环境变量对象

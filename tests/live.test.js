@@ -88,7 +88,14 @@ test('海外直播支持分类和 4K 筛选，频道不会在全部列表中重�
     const { select } = channelList();
     const all = select('全部').map(row => row.dataset.name);
     const world = select('海外').map(row => row.dataset.name);
-    assert.ok(world.length > 0 && world.every(name => all.includes(name)));
+    assert.ok(world.length >= 130 && world.every(name => all.includes(name)));
+    assert.ok(all.length >= 161);
+    for (const [group,name] of [['电影','ANTENNA 华语电影'],['新闻','BBC News 英国'],['体育','FIFA+ 女足'],['纪录','Discovering China 探索中国']]) {
+        const row=select(group).find(row => row.dataset.name === name);
+        assert.ok(world.includes(name));
+        assert.equal(row.tag,'button');
+        assert.match(row.channel.url,/^https:\/\//);
+    }
     assert.ok(world.includes('TV Brasil Internacional 巴西国际'));
     assert.ok(world.includes('France 24 英语') && world.includes('France 24 法语'));
     for (const name of ['NHK WORLD-JAPAN 日本国际','Eurovision Sport 欧洲体育','Sky News 英国','CGTN 俄语']) {

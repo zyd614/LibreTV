@@ -42,6 +42,11 @@ body .action-primary, .feature-dialog button.action-primary {
     font-size: 14px;
 }
 #openManager { width:100%; margin:0 0 15px; }
+.version-actions { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+.version-actions button:not(.action-primary) { font-size:14px; text-decoration:underline; text-underline-offset:3px; }
+.site-tools #openCinema { color:var(--accent); font-size:14px; white-space:nowrap; font-weight:600; }
+@media (max-width:700px) { .site-tools #openCinema { font-size:12px; } }
+@media (max-width:365px) { .site-tools #openCinema { display:none; } }
 #openOriginals { display:flex; justify-content:space-between; width:100%; color:var(--accent); margin-bottom:15px; font-size:14px; }
 .original-files { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
 .original-files h3 { font-weight:600; }

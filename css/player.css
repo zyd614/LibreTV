@@ -334,3 +334,8 @@ body #passwordModal > div, body #modal > div { background: var(--panel); border-
 @media (prefers-reduced-motion: reduce) {
     #player-loading .loading-spinner { animation: none; }
 }
+#discControls:not([hidden]) {
+    display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding-block:10px; font-size:13px; color:#c5d1cf;
+}
+#useCompatible { color:#8de3c5; padding-block:6px; flex-shrink:0; }

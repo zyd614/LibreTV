@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
+import { Readable } from 'node:stream';
+import { archiveRange, isArchiveStream } from './js/archive-stream.js';
 
 dotenv.config();
 
@@ -163,6 +165,14 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
     }
 
     const encodedUrl = req.params.encodedUrl;
+    if (isArchiveStream(encodedUrl)) {
+      const controller = new AbortController();
+      res.once('close', () => controller.abort());
+      const media = await archiveRange(encodedUrl, req.get('Range'), controller.signal);
+      res.status(media.status).set(Object.fromEntries(media.headers));
+      if (!media.body) return res.end();
+      return Readable.fromWeb(media.body).on('error', () => res.destroy()).pipe(res);
+    }
     const targetUrl = decodeURIComponent(encodedUrl);
 
     // 安全验证

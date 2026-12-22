@@ -158,6 +158,11 @@ const API_SITES = {
         name: 'Blender 开放电影',
         qualitySource: true
     },
+    nasa: {
+        api: 'https://svs.gsfc.nasa.gov/',
+        name: 'NASA 4K 影像',
+        qualitySource: true
+    },
 };
 
 // 定义合并方法

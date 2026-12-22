@@ -166,8 +166,48 @@ test('蓝光 M2TS 与在线播放版分开，原文件消失时不展示失效�
     const detail=await get();
     assert.match(detail.episodes[0],/film\.mp4$/);
     assert.match(detail.originals[0].url,/\.m2ts$/);
+    const {discFile} = tab.window.QualitySources;
+    const original = detail.originals[0].url;
+    assert.equal(discFile(items[0].vod_id, original).resolution,'1920×1080');
+    assert.equal(discFile('other', original),null);
+    assert.equal(discFile(items[0].vod_id, original+'?redirect=elsewhere'),null);
+    assert.equal(discFile(items[0].vod_id, detail.episodes[0]),null);
+    files[0].size = '2';
+    assert.equal((await get()).originals.length,0);
+    files[0].size = '17487126528';
     files[0].private=true;
     assert.equal((await get()).originals.length,0);
+});
+
+test('4K 片库可用搜索找到，独立下载文件不计入在线播放数',async()=>{
+    const {tab,run}=page();
+    const catalog=tab.window.QualitySources.originals();
+    assert.equal(catalog.filter(f=>f.group==='蓝光').length,5);
+    assert.equal(catalog.filter(f=>f.group==='原始文件').length,2);
+    const uhd=catalog.filter(f=>f.group==='4K');
+    const space=await run("searchByAPIAndKeyWord('nasa','4k超高清')");
+    assert.equal(space.length,11);
+    assert.equal((await run("searchByAPIAndKeyWord('nasa','奥特曼')")).length,0);
+    assert.equal((await run("searchByAPIAndKeyWord('nasa','月球之旅')")).length,1);
+    const [bunny]=await run("searchByAPIAndKeyWord('blender','4K')");
+    assert.match(bunny.vod_name,/大雄兔/);
+    assert.deepEqual(new Set(uhd.map(f=>f.id)),new Set([bunny,...space].map(f=>f.vod_id)));
+    const urls=new Set();
+    for (const item of space) {
+        const detail=await tab.window.QualitySources.detail('nasa', item.vod_id);
+        assert.match(detail.episodes[0],/^https:\/\/assets\.science\.nasa\.gov\/content\/.*\.mp4$/);
+        assert.match(detail.videoInfo.remarks,/3840×2160|4608×2592/);
+        urls.add(detail.episodes[0]);
+    }
+    assert.equal(urls.size,space.length);
+    await assert.rejects(tab.window.QualitySources.detail('nasa','unknown'));
+    tab.fetch=async()=>({ok:true,json:async()=>({
+        uuid:bunny.vod_id,channel:{name:'blender_open_movies'},
+        files:[{height:1080,fileUrl:'https://video.blender.org/object-storage/web_videos/bunny.mp4'}]
+    })});
+    const film=await tab.window.QualitySources.detail('blender',bunny.vod_id);
+    assert.match(film.alternate.url,/BigBuckBunny4k60fps\.mp4$/);
+    assert.notEqual(film.alternate.url,film.episodes[0]);
 });
 
 test('Blender 用中文片名找到原盘，不把 ISO 和 FLAC 当成剧集',async()=>{

@@ -1,0 +1,6 @@
+# Preserve vendored browser bundles byte-for-byte.
+libs/disc/*.min.js binary
+libs/disc/*.wasm.js binary
+libs/disc/*.wasm binary
+libs/disc/*.txt text eol=lf
+libs/disc/*.md text eol=lf

@@ -150,9 +150,9 @@ function showSourceChoices(film) {
                 const data = site(key);
                 const signal = AbortSignal.timeout(10000);
                 if (data.qualitySource) {
-                    const sample = { archive:'Night.Of.The.Living.Dead_1080p', loc:'2023600647', blender:'0eb052d0-fd51-43e6-aa33-ecdbf77a5d40' };
+                    const sample = { archive:'Night.Of.The.Living.Dead_1080p', loc:'2023600647', blender:'0eb052d0-fd51-43e6-aa33-ecdbf77a5d40', nasa:'20220-2' };
                     const entry = await QualitySources.detail(key, sample[key], signal);
-                    ok = !!entry.episodes?.length;
+                    ok = !!entry.episodes?.length && (key !== 'nasa' || !!(await probeDecodedResolution(entry.episodes[0], 9500, signal)).height);
                 } else {
                     const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
                     const resp = await fetch(url,{signal});
@@ -263,21 +263,34 @@ function showSourceChoices(film) {
         modal.addEventListener('close',()=>dispose?.());
     }
     id('openManager').onclick=()=>manage('点播检测');
-    id('openOriginals').onclick=()=>{
+    id('openCinema').onclick=id('openOriginals').onclick=()=>{
         window.ensurePasswordProtection();
-        const { modal, content } = featureDialog('蓝光原盘与无损音轨');
-        content.append(element('p','选择影片查看在线播放版和原始文件。4K 文件单独列出。','feature-help'));
-        for (const film of QualitySources.originals()) {
+        const { modal, content } = featureDialog('蓝光与 4K 片库');
+        const nav = element('nav',undefined,'feature-tabs');
+        const list = element('div');
+        const films = QualitySources.originals();
+        content.append(nav,list);
+        function filmRow(film) {
             const row = element('div',undefined,'choice-row');
             const open = button(film.name, () => {
                 modal.close();
                 if (id('settingsPanel').classList.contains('show')) toggleSettings();
                 showDetails(film.id, film.name, film.source);
             });
-            open.append(element('small',API_SITES[film.source].name + ' · ' + film.files));
+            const info = film.group === '蓝光' ? film.files : API_SITES[film.source].name + ' · ' + film.files;
+            open.append(element('small',info));
             row.append(open, element('span','›'));
-            content.append(row);
+            return row;
         }
+        for (const group of ['蓝光','4K','原始文件']) {
+            const items = films.filter(f => f.group === group);
+            const tab = button(group+' · '+items.length, () => {
+                for (const b of nav.children) b.setAttribute('aria-pressed',String(tab===b));
+                list.replaceChildren(...items.map(filmRow));
+            });
+            nav.append(tab);
+        }
+        nav.firstElementChild.click();
     };
     id('liveManage').onclick=()=>manage('订阅与直播');
     id('historySearch').oninput=()=>loadViewingHistory();

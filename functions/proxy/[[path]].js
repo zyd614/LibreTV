@@ -1,4 +1,5 @@
 // functions/proxy/[[path]].js
+import { archiveRange, isArchiveStream } from '../../js/archive-stream.js';
 
 // --- 配置 (现在从 Cloudflare 环境变量读取) ---
 // 在 Cloudflare Pages 设置 -> 函数 -> 环境变量绑定 中设置以下变量:
@@ -511,6 +512,9 @@ export async function onRequest(context) {
 
         logDebug(`收到代理请求: ${targetUrl}`);
 
+        if (isArchiveStream(targetUrl)) {
+            return await archiveRange(targetUrl, request.headers.get('Range'), request.signal);
+        }
         // --- 缓存检查 (KV) ---
         const cacheKey = `proxy_raw:${targetUrl}`; // 使用原始内容的缓存键
         let kvNamespace = null;
