@@ -182,34 +182,16 @@ async function handleApiRequest(url, signal) {
                 return await handleCustomApiSpecialDetail(id, customApi, signal);
             }
             
-            const detailUrl = customApi
-                ? `${customApi}${API_CONFIG.detail.path}${id}`
-                : `${API_SITES[sourceCode].api}${API_CONFIG.detail.path}${id}`;
-            
-            // 添加超时处理
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            
+            const base=customApi || API_SITES[sourceCode].api;
+            const path=API_CONFIG.detail.path+id;
+            const detailUrl=base+path;
+            const controller=new AbortController();
+            const timeoutId=setTimeout(()=>controller.abort(),10000);
             try {
-                // 添加鉴权参数到代理URL
-                const proxiedUrl = await window.ProxyAuth?.addAuthToProxyUrl ? 
-                    await window.ProxyAuth.addAuthToProxyUrl(PROXY_URL + encodeURIComponent(detailUrl)) :
-                    PROXY_URL + encodeURIComponent(detailUrl);
-                    
-                const response = await fetch(proxiedUrl, {
-                    headers: API_CONFIG.detail.headers,
-                    signal: detailSignal(controller.signal, signal)
-                });
-                
+                const data=await requestCms(base,path,API_CONFIG.detail.headers,detailSignal(controller.signal,signal),
+                    customApi ? undefined : sourceConfig.mirror);
                 clearTimeout(timeoutId);
-                
-                if (!response.ok) {
-                    throw new Error(`详情请求失败: ${response.status}`);
-                }
-                
-                // 解析JSON
-                const data = await readCmsResponse(response);
-                
+
                 // 检查返回的数据是否有效
                 if (!data || !data.list || !Array.isArray(data.list) || data.list.length === 0) {
                     throw new Error('获取到的详情内容无效');

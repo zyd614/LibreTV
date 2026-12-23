@@ -47,9 +47,10 @@ const Feeds = (() => {
     function parseJson(input) {
         const data = Array.isArray(input) ? { sources: input } : input;
         const vod = [], lists = [], seen = new Set();
-        for (const entry of data.sources || data.sites || []) {
+        const entries = data.sources || data.sites || Object.values(data.api_site || {});
+        for (const entry of entries) {
             const url = web(entry?.url || entry?.api).replace(/\/+$/, "");
-            if (!url || seen.has(url) || entry.isAdult || entry.adult) continue;
+            if (!url || seen.has(url) || entry.isAdult || entry.adult || /🔞|成人|18\+/.test(entry.name)) continue;
             if (data.sites && ![0, 1].includes(Number(entry.type)) && !/\/provide\/vod/i.test(url)) continue;
             seen.add(url);
             vod.push({ name: plain(entry.name, 45) || new URL(url).hostname, url: url.replace(/\/+$/, ''),

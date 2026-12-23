@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v6';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v7';
 const V6_SOURCES = ['muji','lovedan','yzzy'];
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
@@ -64,9 +64,11 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const currentDefaults = getDefaultSelectedAPIs().filter(id => !V6_SOURCES.includes(id));
+        const v6Defaults = getDefaultSelectedAPIs().filter(id => id !== 'xigua');
+        const currentDefaults = v6Defaults.filter(id => !V6_SOURCES.includes(id));
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
+            'all-builtins-v6': v6Defaults,
             'all-builtins-v5': currentDefaults,
             'all-builtins-v4': currentDefaults.filter(id => id !== 'youtube'),
             'all-builtins-v3': currentDefaults.filter(id => !['nasa','youtube'].includes(id)),
@@ -925,7 +927,7 @@ function hookInput() {
 document.addEventListener('DOMContentLoaded', hookInput);
 
 // 显示详情 - 修改为支持自定义API
-async function showDetails(id, vod_name, sourceCode, item = {}) {
+async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -948,35 +950,38 @@ async function showDetails(id, vod_name, sourceCode, item = {}) {
     const originatingSearch = activeSearch;
     showLoading();
     try {
-        // 构建API参数
-        let apiParams = '';
+        let data = preview;
+        if (!data) {
+            // 构建API参数
+            let apiParams = '';
 
-        // 处理自定义API源
-        if (sourceCode.startsWith('custom_')) {
-            const customIndex = sourceCode.replace('custom_', '');
-            const customApi = getCustomApiInfo(customIndex);
-            if (!customApi) {
-                showToast('自定义API配置无效', 'error');
-                hideLoading();
-                return;
-            }
-            // 传递 detail 字段
-            if (customApi.detail) {
-                apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&customDetail=' + encodeURIComponent(customApi.detail) + '&source=custom';
+            // 处理自定义API源
+            if (sourceCode.startsWith('custom_')) {
+                const customIndex = sourceCode.replace('custom_', '');
+                const customApi = getCustomApiInfo(customIndex);
+                if (!customApi) {
+                    showToast('自定义API配置无效', 'error');
+                    hideLoading();
+                    return;
+                }
+                // 传递 detail 字段
+                if (customApi.detail) {
+                    apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&customDetail=' + encodeURIComponent(customApi.detail) + '&source=custom';
+                } else {
+                    apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&source=custom';
+                }
             } else {
-                apiParams = '&customApi=' + encodeURIComponent(customApi.url) + '&source=custom';
+                // 内置API
+                apiParams = '&source=' + sourceCode;
             }
-        } else {
-            // 内置API
-            apiParams = '&source=' + sourceCode;
+
+            // Add a timestamp to prevent caching
+            const timestamp = new Date().getTime();
+            const cacheBuster = `&_t=${timestamp}`;
+            const response = await fetch(`/api/detail?id=${encodeURIComponent(id)}${apiParams}${cacheBuster}`);
+
+            data = await response.json();
         }
-
-        // Add a timestamp to prevent caching
-        const timestamp = new Date().getTime();
-        const cacheBuster = `&_t=${timestamp}`;
-        const response = await fetch(`/api/detail?id=${encodeURIComponent(id)}${apiParams}${cacheBuster}`);
-
-        const data = await response.json();
 
         if (originatingSearch !== activeSearch) return;
         const modal = document.getElementById('modal');

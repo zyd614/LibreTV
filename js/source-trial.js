@@ -1,0 +1,112 @@
+// 搜索结果、批量接入和播放器共用。仅在本机保存最近的播放表现，不记片名和地址。
+const SourceTrial = (() => {
+    const storage = 'sourcePlaybackStats';
+    const week = 7 * 86400000;
+    const recent = new Map(Object.entries(Library.read(storage, {}) || {})
+        .filter(([,v]) => v?.at > Date.now()-week && Number.isFinite(v.penalty)));
+
+    function record(key, penalty) {
+        if (!key || key.startsWith('custom_') || !Object.hasOwn(API_SITES,key)) return;
+        const old = recent.get(key)?.penalty || 0;
+        recent.delete(key);
+        recent.set(key,{at:Date.now(),penalty:Math.min(5,old*0.65 + penalty)});
+        if (recent.size>150) recent.delete(recent.keys().next().value);
+        try { Library.save(storage,Object.fromEntries(recent)); } catch {}
+    }
+
+    function observe(video, key, signal) {
+        if (!video || !key) return;
+        let stalledAt, smoothSince, started=false;
+        const reset = () => { stalledAt = smoothSince = undefined; };
+        for (const type of ['pause','seeking','emptied']) video.addEventListener(type,reset,{signal});
+        video.addEventListener('waiting',()=>{
+            if (started && !video.paused && !video.seeking) stalledAt ??= performance.now();
+        },{signal});
+        video.addEventListener('playing',()=>{
+            if (stalledAt != null && performance.now()-stalledAt >= 1500) record(key,1.5);
+            reset();
+            started=true;
+            smoothSince=performance.now();
+        },{signal});
+        video.addEventListener('timeupdate',()=>{
+            if (smoothSince != null && stalledAt == null && !video.paused && performance.now()-smoothSince>=30000) {
+                record(key,0);
+                smoothSince=undefined;
+            }
+        },{signal});
+        video.addEventListener('error',()=>{ if (video.error?.code>1) record(key,2); },{signal});
+    }
+
+    // 等待时间和卡顿按秒折算。相同分辨率下优先近期播放平稳且起播快的源。
+    function cost(row) {
+        return (row.ms ?? Infinity)/1000 + (row.stalls || 0)*2 + (recent.get(row.key)?.penalty || 0);
+    }
+    function score(row) {
+        if (!row?.playing || !row.width || !row.height) return -Infinity;
+        return Math.log2(row.width*row.height/(640*360))*2 - cost(row);
+    }
+    function order(a,b) { return cost(a)-cost(b); }
+
+    async function testFilm(hit, signal, candidate) {
+        const key=hit.source_code;
+        if (signal.aborted || API_SITES[key]?.embedded || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
+        const film={title:hit.vod_name,year:hit.vod_year,matches:[hit],preview:true};
+        const lines=await SourceQuality.discover(key,film,signal,candidate);
+        if (!lines?.length || signal.aborted) return;
+        // 先测默认线路，失败后换备用。多集片只预览首集，用户仍自行选集。
+        for (const entry of lines.slice(0,3)) {
+            if (signal.aborted) return;
+            if (candidate && !Library.web(entry.url)) continue;
+            const actual=await probeDecodedResolution(entry.url,8500,signal,{
+                directOnly:true,verify:true,sample:true,crossOrigin:true
+            });
+            if (signal.aborted) return;
+            if (!actual.playing || !Number.isFinite(actual.duration) || actual.duration<60) continue;
+            return {...entry,...actual};
+        }
+    }
+
+    async function testSite(site, title, signal, key='candidate') {
+        const api=site.api || site.url;
+        const path=API_CONFIG.search.path+encodeURIComponent(title);
+        const result=await requestCms(api,path,API_CONFIG.search.headers,signal,site.mirror);
+        const match=result.list.find(hit=>SourceQuality.matches({title},hit) &&
+            !/预告|花絮|解说/.test(hit.vod_remarks || ''));
+        if (!match) return {reason:'未匹配片名'};
+        const trial=await testFilm({...match,source_code:key},signal,key==='candidate'?site:undefined);
+        if (!trial?.playing) return {reason:'未能试播'};
+        return trial;
+    }
+
+    async function check(site, title, parent, key) {
+        const controller=new AbortController();
+        const stop=()=>controller.abort();
+        const timeout=setTimeout(stop,20000);
+        if (parent.aborted) stop();
+        parent.addEventListener('abort',stop,{once:true});
+        try {
+            if (controller.signal.aborted) return {reason:'已停止'};
+            const result=await testSite(site,title,controller.signal,key);
+            return controller.signal.aborted ? {reason:'已停止或超时'} : result;
+        } catch {
+            return {reason:controller.signal.aborted?'已停止或超时':'请求失败'};
+        } finally {
+            clearTimeout(timeout);
+            parent.removeEventListener('abort',stop);
+        }
+    }
+
+    function candidates(raw, existing) {
+        const text=raw.trim();
+        const data=/^[\[{]/.test(text) ? JSON.parse(text) : text.split(/\r?\n/).map(line=>{
+            const fields=line.trim().match(/^(?:(.+?)[,，\s]+)?(https:\/\/\S+)$/i);
+            return fields ? {name:fields[1],url:fields[2]} : {};
+        });
+        const {vod}=Feeds.parseJson(data);
+        const known=new Set(existing.flatMap(site=>[site.api || site.url,site.mirror])
+            .map(url=>Library.web(url).replace(/\/+$/,'')));
+        return vod.filter(site=>!known.has(site.url));
+    }
+
+    return {observe, order, score, testFilm, check, candidates};
+})();

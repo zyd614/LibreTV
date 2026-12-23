@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+function page() {
+    const storage=new Map([['viewingHistory','[]']]);
+    const tab=vm.createContext({
+        console, URL, URLSearchParams, setTimeout, clearTimeout, performance, AbortController,
+        localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
+        window:{fetch(){},ProxyAuth:{proxifyUrl:async u=>u}},
+        document:{getElementById:()=>null}
+    });
+    for (const name of ['config','library','feeds','api','search','quality','source-quality','source-trial']) {
+        vm.runInContext(readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8'),tab,{filename:name});
+    }
+    return {trial:vm.runInContext('SourceTrial',tab),tab,storage};
+}
+
+const site={name:'新片',url:'https://a.example/api.php/provide/vod'};
+const title='影片';
+const hit={vod_id:'123',vod_name:title,vod_year:2025};
+const sample={playing:true,width:1920,height:1080,duration:7200,ms:950,stalls:0};
+const reply=data=>({ok:true,json:async()=>data});
+
+test('批量接入支持纯文本、LunaTV、TVBox 与 LibreTV，过滤重复、内网和成人源',()=>{
+    const {trial}=page();
+    const entry={name:'新片',api:site.url};
+    const items=[entry,{...entry,api:site.url+'/'},{name:'🔞',api:'https://b.example/api'},
+        {url:'https://c.example/api',adult:true},{url:'https://127.0.0.1/api'}];
+    for (const input of [site.name+' '+site.url,JSON.stringify({api_site:{...items}}),
+        JSON.stringify({sources:items}),JSON.stringify({sites:items})]) {
+        const result=trial.candidates(input,[]);
+        assert.equal(result.length,1);
+        assert.equal(result[0].url,site.url);
+        assert.equal(trial.candidates(input,[entry]).length,0);
+    }
+});
+
+test('空列表和无关结果不会进入详情和试播阶段',async()=>{
+    const {tab,trial}=page();
+    for(const list of [[],[{...hit,vod_name:title+'2'}],[{...hit,type_name:'电影解说'}]]) {
+        let calls=0;
+        tab.fetch=async()=>{calls++;return reply({list});};
+        const result=await trial.check(site,title,new AbortController().signal);
+        assert.equal(result.reason,'未匹配片名');
+        assert.equal(calls,1);
+    }
+});
+
+test('试播验证详情年份、实际推进进度和时长，静止首帧及过短片段不会入选',async()=>{
+    const {tab,trial}=page();
+    let year=1995, actual=sample, probes=0;
+    tab.fetch=async path=>path.startsWith('/api/detail?')
+        ?reply({videoInfo:{title,year},episodes:['https://media.example/a.m3u8']}):reply({list:[hit]});
+    tab.probeDecodedResolution=async()=>{probes++;return actual;};
+    const check=()=>trial.check(site,title,new AbortController().signal);
+    assert.ok(!(await check()).playing);
+    assert.equal(probes,0);
+    year=2025;
+    actual={...sample,playing:false};
+    assert.ok(!(await check()).playing);
+    actual={...sample,duration:28};
+    assert.ok(!(await check()).playing);
+    actual=sample;
+    assert.equal((await check()).height,1080);
+});
+
+test('首选线路无画面时试播备用，保留验证通过的同站地址',async()=>{
+    const {tab,trial}=page();
+    tab.fetch=async path=>path.startsWith('/api/detail?')
+        ?reply({episodes:['https://media.example/x'],videoInfo:{title,year:2025,play_source_index:0},
+            extraLines:[{sourceIndex:1,episodes:['https://media.example/y']}]})
+        :reply({list:[hit]});
+    tab.probeDecodedResolution=async url=>url.endsWith('y')?sample:{};
+    const result=await trial.check(site,title,new AbortController().signal);
+    assert.equal(result.url,'https://media.example/y');
+    assert.equal(result.data.episodes[0],result.url);
+});
+
+test('取消试播后不接受迟到的成功结果',async()=>{
+    const {tab,trial}=page();
+    tab.fetch=async path=>path.startsWith('/api/detail?')
+        ?reply({videoInfo:{title},episodes:['https://media.example/a']}):reply({list:[hit]});
+    const c=new AbortController();
+    tab.probeDecodedResolution=async()=>{c.abort();return sample;};
+    assert.ok(!(await trial.check(site,title,c.signal)).playing);
+});
+
+test('优选兼顾实际像素、首帧延迟与缓冲，未试播的清单不能得分',()=>{
+    const {trial}=page();
+    const hd={...sample,width:1280,height:720,ms:500};
+    assert.ok(trial.score(sample)>trial.score(hd));
+    assert.ok(trial.score({...sample,ms:6400})<trial.score(hd));
+    assert.ok(trial.score({...sample,stalls:2})<trial.score(hd));
+    assert.equal(trial.score({...sample,playing:false}),-Infinity);
+});
+
+test('真实播放遇到持续卡顿会调整同档优先级，拖动进度和暂停不计入',()=>{
+    const {tab,trial,storage}=page();
+    const video=new EventTarget();
+    let clock=0;
+    tab.performance={now:()=>clock};
+    const send=name=>video.dispatchEvent(new Event(name));
+    const fast={key:'xigua',ms:650}, slow={key:'bfzy',ms:990};
+    trial.observe(video,fast.key,new AbortController().signal);
+    send('playing');send('waiting');send('seeking');clock+=3000;send('playing');
+    send('waiting');send('pause');clock+=3000;send('playing');
+    assert.ok(trial.order(fast,slow)<0);
+    send('waiting');clock+=2400;send('playing');
+    assert.ok(trial.order(fast,slow)>0);
+    assert.deepEqual(Object.keys(JSON.parse(storage.get('sourcePlaybackStats')).xigua),['at','penalty']);
+});

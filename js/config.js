@@ -149,7 +149,12 @@ const API_SITES = {
     },
     yzzy: {
         api: 'https://api.yzzy-api.com/inc/apijson.php',
+        mirror: 'https://api.1080zyku.com/inc/apijson.php',
         name: '优质资源'
+    },
+    xigua: {
+        api: 'https://caiji.xgzyapi.com/api.php/provide/vod',
+        name: '西瓜资源'
     },
     youtube: {
         api: 'https://www.youtube.com/embed/',
@@ -235,6 +240,27 @@ function parseCmsJson(text) {
 
 async function readCmsResponse(response) {
     return response.text ? parseCmsJson(await response.text()) : response.json();
+}
+
+// 镜像与主站共用影片编号，只有主站异常时才请求，避免重复搜索和重复计数。
+async function requestCms(base, path, headers, signal, mirror) {
+    async function read(endpoint, scoped) {
+        const proxy = PROXY_URL + encodeURIComponent(endpoint + path);
+        const url = window.ProxyAuth?.addAuthToProxyUrl ? await window.ProxyAuth.addAuthToProxyUrl(proxy) : proxy;
+        const response = await fetch(url, {headers,signal:scoped});
+        if (!response.ok) throw new Error('接口请求失败 ' + response.status);
+        const data = await readCmsResponse(response);
+        if (!Array.isArray(data?.list)) throw new Error('接口未返回影片列表');
+        return data;
+    }
+    if (!mirror) return read(base,signal);
+    try {
+        const scoped = globalThis.AbortSignal?.any ? AbortSignal.any([signal,AbortSignal.timeout(5000)]) : signal;
+        return await read(base,scoped);
+    } catch (error) {
+        if (signal.aborted) throw error;
+        return read(mirror,signal);
+    }
 }
 
 function extractCmsStreams(text) {

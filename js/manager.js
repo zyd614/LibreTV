@@ -1,71 +1,136 @@
 // 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
-async function inspectChoice(item, signal) {
-    const params = new URLSearchParams({ id: item.vod_id, source: item.source_code });
-    if (item.api_url) {
-        params.set('source','custom');
-        params.set('customApi',item.api_url);
-        const detail = getCustomApiInfo(item.source_code.slice(7))?.detail;
-        if (detail) params.set('customDetail',detail);
-    }
-    const started = performance.now();
-    const result = await fetch('/api/detail?' + params, {signal});
-    const data = await result.json();
-    const url = data.episodes?.[0];
-    if (!url) throw new Error('无播放地址');
-    const dimensions = await probeDecodedResolution(url, 8500, signal);
-    return { ...dimensions, ms: Math.round(performance.now()-started) };
-}
-
 function showSourceChoices(film) {
     const { modal, content } = featureDialog(film.vod_name);
-    const bar = Library.element('div',undefined,'feature-bar');
-    const text = Library.element('span',film.alternatives.length+' 条线路');
-    const list = Library.element('div',undefined,'choice-list');
+    const {element, button} = Library;
+    const bar = element('div',undefined,'feature-bar');
+    const status = element('p',undefined,'feature-help');
+    status.setAttribute('role','status');
+    const list = element('div',undefined,'choice-list');
     const controller = new AbortController();
-    modal.addEventListener('close', () => controller.abort(), { once: true });
+    const {signal}=controller;
+    modal.addEventListener('close', () => controller.abort(), {once:true});
+    let best, running, ready;
     const rows = film.alternatives.map(item => {
-        const row = Library.element('div',undefined,'choice-row');
-        const open = Library.button(item.source_name, () => {
-            modal.close();
-            showDetails(String(item.vod_id).replace(/[^\w.-]/g,''),item.vod_name,item.source_code,
-                {...item, alternatives:film.alternatives});
+        const row = element('div',undefined,'choice-row');
+        const site = API_SITES[item.source_code];
+        const state = {row,item,external:!!site?.qualitySource};
+        const open = button(item.source_name, () => choose(state));
+        const sub = [item.type_name,item.vod_year,...getQualityTags(item),item.vod_remarks].filter(x => x && x!=='0').join(' · ');
+        open.append(element('small',sub));
+        const probe = button('测画质', async () => {
+            if (running) return;
+            await scan([state]);
         });
-        const sub = [item.type_name,item.vod_year,...(getQualityTags?.(item) || []),item.vod_remarks].filter(x => x && x!=='0').join(' · ');
-        open.append(Library.element('small', sub));
-        const probe = Library.button('测画质', check);
-        const state = { row, height:0, ms:Infinity, check };
-        const embedded = API_SITES[item.source_code]?.embedded;
-        if (embedded) {
+        if (site?.embedded) {
             probe.disabled = true;
             probe.textContent = '播放器内选画质';
-            state.height = Number(QualitySources.youtubeFilm(item.vod_id)?.resolution.split('×')[1]) || 0;
-        }
-        async function check() {
-            if (probe.disabled || !modal.open) return;
-            probe.disabled = true;
-            probe.textContent = '检测中…';
-            try {
-                Object.assign(state, {decoded:false}, await inspectChoice(item, controller.signal));
-                probe.textContent = qualityProbeLabel(state);
-                probe.title = state.height
-                    ? (state.decoded ? '视频实际尺寸，点击重试' : '清单最高分辨率，点击重试')
-                    : '源没有声明分辨率，已尝试从实际解码结果读取，点击重试';
-            } catch { Object.assign(state, {height:0, ms:Infinity}); probe.textContent = '检测失败 · 重试'; }
-            finally { probe.disabled = false; }
         }
         row.append(open,probe);
         list.append(row);
-        return state;
+        return Object.assign(state,{probe,embedded:!!site?.embedded});
     });
-    const all = Library.button('检测并排序', async () => {
+    const direct=rows.filter(r=>!r.external);
+    const all=button('全部检测',()=>scan(rows.filter(r=>!r.embedded)));
+    const smart=button('智能播放',async()=>{
+        smart.disabled=true;
+        smart.textContent='优选中…';
+        try {
+            if (running && !best?.result) await Promise.race([running,ready]);
+            if (!best && modal.open) {
+                const pending=direct.filter(r=>!r.checked);
+                const finished=scan(pending.length ? pending : direct);
+                await Promise.race([finished,ready]);
+            }
+            if (best && modal.open) choose(best,true);
+        } finally {
+            smart.disabled=false;
+            smart.textContent=best?.result.data.episodes.length>1?'智能选集':'智能播放';
+        }
+    });
+    smart.className='action-primary';
+    smart.hidden=!direct.length;
+    bar.append(element('span',rows.length+' 个片源'),all,smart);
+    content.append(bar,status,list);
+
+    function choose(state, play=false) {
+        const {item,result}=state;
+        const info={...item,alternatives:film.alternatives};
+        controller.abort();
+        modal.close();
+        if (play && result?.data.episodes.length===1) {
+            FilmInfo.save(item.source_code,item.vod_id,result.data.videoInfo,info);
+            currentEpisodes=result.data.episodes;
+            playVideo(result.url,item.vod_name,item.source_code,0,item.vod_id);
+        } else {
+            showDetails(String(item.vod_id).replace(/[^\w.-]/g,''),item.vod_name,item.source_code,info,result?.data);
+        }
+    }
+
+    async function check(state) {
+        const {item,probe}=state;
+        probe.textContent='试播中…';
+        state.result=undefined;
+        try {
+            if (state.external) {
+                const data=await QualitySources.detail(item.source_code,item.vod_id,signal);
+                const actual=await probeDecodedResolution(data.episodes[0],8500,signal);
+                probe.textContent=actual.height ? SourceQuality.size(actual) : '未测出尺寸';
+                return;
+            }
+            state.result=await SourceTrial.testFilm(item,signal);
+            if (!state.result) throw new Error('未能试播');
+            probe.textContent=qualityProbeLabel(state.result);
+            probe.title='实际解码尺寸和首帧耗时，点击重新试播';
+        } catch { probe.textContent='未能试播 · 重试'; }
+        finally { state.checked=true; }
+    }
+    function scan(batch) {
+        if (running || signal.aborted || !batch.length) return running;
         all.disabled=true;
-        await Library.pool(rows,3,row=>row.check(),controller.signal);
-        rows.sort((a,b) => b.height-a.height || a.ms-b.ms);
-        list.replaceChildren(...rows.map(v=>v.row));
-        all.disabled=false;
-    });
-    bar.append(text,all);
-    content.append(bar,list);
+        let notify;
+        ready=new Promise(resolve=>{notify=resolve;});
+        if (batch.includes(best)) best=undefined;
+        for (const r of rows) r.probe.disabled=true;
+        let done=0;
+        const progress=()=>{
+            const prefix=best ? best.result.name+' 已就绪 · ' : '正在静音试播 ';
+            status.textContent=prefix+done+' / '+batch.length+'，可直接点片源手动选择';
+        };
+        progress();
+        running=Library.pool(batch,3,async state=>{
+            await check(state);
+            if (signal.aborted) return;
+            done++;
+            if (state.result && SourceTrial.score(state.result)>SourceTrial.score(best?.result)) {
+                best=state;
+                smart.textContent=best.result.data.episodes.length>1?'智能选集':'智能播放';
+                notify();
+            }
+            progress();
+        },signal).then(()=>{
+            if (signal.aborted) return;
+            const ranked=rows.filter(r=>r.result).sort((a,b)=>SourceTrial.score(b.result)-SourceTrial.score(a.result));
+            best=ranked[0];
+            for (const r of rows) {
+                r.row.classList.toggle('source-best',r===best);
+                r.probe.disabled=r.embedded;
+            }
+            list.replaceChildren(...[...ranked,...rows.filter(r=>!r.result)].map(r=>r.row));
+            status.textContent=best ? '推荐 '+best.result.name+' · '+qualityProbeLabel(best.result)+
+                (best.result.data.episodes.length>1?' · 按首集试播':'') : '尚无通过试播的线路，可手动选择或重新检测';
+            if (!smart.disabled) smart.textContent=best?.result.data.episodes.length>1 ? '智能选集' : '智能播放';
+            all.disabled=false;
+            running=null;
+        });
+        return running;
+    }
+
+    if (direct.length && localStorage.getItem('autoTestSources')!=='false' && !navigator.connection?.saveData) {
+        const initial=direct.slice().sort((a,b)=>SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0}));
+        scan(initial.slice(0,3));
+    } else {
+        status.textContent='可手动选择片源或检测画质';
+    }
 }
 
 (() => {
@@ -82,6 +147,7 @@ function showSourceChoices(film) {
     }
     function configure(box) {
         const list = element('div');
+        preference(list,'autoTestSources','打开同片列表时自动试播优选（最多 3 个源）',true);
         preference(list,'mergeTitles','合并同名同年份影片',true);
         preference(list,'pauseBadSources','连续失败时暂时停用数据源',false);
         list.append(element('p','连续失败 3、5、8 次时，分别暂停 30 分钟、24 小时、7 天。搜不到片名不会计入失败。','feature-help'));
@@ -104,77 +170,178 @@ function showSourceChoices(film) {
         list.append(element('p','偏好保存在本机，下次搜索或刷新时生效。','feature-help'));
         box.append(list);
     }
-    function vodTools(box) {
-        const bar = element('div',undefined,'feature-bar');
-        const filter = element('input');
+    function trialTools(box, adding=false) {
+        const bar=element('div',undefined,'feature-bar');
+        const title=element('input');
+        title.value='南京照相馆';
+        title.setAttribute('aria-label','试播片名');
+        const sample=element('label','试播片名','setting-line trial-sample');
+        sample.append(title);
+        const status=element('p',adding?'支持 LibreTV、TVBox 和 LunaTV 的 JSON 列表。勾选试播通过的源即可接入。':
+            '按完整片名检查搜索、详情和画面。未匹配不算故障，馆藏使用各自样片。','feature-help');
+        status.setAttribute('role','status');
+        const body=element('div');
+        const filter=element('input');
         filter.type='search';
         filter.placeholder='筛选点播源';
-        const body = element('div');
-        const all = Object.keys(API_SITES).filter(k=>!API_SITES[k].adult).concat(
+        const raw=element('textarea');
+        raw.rows=4;
+        raw.placeholder='每行一个 HTTPS 接口，可在地址前写名称和空格。也可粘贴 JSON 源列表。';
+        raw.setAttribute('aria-label','待检测点播源');
+        const file=element('input');
+        file.type='file';
+        file.accept='.txt,.json';
+        file.setAttribute('aria-label','点播源文件');
+        const start=button('批量试播',()=>run());
+        const save=button('接入选中源',commit);
+        save.className='action-primary';
+        let job, rows=[];
+        const sites=()=>[...Object.values(API_SITES),...customAPIs];
+        const keys=Object.keys(API_SITES).filter(k=>!API_SITES[k].adult).concat(
             customAPIs.map((v,i)=>v.isAdult?null:'custom_'+i).filter(Boolean));
-        const site = k => API_SITES[k] || getCustomApiInfo(k.slice(7));
-        const visible = () => all.filter(k=>site(k).name.toLowerCase().includes(filter.value.toLowerCase().trim()));
-        let job;
-        function render() {
+        const siteFor=k=>API_SITES[k] || getCustomApiInfo(k.slice(7));
+
+        function update() {
+            const count=rows.filter(row=>row.check.checked && row.passed).length;
+            save.disabled=!!job || !count;
+            save.textContent='接入选中源（'+count+'）';
+        }
+        function reset() {
+            rows=[];
             body.replaceChildren();
-            for (const key of visible()) {
-                const name = site(key).name;
-                const info = TVSettings.health[key];
-                const state = site(key).embedded ? '本地片目 · 播放时连接 YouTube' :
-                    TVSettings.paused(key) ? '暂停至 '+new Date(info.until).toLocaleString('zh-CN') :
-                    info?.fail ? '失败 '+info.fail+' 次' : info ? '可用 · '+info.ms+'ms' : '未检测';
-                const line = element('div',undefined,'setting-line');
-                const label = element('label');
-                const check = element('input');
-                check.type='checkbox';
-                check.checked=selectedAPIs.includes(key);
-                check.onchange=()=>{
-                    const native = document.querySelector(key.startsWith('custom_')?'#custom_api_'+key.slice(7):'#api_'+key);
-                    if (native) { native.checked=check.checked; updateSelectedAPIs(); }
-                };
-                label.append(check,' '+name,element('small',state));
-                line.append(label);
-                if (!site(key).embedded) line.append(button('检测',()=>probe(key)),button('恢复',()=>{TVSettings.restore(key);render();}));
-                body.append(line);
+            update();
+        }
+        function health(key) {
+            const info=TVSettings.health[key];
+            if (siteFor(key).embedded) return '嵌入播放 · YouTube';
+            if (TVSettings.paused(key)) return '暂停至 '+new Date(info.until).toLocaleString('zh-CN');
+            return info?.fail ? '接口失败 '+info.fail+' 次' : info ? '接口连通 · '+info.ms+'ms' : '未检测';
+        }
+        function append(site,key) {
+            const line=element('div',undefined,'setting-line');
+            const label=element('label');
+            const check=element('input');
+            check.type='checkbox';
+            check.disabled=adding;
+            check.checked=!adding && selectedAPIs.includes(key);
+            check.onchange=()=>{
+                if (adding) return update();
+                const native=id(key.startsWith('custom_')?'custom_api_'+key.slice(7):'api_'+key);
+                if (native) {native.checked=check.checked;updateSelectedAPIs();}
+            };
+            label.append(check,' '+site.name);
+            const message=element('small',adding?'排队中':health(key));
+            const row={line,key,site,check,message};
+            rows.push(row);
+            if (adding) label.append(element('small',new URL(site.url).hostname));
+            else label.append(message);
+            line.append(label);
+            if (adding) line.append(message);
+            else if (!site.embedded) {
+                row.test=button('试播',()=>run(row));
+                line.append(row.test,button('恢复',()=>{TVSettings.restore(key);message.textContent=health(key);}));
+            }
+            body.append(line);
+        }
+        async function probe(row,signal) {
+            const {site,key}=row;
+            if (!site.qualitySource) return SourceTrial.check(site,title.value.trim(),signal,key);
+            const samples={archive:'Night.Of.The.Living.Dead_1080p',loc:'2023600647',
+                blender:'0eb052d0-fd51-43e6-aa33-ecdbf77a5d40',nasa:'20220-2'};
+            try {
+                const timer=AbortSignal.timeout(15000);
+                const scoped=AbortSignal.any ? AbortSignal.any([signal,timer]) : timer;
+                const entry=await QualitySources.detail(key,samples[key],scoped);
+                if (entry.episodes?.length) return await probeDecodedResolution(entry.episodes[0],9000,scoped,
+                    {directOnly:true,verify:true,sample:true});
+            } catch {}
+            return {reason:'馆藏样片未通过'};
+        }
+        function busy(state) {
+            file.disabled=title.disabled=raw.disabled=filter.disabled=state;
+            for (const row of rows) if (row.test) row.test.disabled=state;
+        }
+        async function run(single) {
+            if (job) return job.abort();
+            if (!title.value.trim()) return title.focus();
+            job=new AbortController();
+            const {signal}=job;
+            start.textContent='停止';
+            busy(true);
+            try {
+                if (adding) {
+                    reset();
+                    const upload=file.files[0];
+                    if (upload && raw.value.trim()) throw new Error('粘贴内容和文件任选一种');
+                    if ((upload?.size || raw.value.length)>12*1024*1024) throw new Error('文件不能超过 12 MB');
+                    const sources=SourceTrial.candidates(upload ? await upload.text() : raw.value,sites());
+                    if (signal.aborted) return;
+                    if (!sources.length) throw new Error('列表中的点播源均已存在');
+                    if (sources.length>150) throw new Error('每次最多检测 150 个源，请分批导入');
+                    for (const site of sources) append(site);
+                }
+                const batch=single?[single]:rows.filter(row=>!row.line.hidden && !row.site.embedded);
+                let done=0,passed=0;
+                const progress=()=>{status.textContent='已检测 '+done+' / '+batch.length+' 个源，试播通过 '+passed+' 个';};
+                progress();
+                await pool(batch,3,async row=>{
+                    row.message.textContent='检测中…';
+                    const result=await probe(row,signal);
+                    if (signal.aborted) return;
+                    row.passed=!!result.playing;
+                    if (adding) {
+                        row.check.disabled=!row.passed;
+                        row.check.checked=row.passed;
+                    } else if (row.passed) TVSettings.record(row.key,true,result.ms);
+                    if (row.passed) passed++;
+                    row.message.textContent=row.passed?'已试播 · '+qualityProbeLabel(result):result.reason || '未能试播';
+                    done++;
+                    progress();
+                },signal);
+                if (signal.aborted) {
+                    for (const row of batch) if (['检测中…','排队中'].includes(row.message.textContent)) row.message.textContent='已停止';
+                    status.textContent+=' · 已停止';
+                }
+            } catch (error) {
+                status.textContent=error instanceof SyntaxError?'JSON 格式有误，请检查文件':error.message;
+            } finally {
+                busy(false);
+                start.textContent='批量试播';
+                job=null;
+                update();
             }
         }
-        async function probe(key) {
-            const started=performance.now();
-            let ok=false;
+        async function commit() {
+            const sources=rows.filter(row=>row.check.checked && row.passed).map(row=>row.site);
+            if (job || !sources.length || save.disabled) return;
+            save.disabled=start.disabled=true;
+            busy(true);
             try {
-                const data = site(key);
-                const signal = AbortSignal.timeout(10000);
-                if (data.qualitySource) {
-                    const sample = { archive:'Night.Of.The.Living.Dead_1080p', loc:'2023600647', blender:'0eb052d0-fd51-43e6-aa33-ecdbf77a5d40', nasa:'20220-2' };
-                    const entry = await QualitySources.detail(key, sample[key], signal);
-                    ok = !!entry.episodes?.length && (key !== 'nasa' || !!(await probeDecodedResolution(entry.episodes[0], 9500, signal)).height);
-                } else {
-                    const url = await window.ProxyAuth.proxifyUrl((data.api || data.url)+API_CONFIG.search.path+encodeURIComponent('三体'));
-                    const resp = await fetch(url,{signal});
-                    ok=resp.ok && Array.isArray((await readCmsResponse(resp))?.list);
-                }
-            } catch {}
-            TVSettings.record(key,ok,Math.round(performance.now()-started));
-            if (!job) render();
+                await Feeds.add({name:'试播通过 · '+new Date().toLocaleDateString('zh-CN'),text:JSON.stringify(sources)});
+                reset();
+                file.value=raw.value='';
+                status.textContent='已接入并启用 '+sources.length+' 个点播源，可在“订阅与直播”管理。';
+            } catch (error) { status.textContent=error.message; }
+            finally { start.disabled=false;busy(false);update(); }
         }
-        filter.oninput=render;
-        const batch=button('批量检测',async()=>{
-            if (job) return job.abort();
-            job=new AbortController();
-            const keys=visible().filter(key=>!site(key).embedded);
-            let completed=0;
-            batch.textContent='停止';
-            await pool(keys,4,async key=>{
-                await probe(key);
-                batch.textContent='停止 '+(++completed)+'/'+keys.length;
-            },job.signal);
-            batch.textContent='批量检测';
-            job=null;
-            render();
-        });
-        bar.append(filter,batch,button('全部恢复',()=>{ TVSettings.restore();render(); }));
-        box.append(bar,body);
-        render();
+        if (adding) {
+            for (const input of [file,raw,title]) input.oninput=reset;
+            bar.append(start,save);
+            box.append(sample,raw,file);
+            update();
+        } else {
+            for (const key of keys) append(siteFor(key),key);
+            filter.oninput=()=>{
+                for (const row of rows) row.line.hidden=!row.site.name.toLowerCase().includes(filter.value.trim().toLowerCase());
+            };
+            const restore=()=>{
+                for (const row of rows) row.message.textContent=health(row.key);
+            };
+            title.oninput=restore;
+            bar.append(filter,start,button('全部恢复',()=>{TVSettings.restore();restore();}));
+            box.append(sample);
+        }
+        box.append(bar,status,body);
         return ()=>job?.abort();
     }
     function subscriptionTools(box) {
@@ -245,7 +412,7 @@ function showSourceChoices(film) {
         const box=element('div');
         content.append(nav,box);
         let dispose;
-        for (const [label,show] of [['点播检测',vodTools],['订阅与直播',subscriptionTools],['搜索与推荐',configure]]) {
+        for (const [label,show] of [['点播检测',trialTools],['批量接入',box=>trialTools(box,true)],['订阅与直播',subscriptionTools],['搜索与推荐',configure]]) {
             const btn=button(label,()=>{
                 dispose?.();
                 for (const b of nav.children) b.setAttribute('aria-pressed',String(b===btn));

@@ -693,6 +693,10 @@ function initPlayer(videoUrl) {
         }
     });
 
+    const observations = new AbortController();
+    SourceTrial.observe(art.video, params.get('source_code') || params.get('source'), observations.signal);
+    art.on('destroy', () => observations.abort());
+
     // 原生 MP4/WebM 不经过 customType，直接监听解码尺寸以显示实际分辨率。
     if (mediaType !== 'm3u8' && mediaType !== 'flv' && art.video) {
         releaseQuality = bindVideoQuality(art.video, null, 'quality', 'preferredQualityHeight');
@@ -1646,7 +1650,7 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
     function render() {
         if (checking || stale()) return;
         const entries = [...results.values()];
-        const groups = SourceQuality.groups(entries);
+        const groups = SourceQuality.groups(entries, SourceTrial.order);
         const rows = [];
         function row(label, hint, action, disabled = false) {
             const button = Library.button('', action);
@@ -1661,7 +1665,7 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
                 row(SourceQuality.label(target), hint, () => select(options, target));
             }
         } else {
-            for (const entry of entries.filter(e => !e.embed).sort((a,b) => a.ms-b.ms)) {
+            for (const entry of entries.filter(e => !e.embed).sort(SourceTrial.order)) {
                 const dims = entry.levels.map(SourceQuality.size).join(' / ');
                 const hint = entry.failed ? '校验失败' : dims ? dims+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
                 row(entry.name, hint, () => select([entry]), entry.failed);

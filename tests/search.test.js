@@ -23,6 +23,16 @@ function mockSearch(pages) {
     return { search: context.searchByAPIAndKeyWord, compare: context.compareSearchResults, requests };
 }
 
+test('主接口异常才请求同站镜像，正常空结果不重复查询', async () => {
+    const failed=mockSearch([null,{list:[{vod_name:'测试电影',vod_id:'18'}]}]);
+    assert.equal((await failed.search('yzzy','测试电影'))[0].source_code,'yzzy');
+    assert.equal(failed.requests.length,2);
+    assert.match(decodeURIComponent(failed.requests[1]),/api\.1080zyku\.com/);
+    const empty=mockSearch([{list:[]}]);
+    await empty.search('yzzy','测试电影');
+    assert.equal(empty.requests.length,1);
+});
+
 test('忽略关键词返回的全站目录不会触发大量翻页', async () => {
     const { search, requests } = mockSearch([{
         pagecount: 6384,

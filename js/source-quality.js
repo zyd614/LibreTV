@@ -41,7 +41,7 @@ const SourceQuality = (() => {
         return Math.abs(original-candidate) <= Math.max(2, Math.min(120, original * 0.04));
     }
 
-    function groups(entries) {
+    function groups(entries, compare = (a,b)=>a.ms-b.ms) {
         const map = new Map();
         for (const entry of entries) {
             if (entry.failed || entry.embed) continue;
@@ -53,13 +53,13 @@ const SourceQuality = (() => {
                 if (!options.some(item=>item.url===entry.url)) options.push(entry);
             }
         }
-        for (const group of map.values()) group.options.sort((a,b)=>a.ms-b.ms);
+        for (const group of map.values()) group.options.sort(compare);
         return [...map.values()].sort((a,b)=>b.width*b.height-a.width*a.height);
     }
 
-    // 搜索时只保存编号。用户打开播放器画质面板后，才查询对应集的最新地址。
-    async function discover(key, film, signal) {
-        const site = API_SITES[key] || getCustomApiInfo(key.slice(7));
+    // 试播或换源时按编号查询最新地址，预览取首集，换源严格匹配当前集。
+    async function discover(key, film, signal, candidate) {
+        const site = candidate || API_SITES[key] || getCustomApiInfo(key.slice(7));
         if (!site) return;
         let hits = key === film.source && film.id
             ? [{vod_id:film.id, vod_name:film.title, vod_year:film.year}]
@@ -75,7 +75,7 @@ const SourceQuality = (() => {
             return;
         }
         const params = new URLSearchParams({id:hit.vod_id,source:key,allLines:'1'});
-        if (key.startsWith('custom_')) {
+        if (candidate || key.startsWith('custom_')) {
             params.set('source','custom');
             params.set('customApi',site.url);
             if (site.detail) params.set('customDetail',site.detail);
@@ -90,7 +90,7 @@ const SourceQuality = (() => {
         for (const line of lines) {
             const data = {episodes:line.episodes, videoInfo:{...videoInfo,
                 episodeNumbers:line.episodeNumbers, play_source_index:line.sourceIndex}};
-            const index = episodeIndex(film,data);
+            const index = film.preview && data.episodes?.length ? 0 : episodeIndex(film,data);
             if (index < 0) continue;
             const url = data.episodes[index];
             if (!/^https?:\/\//i.test(url) || url===film.url || choices.some(item=>item.url===url)) continue;

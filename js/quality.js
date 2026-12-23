@@ -107,6 +107,9 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         video.preload = options.verify ? 'auto' : 'metadata';
         if (options.crossOrigin) video.crossOrigin = 'anonymous';
         const events = ['loadedmetadata', 'loadeddata', 'resize'];
+        if (options.sample) events.push('timeupdate','playing','waiting');
+        const started = options.sample ? performance.now() : 0;
+        let firstFrame, firstTime, stalls = 0;
         let hls;
         let finished = false;
         const finish = dimensions => {
@@ -123,10 +126,17 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
             resolve(dimensions);
         };
         const cancel = () => finish(null);
-        const check = () => {
+        const check = event => {
+            if (options.sample && event?.type === 'waiting' && firstFrame != null) stalls++;
             if (video.videoWidth && video.videoHeight && (!options.verify || video.readyState >= 2)) {
                 const dimensions = { width: video.videoWidth, height: video.videoHeight, decoded: true };
                 if (options.verify) dimensions.duration = video.duration;
+                if (options.sample) {
+                    firstFrame ??= Math.round(performance.now() - started);
+                    firstTime ??= video.currentTime;
+                    if (video.paused || video.currentTime - firstTime < 0.8) return;
+                    Object.assign(dimensions, {ms:firstFrame, stalls, playing:true});
+                }
                 finish(dimensions);
             }
         };
@@ -168,6 +178,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
             } else {
                 video.src = url;
                 video.load();
+                if (options.sample) video.play().catch(cancel);
             }
         } catch { cancel(); }
     });

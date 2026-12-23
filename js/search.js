@@ -91,15 +91,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
             const path = page === 1
                 ? config.path + encodedQuery
                 : config.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
-            const proxyUrl = PROXY_URL + encodeURIComponent(baseUrl + path);
-            const url = window.ProxyAuth?.addAuthToProxyUrl
-                ? await window.ProxyAuth.addAuthToProxyUrl(proxyUrl)
-                : proxyUrl;
-            const response = await fetch(url, { headers: config.headers, signal: controller.signal });
-            if (!response.ok) break;
-
-            const data = await readCmsResponse(response);
-            if (!Array.isArray(data?.list)) break;
+            const data = await requestCms(baseUrl,path,config.headers,controller.signal,isCustom ? undefined : site.mirror);
             answered = true;
             if (page === 1) {
                 pageCount = Math.min(Number(data.pagecount) || 1, window.TVSettings?.pages() ?? config.maxPages);
