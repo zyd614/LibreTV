@@ -11,6 +11,11 @@ const FilmInfo = (() => {
             id: String(id),
             cover: String(info.cover || item.vod_pic || ''),
             type: clean(info.type || item.type_name),
+            episodeNumbers: info.episodeNumbers,
+            multipleLines: info.multipleLines,
+            // 只保留同名搜索命中的编号和年份，不缓存播放地址。
+            matches: item.alternatives?.map(({source_code,vod_id,vod_name,vod_year,type_name}) =>
+                ({source_code,vod_id,vod_name,vod_year,type_name})),
             year: clean(info.year || item.vod_year),
             area: clean(info.area || item.vod_area),
             remarks: clean(info.remarks || item.vod_remarks),

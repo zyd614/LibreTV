@@ -210,6 +210,23 @@ body * { scrollbar-color: #485652 transparent; }
 #qualityResolution { font-size: 13px; font-variant-numeric: tabular-nums; }
 #qualityControl, .screen-tools button { font-size: 14px; color: var(--muted); }
 #qualitySelect { background: #222b2b; color: var(--ink); border-radius: 5px; padding: 5px 8px; max-width: 170px; }
+#openQuality:hover, .quality-tabs button:hover { color: var(--accent); }
+#modal > div { max-width: 600px; }
+.quality-now, .quality-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.quality-now { justify-content: space-between; font-size: 14px; color: var(--muted); }
+.quality-tabs { margin: 18px 0 12px; border-bottom: 1px solid var(--rule); }
+.quality-tabs button { padding: 8px 0; color: var(--muted); border-bottom: 2px solid transparent; }
+.quality-tabs [aria-pressed=true] { color: var(--accent); border-color: currentColor; }
+#refreshQuality { margin-left: auto; font-size: 14px; }
+#modal .switch-list button { text-align: left; align-items: center; font-variant-numeric: tabular-nums; }
+#modal .switch-list button:disabled { opacity: .65; cursor: default; }
+#modal .switch-list button span:last-child { text-align: right; overflow-wrap: anywhere; }
+#modal .switch-list button span:first-child { flex-shrink: 0; max-width: 62%; overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+    #modal .switch-list button { flex-wrap: wrap; gap: 4px 12px; }
+    #modal .switch-list button span:first-child { max-width: 100%; }
+    #modal .switch-list button span:last-child { text-align: left; }
+}
 .film-panel {
     padding: clamp(16px,1.45vw,28px);
     background: var(--panel);

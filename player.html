@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/utilities.css?v=938486c30f">
     <script src="js/version-check.js?v=ef689ba20f"></script>
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
-    <link rel="stylesheet" href="css/player.css?v=e5e078362e">
+    <link rel="stylesheet" href="css/player.css?v=44a5d05b23">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -72,12 +72,11 @@
             <div id="marksTrack" aria-hidden="true"></div>
             <button id="undoSkip" hidden>撤销跳过</button>
             <div class="screen-tools">
-                <span id="qualityResolution" title="实际播放分辨率"></span>
-                <label id="qualityControl" style="display:none">画质
-                    <select id="qualitySelect" aria-label="选择画质">
-                        <option value="-1">自动</option>
-                    </select>
-                </label>
+                <button id="openQuality" type="button" onclick="showSwitchResourceModal('quality')"
+                        aria-haspopup="dialog" aria-controls="modal" title="选择画质和片源">
+                    画质 <span id="qualityResolution" title="实际播放分辨率"></span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
                 <div class="tool-spacer"></div>
                 <button type="button" id="copyVideo" onclick="copyLinks()" title="复制播放链接">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -203,12 +202,26 @@
     </footer>
 
     <!-- 换源模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center transition-opacity duration-300 z-[10000]">
+    <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center transition-opacity duration-300 z-[10000]">
         <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-4xl border border-[#333] max-h-[90vh] flex flex-col">
-            <div class="flex justify-between items-center mb-6 flex-none">
+            <div class="flex justify-between items-center mb-4 flex-none">
                 <h2 id="modalTitle" class="text-2xl font-bold gradient-text break-words pr-4 max-w-[80%]"></h2>
-                <button onclick="closeModal()" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
+                <button onclick="closeModal()" aria-label="关闭画质与片源" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
             </div>
+            <div class="quality-now">
+                <span id="qualityNow"></span>
+                <label id="qualityControl" style="display:none">当前线路
+                    <select id="qualitySelect" aria-label="当前线路画质">
+                        <option value="-1">自动</option>
+                    </select>
+                </label>
+            </div>
+            <div class="quality-tabs">
+                <button id="byQuality" type="button">按画质</button>
+                <button id="bySource" type="button">按片源</button>
+                <button id="refreshQuality" type="button">重新检测</button>
+            </div>
+            <p id="qualityStatus" class="switch-state" role="status"></p>
             <div id="modalContent" class="overflow-auto flex-1 min-h-0">
                 <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
                 </div>
@@ -234,23 +247,25 @@
     <script src="libs/hls.min.js?v=1.7.5" crossorigin="anonymous"></script>
     <script src="libs/artplayer.min.js?v=5.4.0" crossorigin="anonymous"></script>
 
-    <script src="js/config.js?v=982e758fae"></script>
+    <script src="js/config.js?v=0cc6443122"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
     <script src="js/library.js?v=e88e99a6fc"></script>
-    <script src="js/film-catalog.js?v=8c53b11235"></script>
+    <script src="js/film-catalog.js?v=4664ae445e"></script>
     <script src="js/quality-sources.js?v=a51cd49af3"></script>
     <script src="js/feeds.js?v=071b2e2a45"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
     <script src="js/ui.js?v=13dafea934"></script>
-    <script src="js/api.js?v=d367155c52"></script>
+    <script src="js/api.js?v=42160c18e4"></script>
     <script src="js/search.js?v=11a346c6cf"></script>
-    <script src="js/quality.js?v=76750abafc"></script>
-    <script src="js/film-info.js?v=a4ff77e192"></script>
+    <script src="js/film-dialog.js?v=99ad1e79af"></script>
+    <script src="js/quality.js?v=491911500e"></script>
+    <script src="js/film-info.js?v=0879e8f026"></script>
     <script src="js/watch-tools.js?v=bbc105c3ef"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
     <script src="js/disc.js?v=12e6e845b9"></script>
-    <script src="js/player.js?v=db80c8cc5b"></script>
+    <script src="js/source-quality.js?v=c7aff20145"></script>
+    <script src="js/player.js?v=17cf7a9a71"></script>
 
     <script>
         // 创建全局环境变量对象

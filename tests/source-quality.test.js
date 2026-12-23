@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+function setup() {
+    const tab = vm.createContext({window:{fetch(){}}, URL, URLSearchParams, performance});
+    const scripts = ['api','search','quality','source-quality'].map(name =>
+        readFileSync(new URL('../js/'+name+'.js', import.meta.url), 'utf8'));
+    const api = vm.runInContext(scripts.join('\n')+'\nSourceQuality', tab);
+    return {tab, api};
+}
+
+const hd = {width:1280, height:720};
+const full = {width:1920, height:1080};
+const uhd = {width:3840, height:2160};
+const hit = {source_code:'a', vod_id:'123', vod_name:'测试片', vod_year:'2025'};
+const film = {title:'测试片', year:'2025', count:3, index:1, number:2, matches:[hit]};
+
+test('换源校验搜索与详情中的片名和年份，排除同名翻拍及解说', () => {
+    const {api} = setup();
+    assert.ok(api.matches(film,hit,{title:'《测试片》',year:2025}));
+    assert.ok(!api.matches(film,hit,{title:'测试片2'}));
+    assert.ok(!api.matches(film,hit,{year:2008}));
+    assert.ok(!api.matches(film,{...hit,vod_year:'2024'}));
+    assert.ok(!api.matches(film,hit,{type:'电影解说'}));
+    assert.ok(!api.matches(film,{...hit,vod_id:undefined}));
+});
+
+test('解析集号与地址保持对齐，换源时按集号处理倒序和缺集', () => {
+    const {api,tab} = setup();
+    const data = tab.pickBestPlaySource({vod_play_url:'第03集$https://test/3#第1集$invalid#EP02$https://test/2#1$https://test/1'});
+    assert.deepEqual([...data.episodeNumbers],[3,2,1]);
+    const find = numbers => api.episodeIndex(film,{episodes:numbers.map(n=>'https://test/'+n),videoInfo:{episodeNumbers:numbers}});
+    assert.equal(find([2,1]),0);
+    assert.equal(find([3,1]),-1);
+    assert.equal(find([1,2,2]),-1);
+    assert.equal(find([null]),-1);
+    assert.equal(find([null,null,null]),1);
+});
+
+test('使用已选同名结果的编号，只检测目标集的播放地址',async () => {
+    const {api,tab} = setup();
+    tab.API_SITES = {a:{name:'线路甲'}};
+    tab.fetch = async (path,{signal}) => {
+        assert.equal(path,'/api/detail?id=123&source=a&allLines=1');
+        assert.equal(signal.aborted,false);
+        return {ok:true,json:async()=>({episodes:['https://test/2','https://test/1'],videoInfo:{episodeNumbers:[2,1]}})};
+    };
+    const probes = [];
+    tab.probeDecodedResolution = async url => { probes.push(url); return {...full,levels:[full,hd]}; };
+    const {signal} = new AbortController();
+    const [choice] = await api.discover('a',film,signal);
+    const result = await api.measure(choice,signal);
+    assert.deepEqual(probes,['https://test/2']);
+    assert.equal(result.index,0);
+    assert.equal(result.levels.length,2);
+});
+
+test('按真实尺寸合并线路，保留多档，优先检测耗时短的独立地址', () => {
+    const {api} = setup();
+    const entries = [
+        {url:'a',levels:[full,hd],ms:50}, {url:'b',levels:[full,full],ms:10},
+        {url:'c',levels:[uhd],ms:22}, {url:'d',levels:[uhd],failed:true},
+        {url:'e',levels:[hd],embed:{}}, {url:'f',levels:[{height:2160}]}
+    ];
+    const groups = api.groups(entries);
+    assert.deepEqual(Array.from(groups,api.label),['4K · 3840×2160','1080P · 1920×1080','720P · 1280×720']);
+    assert.deepEqual(Array.from(groups[1].options,r=>r.url),['b','a']);
+    assert.equal(groups[2].options.length,1);
+    assert.equal(groups[0].options.length,1);
+});
+
+test('同一资源站的多线路按本集匹配，过滤网页、当前地址、重复和缺集线路', async () => {
+    const {api,tab} = setup();
+    const selected = tab.pickBestPlaySource({
+        vod_play_from:'web$$$m3u8$$$m3u8$$$m3u8$$$m3u8',
+        vod_play_url:['2$https://test/web','2$https://test/current.m3u8',
+            'EP02$https://test/new.m3u8#EP01$https://test/first.m3u8',
+            '2$https://test/new.m3u8','1$https://test/first.m3u8'].join('$$$')
+    });
+    assert.equal(selected.extraLines.length,3);
+    tab.API_SITES = {a:{name:'线路甲'}};
+    tab.fetch = async () => ({ok:true,json:async()=>({
+        episodes:selected.episodes, extraLines:selected.extraLines,
+        videoInfo:{episodeNumbers:selected.episodeNumbers,play_source_index:selected.sourceIndex}
+    })});
+    const result = await api.discover('a',{...film,source:'a',id:'123',url:'https://test/current.m3u8'},
+        new AbortController().signal);
+    assert.equal(result.length,1);
+    assert.equal(result[0].url,'https://test/new.m3u8');
+    assert.equal(result[0].index,0);
+    assert.deepEqual([...result[0].data.videoInfo.episodeNumbers],[2,1]);
+});
+
+test('首选失效或尺寸虚标时同档回退，不删除仍有效的其他档位', async () => {
+    const {api} = setup();
+    const entries = [{levels:[full,hd]},{levels:[full]},{levels:[full]}];
+    let n=0;
+    const result=await api.verify(entries,full,new AbortController().signal,async()=>{
+        if (++n === 1) throw new Error('offline');
+        return n===2 ? hd : full;
+    });
+    assert.equal(result.entry,entries[2]);
+    assert.equal(entries[1].failed,true);
+    assert.deepEqual(entries[0].levels,[hd]);
+});
+
+test('离开面板立即取消试播，不切换也不将中止误判为失效',async () => {
+    const {api} = setup();
+    const entry={levels:[full]};
+    const controller = new AbortController();
+    const result=await api.verify([entry], full, controller.signal, async()=>{controller.abort();return full;});
+    assert.equal(result,undefined);
+    assert.deepEqual(entry,{levels:[full]});
+});
+
+test('进度不能落在片尾之后，预告和时长相差较大的剪辑版不接续', () => {
+    const {api} = setup();
+    assert.ok(api.compatibleDuration(7200,7140,600));
+    for (const duration of [Infinity,NaN,120,4800,7500]) assert.ok(!api.compatibleDuration(7200,duration,12));
+    assert.ok(!api.compatibleDuration(7200,7180,7190));
+});
+
+test('换源保留小于十秒的进度、目标集索引、指定档位和搜索返回地址', () => {
+    const {api} = setup();
+    const back = '/?s=测试片&foo=2';
+    const entry={key:'a',hit,index:2,url:'https://test/2?x=1&y=2'};
+    const {searchParams:q}=new URL(api.destination('https://example.org/player.html?returnUrl='+encodeURIComponent(back),
+        film.title,entry,6.25,full));
+    assert.equal(q.get('returnUrl'),back);
+    assert.equal(q.get('position'),'6.25');
+    assert.equal(q.get('quality'),'1920x1080');
+    assert.equal(q.get('index'),'2');
+    assert.equal(q.get('url'),entry.url);
+});

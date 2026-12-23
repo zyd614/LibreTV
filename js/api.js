@@ -6,14 +6,16 @@ function splitPlaySourceList(value, keepEmpty = false) {
     return keepEmpty ? items : items.filter(Boolean);
 }
 
-function extractEpisodeUrls(playSource) {
+function episodeEntries(playSource) {
     return String(playSource || '')
         .split('#')
         .map(ep => {
             const separatorIndex = ep.indexOf('$');
-            return (separatorIndex >= 0 ? ep.slice(separatorIndex + 1) : ep).trim();
+            const label = separatorIndex < 0 ? '' : ep.slice(0,separatorIndex).trim();
+            const number = label.match(/^(?:第\s*|EP\s*)?(\d{1,4})\s*(?:集|话|期)?$/i);
+            return {url:ep.slice(separatorIndex + 1).trim(), number:number ? Number(number[1]) : null};
         })
-        .filter(url => url && (url.startsWith('http://') || url.startsWith('https://')));
+        .filter(entry => /^https?:\/\//i.test(entry.url));
 }
 
 function getExplicitQualityScore(text) {
@@ -33,20 +35,27 @@ function pickBestPlaySource(videoDetail) {
     // 同一站点经常同时给出网页播放器和 HLS。优先选播放器能直接读取的线路。
     const candidates = playSources.map((playSource, index) => {
         const sourceLabel = [playFroms[index], playNotes[index]].filter(Boolean).join(' ');
-        const episodes = extractEpisodeUrls(playSource);
+        const entries = episodeEntries(playSource);
+        const episodes = entries.map(entry=>entry.url);
         const direct = episodes.some(url => /\.m3u8(?:[?#]|$)/i.test(url));
         const hls = direct || /m3u8|hls/i.test(playFroms[index] || '');
         const score = getExplicitQualityScore(sourceLabel) ||
             getExplicitQualityScore(playSource.split('#', 1)[0].split('?')[0]);
-        return { episodes, sourceIndex: index, sourceLabel, hls, score };
+        return { episodes, episodeNumbers:entries.map(entry=>entry.number), sourceIndex: index, sourceLabel, hls, score };
     }).filter(source => source.episodes.length);
 
     candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || b.score - a.score || a.sourceIndex - b.sourceIndex);
-    return candidates[0] || { episodes: [], sourceIndex: -1, sourceLabel: '' };
+    const first = candidates[0] || { episodes: [], sourceIndex: -1, sourceLabel: '' };
+    const extraLines = candidates.slice(1).filter(line => line.hls);
+    return {...first, extraLines};
 }
 
 // 改进的API请求处理函数
-async function handleApiRequest(url) {
+function detailSignal(timeout, parent) {
+    return parent && AbortSignal.any ? AbortSignal.any([parent,timeout]) : timeout;
+}
+
+async function handleApiRequest(url, signal) {
     const customApi = url.searchParams.get('customApi') || '';
     const customDetail = url.searchParams.get('customDetail') || '';
     const source = url.searchParams.get('source') || 'heimuer';
@@ -156,21 +165,21 @@ async function handleApiRequest(url) {
             }
 
             if (sourceConfig?.qualitySource && window.QualitySources) {
-                return JSON.stringify(await window.QualitySources.detail(sourceCode, id, AbortSignal.timeout(15000)));
+                return JSON.stringify(await window.QualitySources.detail(sourceCode, id, detailSignal(AbortSignal.timeout(15000), signal)));
             }
 
             // 对于有detail参数的源，都使用特殊处理方式
             if (sourceCode !== 'custom' && API_SITES[sourceCode].detail) {
-                return await handleSpecialSourceDetail(id, sourceCode);
+                return await handleSpecialSourceDetail(id, sourceCode, signal);
             }
             
             // 如果是自定义API，并且传递了detail参数，尝试特殊处理
             // 优先 customDetail
             if (sourceCode === 'custom' && customDetail) {
-                return await handleCustomApiSpecialDetail(id, customDetail);
+                return await handleCustomApiSpecialDetail(id, customDetail, signal);
             }
             if (sourceCode === 'custom' && url.searchParams.get('useDetail') === 'true') {
-                return await handleCustomApiSpecialDetail(id, customApi);
+                return await handleCustomApiSpecialDetail(id, customApi, signal);
             }
             
             const detailUrl = customApi
@@ -189,7 +198,7 @@ async function handleApiRequest(url) {
                     
                 const response = await fetch(proxiedUrl, {
                     headers: API_CONFIG.detail.headers,
-                    signal: controller.signal
+                    signal: detailSignal(controller.signal, signal)
                 });
                 
                 clearTimeout(timeoutId);
@@ -221,6 +230,7 @@ async function handleApiRequest(url) {
                 return JSON.stringify({
                     code: 200,
                     episodes: episodes,
+                    extraLines: url.searchParams.has('allLines') ? selectedPlaySource.extraLines : undefined,
                     detailUrl: detailUrl,
                     videoInfo: {
                         title: videoDetail.vod_name,
@@ -233,6 +243,8 @@ async function handleApiRequest(url) {
                         actor: videoDetail.vod_actor,
                         remarks: videoDetail.vod_remarks,
                         play_source_index: selectedPlaySource.sourceIndex,
+                        episodeNumbers: selectedPlaySource.episodeNumbers,
+                        multipleLines: selectedPlaySource.extraLines.length > 0,
                         play_source_name: selectedPlaySource.sourceLabel,
                         // 添加源信息
                         source_name: sourceCode === 'custom' ? '自定义源' : API_SITES[sourceCode].name,
@@ -258,7 +270,7 @@ async function handleApiRequest(url) {
 }
 
 // 处理自定义API的特殊详情页
-async function handleCustomApiSpecialDetail(id, customApi) {
+async function handleCustomApiSpecialDetail(id, customApi, signal) {
     try {
         // 构建详情页URL
         const detailUrl = `${customApi}/index.php/vod/detail/id/${id}.html`;
@@ -277,7 +289,7 @@ async function handleCustomApiSpecialDetail(id, customApi) {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             },
-            signal: controller.signal
+            signal: detailSignal(controller.signal, signal)
         });
         
         clearTimeout(timeoutId);
@@ -316,7 +328,7 @@ async function handleCustomApiSpecialDetail(id, customApi) {
 }
 
 // 通用特殊源详情处理函数
-async function handleSpecialSourceDetail(id, sourceCode) {
+async function handleSpecialSourceDetail(id, sourceCode, signal) {
     try {
         // 构建详情页URL（使用配置中的detail URL而不是api URL）
         const detailUrl = `${API_SITES[sourceCode].detail}/index.php/vod/detail/id/${id}.html`;
@@ -335,7 +347,7 @@ async function handleSpecialSourceDetail(id, sourceCode) {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             },
-            signal: controller.signal
+            signal: detailSignal(controller.signal, signal)
         });
         
         clearTimeout(timeoutId);
@@ -605,7 +617,7 @@ async function handleMultipleCustomSearch(searchQuery, customApiUrls) {
                 }
             }
             try {
-                const data = await handleApiRequest(requestUrl);
+                const data = await handleApiRequest(requestUrl, init?.signal || input?.signal);
                 return new Response(data, {
                     headers: {
                         'Content-Type': 'application/json',

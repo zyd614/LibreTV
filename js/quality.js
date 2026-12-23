@@ -29,7 +29,7 @@ function detectMediaType(url = '', contentType = '') {
     return '';
 }
 
-function bindVideoQuality(video, hls, prefix, storageKey) {
+function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
     const status = document.getElementById(prefix + 'Resolution');
     const control = document.getElementById(prefix + 'Control');
     const select = document.getElementById(prefix + 'Select');
@@ -63,9 +63,11 @@ function bindVideoQuality(video, hls, prefix, storageKey) {
         }
         control.style.display = 'flex';
         const desired = Number(preference);
-        const saved = desired > 0 && levels.find(l => l.height && l.height <= desired);
+        const requested = levels.find(l => requestedSize === l.width + 'x' + l.height);
+        const saved = requested || (desired > 0 && levels.find(l => l.height && l.height <= desired));
         if (saved) {
             select.value = String(saved.index);
+            if (requested) hls.startLevel = requested.index;
             hls.loadLevel = saved.index;
         } else if (!preference && levels[0].width >= 3840 && levels[0].height >= 2160) {
             // 第一次优先尝试 4K，保留自动码率调节，慢网可以降档。
@@ -96,13 +98,14 @@ function qualityProbeLabel({ width = 0, height = 0, ms = 0 } = {}) {
     return resolution + ' · ' + ms + 'ms';
 }
 
-// 清单不带尺寸时，只加载到浏览器能读出视频宽高为止。
-function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
+// 单档 HLS 的清单常把实际 1080P 写成 608P，直接检查解码尺寸。
+function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, options = {}) {
     return new Promise(resolve => {
         const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
-        video.preload = 'metadata';
+        video.preload = options.verify ? 'auto' : 'metadata';
+        if (options.crossOrigin) video.crossOrigin = 'anonymous';
         const events = ['loadedmetadata', 'loadeddata', 'resize'];
         let hls;
         let finished = false;
@@ -121,8 +124,10 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
         };
         const cancel = () => finish(null);
         const check = () => {
-            if (video.videoWidth && video.videoHeight) {
-                finish({ width: video.videoWidth, height: video.videoHeight, decoded: true });
+            if (video.videoWidth && video.videoHeight && (!options.verify || video.readyState >= 2)) {
+                const dimensions = { width: video.videoWidth, height: video.videoHeight, decoded: true };
+                if (options.verify) dimensions.duration = video.duration;
+                finish(dimensions);
             }
         };
         const timer = setTimeout(cancel, timeoutMs);
@@ -133,6 +138,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
             const Hls = window.Hls;
             if (useHls && Hls?.isSupported?.()) {
                 const config = { autoStartLoad: false, maxBufferLength: 2, maxMaxBufferLength: 4, lowLatencyMode: false };
+                if (options.loader) config.loader = options.loader;
                 // Pages 将子清单与分片重写到 /proxy/，只给本站代理路径补上鉴权。
                 if (proxy) config.xhrSetup = async (xhr, target) => {
                     const child = new URL(target, location.href);
@@ -143,9 +149,17 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
                 hls = new Hls(config);
                 hls.on(Hls.Events.ERROR, (_, data) => { if (data?.fatal) cancel(); });
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                    const best = hls.levels.filter(l => l.width && l.height)
-                        .sort((a, b) => b.height - a.height || b.width - a.width)[0];
-                    if (best) return finish({ width: best.width, height: best.height });
+                    const levels = hls.levels.filter(l => l.width && l.height)
+                        .map(({width,height})=>({width,height})).sort((a,b)=>b.height-a.height||b.width-a.width);
+                    if (!options.verify && hls.levels.length > 1 && levels.length) {
+                        return finish(options.allLevels ? {...levels[0], levels} : levels[0]);
+                    }
+                    if (options.target && hls.levels.length > 1 && levels.length) {
+                        const index = hls.levels.findIndex(l => l.width === options.target.width && l.height === options.target.height);
+                        if (index < 0) return cancel();
+                        hls.startLevel = index;
+                        hls.loadLevel = index;
+                    }
                     hls.startLoad();
                     video.play().catch(() => {});
                 });
@@ -159,23 +173,23 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy) {
     });
 }
 
-async function probeDecodedResolution(url, timeoutMs = 8500, signal) {
+async function probeDecodedResolution(url, timeoutMs = 8500, signal, options = {}) {
     const hls = detectMediaType(url) === 'm3u8';
     const unknown = { width: 0, height: 0 };
     if (signal?.aborted) return unknown;
     if (hls && !window.Hls) {
         try { await loadHlsLibrary(); } catch {}
     }
-    const canRetry = hls && window.ProxyAuth?.proxifyUrl;
+    const canRetry = hls && !options.directOnly && window.ProxyAuth?.proxifyUrl;
     const started = performance.now();
     if (signal?.aborted) return unknown;
-    const direct = await probeDecodedResolutionOnce(url, canRetry ? timeoutMs * 0.65 : timeoutMs, hls, signal, false);
+    const direct = await probeDecodedResolutionOnce(url, canRetry ? timeoutMs * 0.65 : timeoutMs, hls, signal, false, options);
     if (direct || signal?.aborted || !canRetry) return direct || unknown;
     try {
         const proxied = await window.ProxyAuth.proxifyUrl(url);
         const remaining = timeoutMs - (performance.now() - started);
         if (proxied && proxied !== url && remaining > 0 && !signal?.aborted) {
-            return await probeDecodedResolutionOnce(proxied, remaining, true, signal, true) || unknown;
+            return await probeDecodedResolutionOnce(proxied, remaining, true, signal, true, options) || unknown;
         }
     } catch {}
     return unknown;

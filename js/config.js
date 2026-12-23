@@ -139,6 +139,18 @@ const API_SITES = {
         api: 'https://api.changzhang.tv/api.php/provide/vod',
         name: '厂长资源'
     },
+    muji: {
+        api: 'https://mujiziyuan00.com/api.php/provide/vod',
+        name: '母鸡资源'
+    },
+    lovedan: {
+        api: 'https://lovedan.net/api.php/provide/vod',
+        name: '艾旦影视'
+    },
+    yzzy: {
+        api: 'https://api.yzzy-api.com/inc/apijson.php',
+        name: '优质资源'
+    },
     youtube: {
         api: 'https://www.youtube.com/embed/',
         name: 'YouTube 精选电影',

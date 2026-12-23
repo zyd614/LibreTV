@@ -6,7 +6,14 @@ const FilmCatalog = {
         {id:'8fheMc1Jf64', name:'好东西', year:'2024', resolution:'3840×1608', duration:7398, channel:'泰阁影视'},
         {id:'kmGrKobQp_o', name:'飞驰人生2', year:'2024', resolution:'3840×1636', duration:7265, channel:'华语TV'},
         {id:'AC0AdytljZM', name:'火锅艺术家', year:'2025', resolution:'3840×1608', duration:5871, channel:'华语TV'},
-        {id:'aW_yANOSlww', name:'龙骨遗冢', year:'2024', resolution:'3840×1634', duration:5691, channel:'唐阁影院'}
+        {id:'aW_yANOSlww', name:'龙骨遗冢', year:'2024', resolution:'3840×1634', duration:5691, channel:'唐阁影院'},
+        {id:'C6XboYo9_lE', name:'生还', year:'2025', resolution:'3840×2160', duration:6444, channel:'优酷电影'},
+        {id:'hF-FqN-A_Mo', name:'洛桑的家事', year:'2025', resolution:'3840×2160', duration:5667, channel:'优酷电影'},
+        {id:'CPLinNfr0BE', name:'缉毒使命', year:'2026', resolution:'3838×2160', duration:5875, channel:'优酷电影'},
+        {id:'LFWZNnrsF-E', name:'时间旅馆', year:'2026', resolution:'3838×2160', duration:5593, channel:'优酷电影'},
+        {id:'4aYtQjpogSY', name:'梁祝传说', year:'2026', resolution:'3840×2160', duration:5103, channel:'优酷电影'},
+        {id:'hnRtb4judqA', name:'黑金村传说', year:'2025', resolution:'3840×2160', duration:3976, channel:'优酷电影'},
+        {id:'gC_xmZ37-0g', name:'冰雪猴', year:'2026', resolution:'3838×2160', duration:3747, channel:'优酷电影'}
     ].map(film => ({...film, source:'youtube', type:'YouTube'})),
     discs: [
         {

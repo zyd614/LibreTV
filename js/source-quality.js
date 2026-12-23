@@ -1,0 +1,137 @@
+// 同片换源只比较可用的实际尺寸，不按片名中的“高清”“蓝光”等字样猜画质。
+const SourceQuality = (() => {
+    const year = text => String(text || '').match(/(?:18|19|20)\d{2}/)?.[0] || '';
+    const sameTitle = (a,b) => Boolean(a && b && normalizeSearchTitle(String(a)) === normalizeSearchTitle(String(b)));
+    const validSize = v => Number.isInteger(v?.width) && v.width > 0 && Number.isInteger(v?.height) && v.height > 0;
+    const size = v => v.width + '×' + v.height;
+    function label(v) {
+        const pixels = size(v);
+        if (v.width >= 3840 && v.height >= 2160) return formatVideoResolution(v.width,v.height);
+        return [2160,1440,1080,720,480,360].includes(v.height) ? v.height+'P · '+pixels : pixels;
+    }
+
+    function matches(film, hit, info = {}) {
+        if (!sameTitle(film.title, hit.vod_name) || !hit.vod_id || !/^[\w.-]+$/.test(hit.vod_id)) return false;
+        if (info.title && !sameTitle(film.title,info.title)) return false;
+        const years = new Set([film.year,hit.vod_year,info.year].map(year).filter(Boolean));
+        return years.size <= 1 && !/解说|预告|花絮/.test([hit.type_name,info.type].join(' '));
+    }
+
+    // 播放清单可能倒序、缺集或混有预告。两边都有集号时必须精确对应。
+    function episodeIndex(film, data) {
+        const episodes = data.episodes;
+        if (!Array.isArray(episodes) || !episodes.length) return -1;
+        const numbers = data.videoInfo?.episodeNumbers || [];
+        if (film.count === 1 && episodes.length > 1 && !film.number) return -1;
+        if (film.count > 1 && episodes.length === 1 && !numbers[0]) return -1;
+        if (numbers.some(n => n > 0)) {
+            const wanted = film.number || film.index + 1;
+            const index = numbers.indexOf(wanted);
+            return index === numbers.lastIndexOf(wanted) && index < episodes.length ? index : -1;
+        }
+        if (film.number && film.number !== film.index + 1) return -1;
+        if (film.count > 1 && film.count !== episodes.length) return -1;
+        return film.index < episodes.length ? film.index : -1;
+    }
+
+    function compatibleDuration(original, candidate, position) {
+        if (!Number.isFinite(candidate) || candidate <= position) return false;
+        if (!Number.isFinite(original) || original <= 0) return true;
+        // 容许片头片尾略有差别，排除预告片和时长差异明显的剪辑版。
+        return Math.abs(original-candidate) <= Math.max(2, Math.min(120, original * 0.04));
+    }
+
+    function groups(entries) {
+        const map = new Map();
+        for (const entry of entries) {
+            if (entry.failed || entry.embed) continue;
+            for (const level of entry.levels || []) {
+                if (!validSize(level)) continue;
+                const key = size(level);
+                if (!map.has(key)) map.set(key,{width:level.width,height:level.height,options:[]});
+                const options = map.get(key).options;
+                if (!options.some(item=>item.url===entry.url)) options.push(entry);
+            }
+        }
+        for (const group of map.values()) group.options.sort((a,b)=>a.ms-b.ms);
+        return [...map.values()].sort((a,b)=>b.width*b.height-a.width*a.height);
+    }
+
+    // 搜索时只保存编号。用户打开播放器画质面板后，才查询对应集的最新地址。
+    async function discover(key, film, signal) {
+        const site = API_SITES[key] || getCustomApiInfo(key.slice(7));
+        if (!site) return;
+        let hits = key === film.source && film.id
+            ? [{vod_id:film.id, vod_name:film.title, vod_year:film.year}]
+            : film.matches?.filter(hit=>hit.source_code===key);
+        if (!hits?.length) hits = await searchByAPIAndKeyWord(key, film.title, {signal});
+        const candidates = hits.filter(hit => matches(film,hit));
+        const hit = candidates.find(hit=>year(hit.vod_year) && year(hit.vod_year)===year(film.year)) || candidates[0];
+        if (!hit || signal.aborted) return;
+        const entry = {key,hit,name:site.name,ms:Infinity};
+        if (site.embedded) {
+            const embed = QualitySources.youtubeFilm(hit.vod_id);
+            if (embed && film.count===1 && (!film.number || film.number===1) && matches(film,hit,embed)) return [{...entry,embed}];
+            return;
+        }
+        const params = new URLSearchParams({id:hit.vod_id,source:key,allLines:'1'});
+        if (key.startsWith('custom_')) {
+            params.set('source','custom');
+            params.set('customApi',site.url);
+            if (site.detail) params.set('customDetail',site.detail);
+        }
+        const response = await fetch('/api/detail?'+params,{signal});
+        if (!response.ok || signal.aborted) return;
+        const {episodes, videoInfo = {}, extraLines = []} = await response.json();
+        if (!matches(film,hit,videoInfo) || signal.aborted) return;
+        const lines = [{episodes, episodeNumbers:videoInfo.episodeNumbers, sourceIndex:videoInfo.play_source_index},
+            ...extraLines];
+        const choices = [];
+        for (const line of lines) {
+            const data = {episodes:line.episodes, videoInfo:{...videoInfo,
+                episodeNumbers:line.episodeNumbers, play_source_index:line.sourceIndex}};
+            const index = episodeIndex(film,data);
+            if (index < 0) continue;
+            const url = data.episodes[index];
+            if (!/^https?:\/\//i.test(url) || url===film.url || choices.some(item=>item.url===url)) continue;
+            const name = lines.length > 1 ? site.name+' · 线路'+(line.sourceIndex+1) : site.name;
+            choices.push({...entry,name,data,index,url});
+        }
+        return choices;
+    }
+
+    async function measure(entry,signal) {
+        if (entry.embed) return entry;
+        const started = performance.now();
+        const dimensions = await probeDecodedResolution(entry.url,7500,signal,{allLevels:true,directOnly:true});
+        const levels = dimensions.levels || (validSize(dimensions) ? [dimensions] : []);
+        return {...entry,levels,ms:levels.length ? Math.round(performance.now()-started) : Infinity};
+    }
+
+    async function verify(entries, target, signal, check) {
+        for (const entry of entries) {
+            if (signal.aborted) return;
+            let actual;
+            try { actual = await check(entry,target,signal); } catch {}
+            if (signal.aborted) return;
+            if (validSize(actual) && (!target || size(actual)===size(target))) return {entry,actual};
+            // 多档源中某档失效，仍保留其他档位。
+            if (target) entry.levels = entry.levels.filter(level=>size(level)!==size(target));
+            if (!target || !entry.levels.length) entry.failed=true;
+        }
+    }
+
+    function destination(href, title, entry, position, requested) {
+        const current = new URL(href);
+        const next = new URL('player.html',current);
+        next.search = new URLSearchParams({
+            id:entry.hit.vod_id, source:entry.key, url:entry.url, index:entry.index, title,
+            position:Math.max(0,Number(position)||0)
+        });
+        next.searchParams.set('quality',requested ? requested.width+'x'+requested.height : 'auto');
+        const back = current.searchParams.get('returnUrl');
+        if (back) next.searchParams.set('returnUrl',back);
+        return next.href;
+    }
+    return {label, size, matches, episodeIndex, compatibleDuration, groups, discover, measure, verify, destination};
+})();

@@ -217,6 +217,8 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
     ).split(',');
     
     sensitiveHeaders.forEach(header => delete headers[header]);
+    // Axios 已解压响应流，压缩包的长度会让浏览器提前截断 JSON。
+    delete headers['content-length'];
     res.set(headers);
 
     // 管道传输响应流

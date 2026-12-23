@@ -1,5 +1,6 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v5';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v6';
+const V6_SOURCES = ['muji','lovedan','yzzy'];
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
 function getDefaultSelectedAPIs() {
@@ -63,9 +64,10 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const currentDefaults = getDefaultSelectedAPIs();
+        const currentDefaults = getDefaultSelectedAPIs().filter(id => !V6_SOURCES.includes(id));
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
+            'all-builtins-v5': currentDefaults,
             'all-builtins-v4': currentDefaults.filter(id => id !== 'youtube'),
             'all-builtins-v3': currentDefaults.filter(id => !['nasa','youtube'].includes(id)),
             'all-builtins-v2': v2Defaults,
