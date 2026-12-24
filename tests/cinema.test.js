@@ -22,8 +22,8 @@ test('片库按影片去重并对同一版本应用全部筛选条件',()=>{
     const {cinema}=page();
     const films=cinema.catalog([]);
     const all=cinema.select(films,{group:'全部',sort:'new'});
-    assert.equal(all.length,80);
-    assert.equal(all.flatMap(f=>[f,...f.variants]).length,88);
+    assert.equal(all.length,104);
+    assert.equal(all.flatMap(f=>[f,...f.variants]).length,112);
     assert.equal(all[0].year,'2026');
     assert.deepEqual(Array.from(all.filter(f=>!f.areas.length || !f.genres.length),f=>f.name),[]);
     assert.equal(cinema.select(films,{group:'4K',lossless:true}).length,8);

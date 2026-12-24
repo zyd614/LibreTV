@@ -66,7 +66,8 @@ test('new public-library sources migrate existing defaults while preserving cust
     const v2 = settings('all-builtins-v2');
     const current = Array.from(v2.context.getDefaultSelectedAPIs());
     const newSources = ['muji','lovedan','yzzy'];
-    const v6Sources = current.filter(id => id !== 'xigua');
+    const v7Sources = current.filter(id => !['wsy','maotai'].includes(id));
+    const v6Sources = v7Sources.filter(id => id !== 'xigua');
     const v5Sources = v6Sources.filter(id => !newSources.includes(id));
     const oldV2 = v5Sources.filter(id => !['archive','loc','blender','changzhang','nasa','youtube'].includes(id));
     assert.ok(['archive','loc','blender','changzhang','nasa','youtube'].every(id => current.includes(id)));
@@ -78,7 +79,7 @@ test('new public-library sources migrate existing defaults while preserving cust
     v3.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => !['nasa','youtube'].includes(id))));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v3.context);
     assert.deepEqual(JSON.parse(v3.store.get('selectedAPIs')), current);
-    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v7');
+    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v8');
 
     const v4 = settings('all-builtins-v4');
     v4.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => id !== 'youtube')));
@@ -97,7 +98,12 @@ test('new public-library sources migrate existing defaults while preserving cust
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v6.context);
     assert.deepEqual(JSON.parse(v6.store.get('selectedAPIs')), current);
 
-    const customized = settings('all-builtins-v6');
+    const v7 = settings('all-builtins-v7');
+    assert.equal(current.length-v7Sources.length, 2);
+    v7.store.set('selectedAPIs', JSON.stringify(v7Sources));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v7.context);
+    assert.deepEqual(JSON.parse(v7.store.get('selectedAPIs')), current);
+    const customized = settings('all-builtins-v7');
     const chosen = ['bfzy', 'custom_0'];
     customized.store.set('selectedAPIs', JSON.stringify(chosen));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', customized.context);

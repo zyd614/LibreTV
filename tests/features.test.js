@@ -188,19 +188,19 @@ test('电影片库按片名和年份合并各版本，4K 与无损音轨检索�
     const blu=catalog.filter(f=>f.group==='蓝光');
     const versions=rows=>rows.flatMap(f=>[f,...f.variants]);
     const ids=rows=>new Set(versions(rows).map(v=>v.id));
-    assert.equal(all.length,80);
+    assert.equal(all.length,104);
     assert.equal(new Set(all.map(f=>f.name+f.year)).size,all.length);
-    assert.equal(ids(all).size,88);
+    assert.equal(ids(all).size,112);
     assert.ok(versions(all).every(f=>['archive','youtube'].includes(f.source) && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
     assert.equal(blu.length,35);
     assert.equal(blu.filter(f=>versions([f]).some(v=>v.lossless)).length,22);
     const lossless=await run("searchByAPIAndKeyWord('archive','蓝光无损')");
     assert.deepEqual(new Set(lossless.map(f=>f.vod_id)),new Set(versions(blu).filter(v=>v.lossless).map(v=>v.id)));
     const narrow=catalog.filter(f=>f.group==='2160p');
-    assert.equal(narrow.length,30);
+    assert.equal(narrow.length,36);
     assert.ok(narrow.every(f=>parseInt(f.files,10)<3840 && f.files.includes('×2160')));
     const uhd=catalog.filter(f=>f.group==='4K');
-    assert.equal(uhd.length,27);
+    assert.equal(uhd.length,45);
     assert.ok(versions(uhd).every(f=>parseInt(f.files,10)>=3840));
     assert.equal(versions(uhd).filter(f=>f.lossless && f.files.startsWith('3840×2160')).length,8);
     const found=[...await run("searchByAPIAndKeyWord('archive','4K电影')"),
@@ -221,7 +221,8 @@ test('精选电影可离线按片名搜索，备用线路不重复计数，嵌�
     const sources=tab.window.QualitySources;
     const all=sources.originals().filter(v=>v.group==='全部');
     const titles=['抓娃娃','好东西','飞驰人生2','火锅艺术家','龙骨遗冢','生还','洛桑的家事','缉毒使命','时间旅馆','梁祝传说','黑金村传说','冰雪猴',
-        '战无不胜','斩毒行动','断魂剑','八面埋伏','雷霆营救','一起过家家','绝命狙击','狙击精英之纳米危机','铁血女枪手','关中诡事之雾隐藏棺','除恶：飞车党'];
+        '战无不胜','斩毒行动','断魂剑','八面埋伏','雷霆营救','一起过家家','绝命狙击','狙击精英之纳米危机','铁血女枪手','关中诡事之雾隐藏棺','除恶：飞车党',
+        '蛛仙','紧箍咒之不法山','猎魔行动','破毒行动','千鹤先生','双塔英雄','血战到底','狼蛇行动','碟仙怪谈','楚幽秘境','夺命狙击3破晓','狙击英雄','奇门暗刃','蓬莱龙棺之徐福宝藏','重装机甲4巨兽来袭','狄仁杰之飞头罗刹','楼兰传说：幽灵军队','狄仁杰之迷雾神都','狄仁杰：长安变','有匪·破雪斩','白发魔女传','九叔归来2','伏虎武松','狄仁杰之夺魂梦魇'];
     assert.deepEqual(Array.from(all.slice(0,titles.length),v=>v.name),titles);
     const ids=new Set();
     for (const name of titles) {
@@ -244,7 +245,7 @@ test('精选电影可离线按片名搜索，备用线路不重复计数，嵌�
         assert.equal((await sources.search('youtube',word)).length,0);
     }
     assert.equal((await sources.search('youtube','2160p'))[0].vod_name,'抓娃娃');
-    assert.equal((await sources.search('youtube','4K')).length,12);
+    assert.equal((await sources.search('youtube','4K')).length,30);
     for (const id of ['https://example.org','qE6wok22soI?url=x','unknown']) {
         assert.equal(sources.youtubeFilm(id),undefined);
         await assert.rejects(sources.detail('youtube',id),/片库/);

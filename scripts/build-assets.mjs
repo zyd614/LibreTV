@@ -11,7 +11,7 @@ if (!process.argv.includes('--versions-only')) {
 }
 for (const page of ['index.html','player.html','about.html','watch.html']) {
     const html = readFileSync(page, 'utf8');
-    const updated = html.replace(/"((?:js|css)\/[\w.-]+\.(?:css|js))(?:\?v=[\da-zA-Z.]+)?"/g, (_, file) => {
+    const updated = html.replace(/"((?:js|css)\/[\w.-]+\.(?:css|js|json))(?:\?v=[\da-zA-Z.]+)?"/g, (_, file) => {
         const data = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
         const version = createHash('sha256').update(data).digest('hex').slice(0,10);
         return '"' + file + '?v=' + version + '"';

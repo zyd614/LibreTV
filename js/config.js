@@ -156,6 +156,14 @@ const API_SITES = {
         api: 'https://caiji.xgzyapi.com/api.php/provide/vod',
         name: '西瓜资源'
     },
+    wsy: {
+        api: 'https://api.wsyzy.net/api.php/provide/vod',
+        name: 'WSY 资源'
+    },
+    maotai: {
+        api: 'https://caiji.maotaizy.cc/api.php/provide/vod',
+        name: '茅台资源'
+    },
     youtube: {
         api: 'https://www.youtube.com/embed/',
         name: 'YouTube 精选电影',

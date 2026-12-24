@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v7';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v8';
 const V6_SOURCES = ['muji','lovedan','yzzy'];
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
@@ -64,10 +64,12 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const v6Defaults = getDefaultSelectedAPIs().filter(id => id !== 'xigua');
+        const v7Defaults = getDefaultSelectedAPIs().filter(id => !['wsy','maotai'].includes(id));
+        const v6Defaults = v7Defaults.filter(id => id !== 'xigua');
         const currentDefaults = v6Defaults.filter(id => !V6_SOURCES.includes(id));
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
+            'all-builtins-v7': v7Defaults,
             'all-builtins-v6': v6Defaults,
             'all-builtins-v5': currentDefaults,
             'all-builtins-v4': currentDefaults.filter(id => id !== 'youtube'),
@@ -734,6 +736,7 @@ async function search({restoring = false} = {}) {
     const cached = restoring && recentResults.get(key);
     const results = cached ? cached.results : [];
     const cards = new Map();
+    const seenHits = new Map();
     const pageSize = 36;
     let limit = cached ? cached.limit : pageSize;
     let completed = cached ? sources.length : 0;
@@ -790,7 +793,23 @@ async function search({restoring = false} = {}) {
         if (request.signal.aborted) return;
         for (const item of items) {
             if (filter && banned.some(word => String(item.type_name || '').includes(word))) continue;
-            addSearchHit(groups, results, item, merge);
+            const identity = JSON.stringify([item.source_code,String(item.vod_id),normalizeSearchTitle(item.vod_name)]);
+            const previous = seenHits.get(identity);
+            if (previous) {
+                // 较晚返回的在线详情补齐索引缺少的封面和集数，不重复显示同一线路。
+                if (previous.item.indexed && !item.indexed) {
+                    const {row}=previous;
+                    Object.assign(previous.item,item,{indexed:false});
+                    if (row.alternatives[0]===previous.item) Object.assign(row,item,{indexed:false});
+                    if (!row.vod_pic && item.vod_pic) row.vod_pic=item.vod_pic;
+                    cards.get(row)?.remove();
+                    cards.delete(row);
+                    dirty=true;
+                }
+                continue;
+            }
+            const row=addSearchHit(groups, results, item, merge);
+            seenHits.set(identity,{row,item});
             dirty = true;
         }
         scheduleRender();
@@ -816,11 +835,15 @@ async function search({restoring = false} = {}) {
     }
     if (!cached) {
         recentResults.delete(key);
-        await Promise.all(sources.map(async id => {
+        const online = sources.map(async id => {
             await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
             completed++;
             if (!request.signal.aborted) scheduleRender();
-        }));
+        });
+        if (typeof OpenCatalog !== 'undefined') {
+            online.push(OpenCatalog.lookup(sources,query).then(onPage).catch(()=>{}));
+        }
+        await Promise.all(online);
         if (request.signal.aborted) return;
         render();
     }
@@ -984,6 +1007,11 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
         }
 
         if (originatingSearch !== activeSearch) return;
+        if (item.indexed && data.episodes?.length && !SourceQuality.matches(
+            {title:vod_name,year:item.vod_year},item,data.videoInfo || {})) {
+            showToast('片源资料已变更，请选择其他线路。','warning');
+            return;
+        }
         const modal = document.getElementById('modal');
         if (data.episodes?.length) FilmInfo.save(sourceCode, id, data.videoInfo, item);
         if (data.videoInfo) {

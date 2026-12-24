@@ -138,9 +138,10 @@ function addSearchHit(groups, results, hit, merge) {
     if (group) {
         group.alternatives.push(hit);
         if (!group.vod_pic && hit.vod_pic) group.vod_pic = hit.vod_pic;
-        return;
+        return group;
     }
     const entry = { ...hit, alternatives: [hit] };
     groups.set(key, entry);
     results.push(entry);
+    return entry;
 }

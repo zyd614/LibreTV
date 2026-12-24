@@ -32,6 +32,18 @@ function channelList(saved, playback = {}) {
     vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {} }, ...playback });
     const select = group => {
         ids.liveGroups.children.find(tab => tab.textContent === group).onclick();
+        // 含官网入口的列表超过 200 个频道时，滚动读取其余虚拟行。
+        if (ids.liveList.dataset.windowed==='true') {
+            const rows=new Map();
+            const total=parseInt(ids.liveCount.textContent,10);
+            for (let i=0;i<total;i+=40) {
+                ids.liveList.scrollTop=i*46;
+                ids.liveList.onscroll();
+                for (const row of ids.liveList.children) rows.set(row.children[0].textContent,row);
+            }
+            assert.equal(rows.size,total);
+            return [...rows.values()];
+        }
         return ids.liveList.children;
     };
     return { ids, select, storage };
@@ -47,6 +59,12 @@ test('卫视分类区分站内播放和央视频，地方频道保持独立', ()
     const station = name => stations.find(row => row.dataset.name === name);
     assert.equal(station('浙江卫视').tag, 'button');
     assert.equal(station('东方卫视').tag, 'button');
+    assert.equal(station('安徽卫视').tag,'a');
+    assert.equal(select('央视').find(row=>row.dataset.name==='CCTV-1 综合').tag,'button');
+    for (const local of ['广州综合','江宁综合','吉林乡村','萧山综合','长春综合']) {
+        assert.equal(select('地方').find(row=>row.dataset.name===local).tag,'button');
+    }
+    assert.ok(!all.includes('浙江国际'));
     assert.equal(station('湖南卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002475');
     assert.equal(station('江苏卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002521');
     assert.equal(station('北京卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002309');

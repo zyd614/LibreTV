@@ -20,7 +20,7 @@
         { name: '广东卫视', pid: '600002485', url: 'https://h5cdn3.kylintv.tv/live/gdtvhd_iphone.m3u8' },
         { name: '深圳卫视', pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
         { name: '山东卫视', pid: '600002513' },
-        { name: '安徽卫视', pid: '600002532', url: 'https://restream.pdtvhd.com/memfs/c1cd2ed0-3b2b-4c25-af98-a7fb0b1eb130.m3u8' },
+        { name: '安徽卫视', pid: '600002532' },
         { name: '河北卫视', pid: '600002493', url: 'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8' },
         { name: '黑龙江卫视', pid: '600002498', url: 'https://idclive.hljtv.com:4430/live/hljws_own.m3u8' },
         { name: '辽宁卫视', pid: '600002505' },
@@ -49,12 +49,15 @@
 
     // 公开频道目录 https://iptv-org.github.io/iptv/ ，保留来源标注和实测 4K 档。
     const internationalChannels = [
+        { name: 'TRT Haber 土耳其新闻', group: '新闻', url: 'https://tv-trthaber.medya.trt.com.tr/master.m3u8' },
+        { name: 'teleSUR 英语', group: '新闻', url: 'https://mblenmain01.telesur.ultrabase.net/mblivev3/hd/playlist.m3u8' },
+        { name: 'teleSUR 西语', group: '新闻', url: 'https://mblesmain01.telesur.ultrabase.net/mbliveMain/hd/playlist.m3u8' },
+        { name: 'Sky News 阿拉伯语', group: '新闻', url: 'https://stream.skynewsarabia.com/ott/ott.m3u8' },
         { name: 'Stingray Smooth Jazz 轻爵士', group: '音乐', url: 'https://lotus.stingray.com/manifest/ose-140ads-montreal/samsungtvplus/master.m3u8' },
         { name: 'Wild TV 户外', group: '纪录', url: 'https://dfhsahpa45kk2.cloudfront.net/scheduler/scheduleMaster/476.m3u8' },
         { name: 'China en Vivo 中国现场（西语）', group: '新闻', url: 'https://fastlive.cctvplus.com/out/v1/e5288609a5e946c2882c797ef969b826/index.m3u8' },
         { name: 'Close-Up China 中国特写', group: '纪录', url: 'https://fastlive.cctvplus.com/out/v1/8b4721e0e55f41c0b6dc1f62a79f4a2d/index.m3u8' },
         { name: 'Discovering China 探索中国', group: '纪录', url: 'https://fastlive.cctvplus.com/out/v1/8442c3bfd4c64a3984389328f6087879/index.m3u8' },
-        { name: 'NatureTime 法国', group: '纪录', url: 'https://bamusa-naturetime-emea-fra-rakuten.amagi.tv/playlist.m3u8' },
         { name: 'NatureTime 英国', group: '纪录', url: 'https://amg01515-amg01515c43-samsung-gb-9038.playouts.now.amagi.tv/playlist.m3u8' },
         { name: 'ANTENNA 华语电影', group: '电影', url: 'https://live.antenna-tv.com/kitay/index.m3u8' },
         { name: 'ANTENNA 韩国电影', group: '电影', url: 'https://live.antenna-tv.com/koreyskoe/index.m3u8' },
@@ -177,7 +180,11 @@
         { name: 'Love Nature 自然纪实', international: true, group: '纪录', uhd: true, url: 'https://pb-ehs1glsha1juy.akamaized.net/Love_Nature_4K.m3u8' },
         { name: 'Bloomberg TV+ 财经', international: true, group: '新闻', uhd: true, url: 'https://d8975dc3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9CbG9vbWJlcmdUVlBsdXNfSExT/playlist.m3u8' },
         ...satelliteChannels.filter(channel => channel.url),
-        { name: '浙江国际', group: '地方', url: 'https://ali-m-l.cztv.com/channels/lantian/channel10/1080p.m3u8' },
+        { name: '广州综合', group: '地方', url: 'https://tencentplaybusiness.gztv.com/live/zonghes.m3u8' },
+        { name: '江宁综合', group: '地方', url: 'https://jiangning-tv-playing-t.cm.jstv.com/jiangning-tv/jnxwzh.m3u8' },
+        { name: '吉林乡村', group: '地方', url: 'https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/3ffc4824dce54b92be185555923ce382/index.m3u8' },
+        { name: '萧山综合', group: '地方', url: 'https://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8' },
+        { name: '长春综合', group: '地方', url: 'https://stream2.jlntv.cn/jlcc/sd/live.m3u8' },
         { name: '吉林生活', group: '地方', url: 'https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/0a76740c72b74fabae611845aa21e06a/index.m3u8' },
         { name: '湖南经视', group: '地方', url: 'https://p8.vzan.com/slowlive/415983998730568937/live.m3u8' },
         { name: '吉林都市', group: '地方', url: 'https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/7e8474e6daea44ccaa5aa2300191439e/index.m3u8' },
@@ -210,7 +217,10 @@
     cctv.forEach((title, i) => {
         const number = i + 1;
         const path = ({ 9: 'jilu', 14: 'child' })[number] || number;
-        const url = number === 10 ? 'https://cdn4.skygo.mn/live/disk1/CCTV-10/HLSv3-FTA/CCTV-10.m3u8' : null;
+        const url = ({
+            1: 'https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8',
+            10: 'https://cdn4.skygo.mn/live/disk1/CCTV-10/HLSv3-FTA/CCTV-10.m3u8'
+        })[number] || null;
         channels.push({ group: '央视', name: 'CCTV-' + number + ' ' + title, url, page: 'https://tv.cctv.com/live/cctv' + path + '/' });
         if (number === 5) channels.push({ group: '央视', name: 'CCTV-5+ 体育赛事', page: 'https://tv.cctv.com/live/cctv5plus/' });
     });
@@ -311,7 +321,7 @@
 
     async function verifyManifestAdvances(info, id, channel) {
         if (!info?.manifest || typeof fetch !== 'function') return null;
-        const delay = Math.min(12000, Math.max(4000, (info.manifest.targetDuration || 4) * 1500));
+        const delay = Math.min(35000, Math.max(4000, (info.manifest.targetDuration || 4) * 1500));
         await new Promise(resolve => setTimeout(resolve, delay));
         if (id !== generation) return null;
         const next = await readLiveManifest(info.manifest.url);
@@ -321,7 +331,12 @@
             next.mediaSequence > info.manifest.mediaSequence;
         const segmentChanged = next.lastSegment && info.manifest.lastSegment &&
             next.lastSegment !== info.manifest.lastSegment;
-        if (next.mediaSequence !== null && info.manifest.mediaSequence !== null) return sequenceChanged;
+        if (next.mediaSequence !== null && info.manifest.mediaSequence !== null) {
+            if (next.mediaSequence<info.manifest.mediaSequence) return false;
+            // 追加式清单可以保持相同的起始序号，节目时间仍须向前。
+            return sequenceChanged || Boolean(segmentChanged && next.liveEdge!==null &&
+                info.manifest.liveEdge!==null && next.liveEdge>info.manifest.liveEdge);
+        }
         return Boolean(segmentChanged);
     }
 
@@ -527,7 +542,7 @@
             else badge.textContent = channel.group === '卫视' ? '待验证' : channel.group;
             if (channel.uhd) badge.className = 'uhd';
             const check = extra?.label(channel);
-            if (check && !external) badge.textContent = check;
+            if (check && !external && !channel.liveState) badge.textContent = check;
             row.append(number, (extra?.favorite(channel) ? '★ ' : '') + channel.name, badge);
             list.append(row);
         });

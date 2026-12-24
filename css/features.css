@@ -100,6 +100,31 @@ body .action-primary, .feature-dialog button.action-primary {
     .feature-dialog .setting-line input[type=checkbox] { width:16px; height:16px; vertical-align:middle; }
 }
 .cinema-dialog { width:min(735px,94vw); }
+.catalog-links { display:flex; flex-wrap:wrap; align-items:center; gap:10px 26px; padding:3px 8px 15px; margin-bottom:17px; border-bottom:1px solid var(--line); }
+.catalog-links button { font-size:15px; font-weight:600; color:var(--ink); }
+.catalog-links button:last-child { margin-left:auto; color:var(--accent); }
+.catalog-links button:hover,.catalog-entry button:hover,.catalog-entry a:hover { color:var(--accent); text-decoration:underline; text-underline-offset:4px; }
+.catalog-dialog section { display:flex; flex-direction:column; max-height:calc(88dvh - 68px); gap:8px; }
+.catalog-dialog .feature-tabs { flex-shrink:0; margin-bottom:0; justify-content:space-between; padding-bottom:0; }
+.catalog-dialog .feature-tabs button { padding-inline:4px; }
+.catalog-dialog .cinema-query button { color:white; }
+html[data-theme=dark] .catalog-dialog .cinema-query button { color:#102824; }
+.catalog-filters { display:flex; gap:8px; }
+.catalog-filters select { flex:1; padding:6px; color:var(--ink); background:var(--sheet,#fff); border:1px solid var(--line); border-radius:5px; font-size:14px; }
+.catalog-list { min-height:90px; height:48dvh; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
+.catalog-entry { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding:10px 3px; }
+.catalog-entry > :first-child { color:var(--ink); font-weight:600; flex:1; text-align:left; overflow-wrap:anywhere; white-space:normal; line-height:1.55; font-size:15px; padding:0; }
+.catalog-entry > :last-child { color:var(--accent); font-size:13px; white-space:nowrap; }
+.catalog-entry span { pointer-events:none; }
+@media (max-width:550px) {
+    .catalog-links { gap:8px 14px; padding:0 4px 11px; margin-bottom:12px; }
+    .catalog-links button { font-size:14px; }
+    .catalog-dialog .feature-tabs { gap:7px; }
+}
+@media (max-height:520px) {
+    .catalog-dialog section { display:block; max-height:none; }
+    .catalog-list { height:auto; }
+}
 .cinema-dialog section { display:flex; flex-direction:column; max-height:calc(88dvh - 68px); }
 .cinema-dialog section > :not(.cinema-list) { flex-shrink:0; }
 .cinema-dialog .feature-tabs { flex-wrap:wrap; justify-content:space-between; margin:0 0 12px; padding:0; }
