@@ -13,7 +13,18 @@ const FilmCatalog = {
         {id:'LFWZNnrsF-E', name:'时间旅馆', year:'2026', resolution:'3838×2160', duration:5593, channel:'优酷电影'},
         {id:'4aYtQjpogSY', name:'梁祝传说', year:'2026', resolution:'3840×2160', duration:5103, channel:'优酷电影'},
         {id:'hnRtb4judqA', name:'黑金村传说', year:'2025', resolution:'3840×2160', duration:3976, channel:'优酷电影'},
-        {id:'gC_xmZ37-0g', name:'冰雪猴', year:'2026', resolution:'3838×2160', duration:3747, channel:'优酷电影'}
+        {id:'gC_xmZ37-0g', name:'冰雪猴', year:'2026', resolution:'3838×2160', duration:3747, channel:'优酷电影'},
+        {id:'wmECljBSzcU', name:'战无不胜', year:'2026', resolution:'3838×2160', duration:5415, channel:'优酷电影'},
+        {id:'wkHXjXqTbD8', name:'斩毒行动', year:'2026', resolution:'3838×2160', duration:5429, channel:'优酷电影'},
+        {id:'q50OED60kLE', name:'断魂剑', year:'2026', resolution:'3838×2160', duration:5239, channel:'优酷电影'},
+        {id:'DOc56r5e1Zo', name:'八面埋伏', year:'2026', resolution:'3838×2160', duration:4822, channel:'优酷电影'},
+        {id:'caF4wncoI3o', name:'雷霆营救', year:'2025', resolution:'3838×2160', duration:4453, channel:'优酷电影'},
+        {id:'y8ey3AADpe0', name:'一起过家家', year:'2025', resolution:'3838×2160', duration:6020, channel:'优酷电影'},
+        {id:'iEizVVA1DWk', name:'绝命狙击', year:'2024', resolution:'3840×2160', duration:5218, channel:'优酷电影'},
+        {id:'zeR3VewT4Fo', name:'狙击精英之纳米危机', year:'2024', resolution:'3840×2160', duration:4936, channel:'优酷电影'},
+        {id:'mIxdSpu-3d0', name:'铁血女枪手', year:'2024', resolution:'3840×2160', duration:4326, channel:'优酷电影'},
+        {id:'1eCcmqez6Jo', name:'关中诡事之雾隐藏棺', year:'2024', resolution:'3840×2160', duration:4424, channel:'优酷电影'},
+        {id:'-GRC1QyQ5qE', name:'除恶：飞车党', year:'2023', resolution:'3838×2160', duration:5418, channel:'优酷电影'}
     ].map(film => ({...film, source:'youtube', type:'YouTube'})),
     discs: [
         {

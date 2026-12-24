@@ -1113,7 +1113,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
 }
 
 // 直接进入播放页，保留当前搜索地址。
-function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
+function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '', requestedSize) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -1133,6 +1133,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
         title: vod_name || '',
         returnUrl: encodeURIComponent(currentPath)
     });
+    if (requestedSize) params.set('quality', requestedSize);
 
     // 保存当前状态到localStorage
     try {

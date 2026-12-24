@@ -105,6 +105,8 @@ test('质量标签与实际分辨率分开，蓝光声明不会冒充 4K',()=>{
     const {tab}=page();
     assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'示例电影 BluRay 1080p DTS-HD'})),['BD','无损音频']);
     assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'示例电影 Remux HDR 4K'})),['BDRemux','HDR','4K']);
+    assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'我的24K氪金神眼'})),[]);
+    assert.deepEqual(Array.from(tab.getQualityTags({vod_name:'2024KBS演技大赏'})),[]);
     assert.deepEqual(Array.from(tab.getQualityTags({qualityTags:['公开授权','原始/高码率候选']})),['公开授权','原始/高码率候选']);
 });
 
@@ -186,19 +188,19 @@ test('电影片库按片名和年份合并各版本，4K 与无损音轨检索�
     const blu=catalog.filter(f=>f.group==='蓝光');
     const versions=rows=>rows.flatMap(f=>[f,...f.variants]);
     const ids=rows=>new Set(versions(rows).map(v=>v.id));
-    assert.equal(all.length,69);
+    assert.equal(all.length,80);
     assert.equal(new Set(all.map(f=>f.name+f.year)).size,all.length);
-    assert.equal(ids(all).size,77);
+    assert.equal(ids(all).size,88);
     assert.ok(versions(all).every(f=>['archive','youtube'].includes(f.source) && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
     assert.equal(blu.length,35);
     assert.equal(blu.filter(f=>versions([f]).some(v=>v.lossless)).length,22);
     const lossless=await run("searchByAPIAndKeyWord('archive','蓝光无损')");
     assert.deepEqual(new Set(lossless.map(f=>f.vod_id)),new Set(versions(blu).filter(v=>v.lossless).map(v=>v.id)));
     const narrow=catalog.filter(f=>f.group==='2160p');
-    assert.equal(narrow.length,23);
+    assert.equal(narrow.length,30);
     assert.ok(narrow.every(f=>parseInt(f.files,10)<3840 && f.files.includes('×2160')));
     const uhd=catalog.filter(f=>f.group==='4K');
-    assert.equal(uhd.length,23);
+    assert.equal(uhd.length,27);
     assert.ok(versions(uhd).every(f=>parseInt(f.files,10)>=3840));
     assert.equal(versions(uhd).filter(f=>f.lossless && f.files.startsWith('3840×2160')).length,8);
     const found=[...await run("searchByAPIAndKeyWord('archive','4K电影')"),
@@ -218,7 +220,8 @@ test('精选电影可离线按片名搜索，备用线路不重复计数，嵌�
     const {tab,run}=page();
     const sources=tab.window.QualitySources;
     const all=sources.originals().filter(v=>v.group==='全部');
-    const titles=['抓娃娃','好东西','飞驰人生2','火锅艺术家','龙骨遗冢','生还','洛桑的家事','缉毒使命','时间旅馆','梁祝传说','黑金村传说','冰雪猴'];
+    const titles=['抓娃娃','好东西','飞驰人生2','火锅艺术家','龙骨遗冢','生还','洛桑的家事','缉毒使命','时间旅馆','梁祝传说','黑金村传说','冰雪猴',
+        '战无不胜','斩毒行动','断魂剑','八面埋伏','雷霆营救','一起过家家','绝命狙击','狙击精英之纳米危机','铁血女枪手','关中诡事之雾隐藏棺','除恶：飞车党'];
     assert.deepEqual(Array.from(all.slice(0,titles.length),v=>v.name),titles);
     const ids=new Set();
     for (const name of titles) {
@@ -241,7 +244,7 @@ test('精选电影可离线按片名搜索，备用线路不重复计数，嵌�
         assert.equal((await sources.search('youtube',word)).length,0);
     }
     assert.equal((await sources.search('youtube','2160p'))[0].vod_name,'抓娃娃');
-    assert.equal((await sources.search('youtube','4K')).length,8);
+    assert.equal((await sources.search('youtube','4K')).length,12);
     for (const id of ['https://example.org','qE6wok22soI?url=x','unknown']) {
         assert.equal(sources.youtubeFilm(id),undefined);
         await assert.rejects(sources.detail('youtube',id),/片库/);

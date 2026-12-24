@@ -427,85 +427,170 @@ function showSourceChoices(film) {
     id('openManager').onclick=()=>manage('点播检测');
     id('openCinema').onclick=id('openOriginals').onclick=()=>{
         window.ensurePasswordProtection();
-        const { modal, content } = featureDialog('蓝光与 4K 电影');
+        const {modal,content}=featureDialog('蓝光与 4K 电影');
         modal.classList.add('cinema-dialog');
-        modal.addEventListener('close', () => {
-            if (location.hash === '#cinema') history.replaceState(history.state, '', location.pathname + location.search);
-        }, {once:true});
-        const nav = element('nav',undefined,'feature-tabs');
+        let active=location.hash==='#cinema-4k'?'4K':'全部';
+        let films,job;
+        const controller=new AbortController();
+        modal.addEventListener('close',()=>{
+            controller.abort();
+            job?.abort();
+            if (['#cinema','#cinema-4k'].includes(location.hash)) history.replaceState(history.state,'',location.pathname+location.search);
+        },{once:true});
+        const nav=element('nav',undefined,'feature-tabs');
         nav.setAttribute('aria-label','电影版本');
-        const list = element('div',undefined,'cinema-list');
-        const films = QualitySources.originals();
-        const search = element('input');
-        search.type = 'search';
-        search.placeholder = '搜索片名、年份或音轨';
+        const list=element('div',undefined,'cinema-list');
+        const searchBar=element('div',undefined,'cinema-query');
+        const search=element('input');
+        search.type='search';
+        search.placeholder='搜片名、年份或音轨';
         search.setAttribute('aria-label',search.placeholder);
-        const controls = element('div',undefined,'cinema-filters');
-        const hint = element('p',undefined,'feature-help');
-        hint.setAttribute('aria-live','polite');
-        const filter = element('label');
-        const lossless = element('input');
-        lossless.type = 'checkbox';
+        const scan=button('查找超高清',async()=>{
+            if (job) return job.abort();
+            job=new AbortController();
+            scan.textContent='停止查找';
+            search.disabled=true;
+            try {
+                await Cinema.scan(selectedAPIs,search.value,job.signal,text=>{notice.textContent=text;},genre.value);
+                if (job.signal.aborted) notice.textContent='已停止，已确认的版本会保留 7 天。';
+            } catch { notice.textContent='查询未完成，请稍后重试。'; }
+            finally {
+                job=null;
+                scan.textContent='查找超高清';
+                search.disabled=false;
+                if (modal.open) reload();
+            }
+        });
+        scan.title='从已选点播源查找超高清电影，最多静音试播 12 条。输入完整片名可指定影片。';
+        const notice=element('p','','feature-help cinema-notice');
+        notice.setAttribute('role','status');
+        searchBar.append(search,scan);
+        const selectors=element('div',undefined,'cinema-selectors');
+        function selector(name) {
+            const select=element('select');
+            select.setAttribute('aria-label',name);
+            select.onchange=render;
+            selectors.append(select);
+            return select;
+        }
+        const year=selector('年份'), area=selector('地区'), genre=selector('类型'), sort=selector('排序');
+        sort.append(new Option('最新优先','new'),new Option('最早优先','old'),new Option('默认顺序',''));
+        const controls=element('div',undefined,'cinema-filters');
+        const count=element('span');
+        count.setAttribute('aria-live','polite');
+        const filter=element('label');
+        const lossless=element('input');
+        lossless.type='checkbox';
+        lossless.onchange=render;
         filter.append(lossless,'仅无损音轨');
-        controls.append(hint,filter);
-        const groups = ['全部','4K','蓝光','2160p','短片','原始文件'];
-        const notes = {
-            '全部':'YouTube 影片可直接在站内播放。',
-            '4K':'宽度 ≥ 3840 像素，升频版已标注。',
+        const reset=button('重置',()=>{
+            search.value=year.value=area.value=genre.value='';
+            lossless.checked=false;
+            sort.value='new';
+            if (!job) notice.textContent='';
+            render();
+        });
+        controls.append(count,filter,reset);
+        const notes={
+            '全部':'已确认的超高清版本自动收录在本机，保留 7 天。',
+            '4K':'画面宽度至少 3840 像素，升频版另有标注。',
             '蓝光':'无损音轨包括 FLAC、LPCM 和 DTS-HD MA。',
-            '2160p':'画面高度为 2160 像素，保留原画幅，宽度小于 3840 像素。',
-            '短片':'Blender 开放电影短片，单独列出。',
+            '2160p':'高度 2160 像素，宽度小于 3840 像素。',
+            '短片':'Blender 开放电影短片。',
             '原始文件':'ISO 镜像和压缩包需下载后打开。'
         };
-        let active = '全部';
-        content.append(search,nav,controls,list);
+        const tip=element('p',undefined,'feature-help');
+        const clear=button('清除本机实测',()=>{
+            Cinema.clear();
+            notice.textContent='已清除本机实测记录。';
+            reload();
+        });
+        const footer=element('div',undefined,'cinema-footer');
+        footer.append(tip,clear);
+        content.append(nav,searchBar,notice,selectors,controls,list,footer);
+
+        async function playLocal(v,open) {
+            open.disabled=true;
+            notice.textContent='正在核对片源和实际播放尺寸…';
+            const hit={vod_id:v.id,vod_name:v.name,vod_year:v.year,source_code:v.source,
+                type_name:'电影',vod_area:v.areas.join('/'),vod_class:v.genres.join('/')};
+            try {
+                const result=await SourceTrial.testFilm(hit,controller.signal,undefined,true);
+                if (!modal.open) return;
+                if (!result || Cinema.quality(result)!==Cinema.quality(v)) {
+                    notice.textContent='这个版本暂时无法按原画质播放，请换一个版本。';
+                    return;
+                }
+                FilmInfo.save(v.source,v.id,result.data.videoInfo,hit);
+                currentEpisodes=result.data.episodes;
+                playVideo(result.url,v.name,v.source,0,v.id,result.width+'x'+result.height);
+            } catch { notice.textContent='片源暂时不可用，请稍后重试。'; }
+            finally { open.disabled=false; }
+        }
         function filmRow(film) {
-            const row = element('div',undefined,'choice-row');
-            const versions = element('div');
-            for (const version of [film,...(film.variants || [])]) {
-                const open = button(version === film ? film.name : '', () => {
-                    if (version.source !== 'youtube') modal.close();
+            const row=element('div',undefined,'choice-row');
+            const versions=element('div');
+            for (const v of [film,...film.variants]) {
+                const open=button(v===film?film.name:'',()=>{
+                    if (v.local) return playLocal(v,open);
+                    if (v.source!=='youtube') modal.close();
                     if (id('settingsPanel').classList.contains('show')) toggleSettings();
-                    showDetails(version.id, film.name, version.source);
+                    showDetails(v.id,film.name,v.source);
                 });
-                if (film.year && version === film) open.append(element('span',film.year));
-                const label = element('small',version.files);
-                open.setAttribute('aria-label',film.name + ' ' + version.files);
-                open.append(label);
+                if (v===film && v.year) {
+                    open.append(element('span',[v.year,v.areas[0],v.genres.slice(0,2).join(' / ')].filter(Boolean).join(' · ')));
+                }
+                open.setAttribute('aria-label',film.name+' '+v.files);
+                open.append(element('small',v.files));
                 versions.append(open);
             }
             row.append(versions);
             return row;
         }
-        const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[\s’'《》-]/g,'');
         function render() {
-            const term = normalize(search.value);
-            filter.hidden = !['全部','4K','蓝光'].includes(active);
-            const onlyLossless = !filter.hidden && lossless.checked;
-            const items = [];
-            for (const film of films) {
-                if (film.group !== active) continue;
-                const [first,...variants] = [film,...(film.variants || [])].filter(v =>
-                    (!onlyLossless || v.lossless) && (!term || [v.name,v.year,v.files,...(v.terms || [])]
-                        .some(value => value && normalize(value).includes(term))));
-                if (first) items.push({...first,variants});
-            }
-            hint.textContent = term || onlyLossless ? '找到 ' + items.length + ' 部' : notes[active];
+            const long=['全部','4K','2160p','蓝光'].includes(active);
+            selectors.hidden=!long;
+            filter.hidden=!long || active==='2160p';
+            scan.hidden=!long && !job;
+            const items=Cinema.select(films,{group:active,query:search.value,lossless:!filter.hidden && lossless.checked,
+                year:long&&year.value,area:long&&area.value,genre:long&&genre.value,sort:long&&sort.value});
+            count.textContent=items.length+' 部 · '+items.reduce((n,item)=>n+item.variants.length+1,0)+' 个版本';
+            tip.textContent=notes[active];
             list.replaceChildren(...items.map(filmRow));
-            list.scrollTop = 0;
+            if (!items.length) list.append(element('p','当前条件下没有匹配的影片，试试重置筛选。','cinema-empty'));
+            list.scrollTop=0;
         }
-        search.oninput = render;
-        lossless.onchange = render;
-        for (const group of groups) {
-            const items = films.filter(f => f.group === group);
-            const tab = button(group+' · '+items.length, () => {
-                active = group;
-                for (const b of nav.children) b.setAttribute('aria-pressed',String(tab===b));
-                render();
-            });
-            nav.append(tab);
+        function reload() {
+            films=Cinema.catalog(selectedAPIs);
+            const versions=films.filter(f=>f.group==='全部').flatMap(f=>[f,...f.variants]);
+            function options(select,name,values) {
+                const previous=select.value;
+                const choices=[...new Set(values.filter(Boolean))];
+                select.replaceChildren(new Option('全部'+name,''),...choices.map(v=>new Option(v,v)));
+                if (choices.includes(previous)) select.value=previous;
+            }
+            options(year,'年份',versions.map(f=>f.year).sort().reverse());
+            options(area,'地区',versions.flatMap(f=>f.areas));
+            options(genre,'类型',versions.flatMap(f=>f.genres));
+            clear.hidden=!versions.some(v=>v.local);
+            nav.replaceChildren();
+            for (const group of Cinema.groups) {
+                const total=films.filter(f=>f.group===group).length;
+                const tab=button(group+' · '+total,()=>{
+                    active=group;
+                    for (const b of nav.children) b.setAttribute('aria-pressed',String(tab===b));
+                    render();
+                });
+                tab.setAttribute('aria-pressed',String(active===group));
+                nav.append(tab);
+            }
+            render();
         }
-        nav.children[groups.indexOf(active)].click();
+        search.oninput=()=>{
+            notice.textContent='';
+            render();
+        };
+        reload();
     };
     id('liveManage').onclick=()=>manage('订阅与直播');
     id('historySearch').oninput=()=>loadViewingHistory();

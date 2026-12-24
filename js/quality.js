@@ -164,8 +164,9 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                     if (!options.verify && hls.levels.length > 1 && levels.length) {
                         return finish(options.allLevels ? {...levels[0], levels} : levels[0]);
                     }
-                    if (options.target && hls.levels.length > 1 && levels.length) {
-                        const index = hls.levels.findIndex(l => l.width === options.target.width && l.height === options.target.height);
+                    const target = options.target || (options.preferUhd && levels.find(l=>l.width>=3840 || l.height===2160));
+                    if (target && hls.levels.length > 1 && levels.length) {
+                        const index = hls.levels.findIndex(l => l.width === target.width && l.height === target.height);
                         if (index < 0) return cancel();
                         hls.startLevel = index;
                         hls.loadLevel = index;

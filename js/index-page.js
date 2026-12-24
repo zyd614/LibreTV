@@ -22,14 +22,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 片库分享链接与首页共用密码和首次确认流程。
     function openCinemaLink() {
-        if (location.hash !== '#cinema' || !localStorage.getItem('hasSeenDisclaimer') ||
+        if (!['#cinema','#cinema-4k'].includes(location.hash) || !localStorage.getItem('hasSeenDisclaimer') ||
             !window.isPasswordVerified() || window.isPasswordRequired() || document.querySelector('.cinema-dialog[open]')) return;
         document.getElementById('openCinema').click();
     }
     window.addEventListener('hashchange', openCinemaLink);
     document.addEventListener('passwordVerified', openCinemaLink);
     document.getElementById('acceptDisclaimerBtn').addEventListener('click', openCinemaLink);
-    if (location.hash === '#cinema') return openCinemaLink();
+    if (['#cinema','#cinema-4k'].includes(location.hash)) return openCinemaLink();
 
     // 分享的搜索链接等验证和首次确认完成后再执行。
     const keyword = searchQueryFromUrl();

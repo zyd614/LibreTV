@@ -47,7 +47,7 @@ const SourceTrial = (() => {
     }
     function order(a,b) { return cost(a)-cost(b); }
 
-    async function testFilm(hit, signal, candidate) {
+    async function testFilm(hit, signal, candidate, findUhd=false) {
         const key=hit.source_code;
         if (signal.aborted || API_SITES[key]?.embedded || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const film={title:hit.vod_name,year:hit.vod_year,matches:[hit],preview:true};
@@ -58,11 +58,13 @@ const SourceTrial = (() => {
             if (signal.aborted) return;
             if (candidate && !Library.web(entry.url)) continue;
             const actual=await probeDecodedResolution(entry.url,8500,signal,{
-                directOnly:true,verify:true,sample:true,crossOrigin:true
+                directOnly:true,verify:true,sample:true,crossOrigin:true,preferUhd:findUhd
             });
             if (signal.aborted) return;
             if (!actual.playing || !Number.isFinite(actual.duration) || actual.duration<60) continue;
-            return {...entry,...actual};
+            const trial={...entry,...actual};
+            if (!candidate && typeof Cinema !== 'undefined') trial.saved=Cinema.capture(trial);
+            if (!findUhd || (Cinema.quality(trial) && trial.duration>=3600 && trial.data.episodes.length===1)) return trial;
         }
     }
 

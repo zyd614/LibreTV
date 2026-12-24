@@ -20,7 +20,7 @@ function getQualityTags(item = {}) {
     add('WEB-DL', /(?:web[- ]?dl|web\.?rip)/i);
     add('HDR', /(?:hdr10\+?|dolby[ -]?vision|杜比视界|\bhdr\b)/i);
     add('无损音频', /(?:truehd|dts[- .]?hd|flac|无损音频)/i);
-    add('4K', /(?:2160p?|4k|uhd|超高清)/i);
+    add('4K', /(?:^|[^0-9])(?:2160p?|4k)(?![0-9])|uhd|超高清/i);
     if (Array.isArray(item.qualityTags)) for (const tag of item.qualityTags) if (tag && !tags.includes(tag)) tags.push(String(tag));
     return tags.slice(0, 6);
 }
@@ -52,7 +52,7 @@ function compareSearchResults(a, b) {
         a.source_name.localeCompare(b.source_name, 'zh-CN');
 }
 
-async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
+async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } = {}) {
     if (signal?.aborted) return [];
     const results = [];
     const seenIds = new Set();
@@ -124,6 +124,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage } = {}) {
         if (!signal?.aborted && onPage) window.TVSettings?.record(apiId, answered, Date.now() - started);
         clearTimeout(timeoutId);
         signal?.removeEventListener('abort', cancel);
+        if (!signal?.aborted) onStatus?.(answered);
     }
     return results;
 }

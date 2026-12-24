@@ -694,7 +694,22 @@ function initPlayer(videoUrl) {
     });
 
     const observations = new AbortController();
-    SourceTrial.observe(art.video, params.get('source_code') || params.get('source'), observations.signal);
+    const sourceKey = params.get('source_code') || params.get('source');
+    SourceTrial.observe(art.video, sourceKey, observations.signal);
+    if (Cinema.source(sourceKey) && currentEpisodes.length===1 && params.get('id')) {
+        const video=art.video;
+        const collect=()=>{
+            if (video.paused || video.seeking || video.currentTime<1) return;
+            const actual={width:video.videoWidth,height:video.videoHeight,duration:video.duration,playing:true};
+            if (!Cinema.quality(actual)) return;
+            const info=currentFilmInfo();
+            if (!info.type) return;
+            Cinema.remember({source_code:sourceKey,vod_id:params.get('id'),vod_name:currentVideoTitle,
+                type_name:info.type,vod_year:info.year,vod_area:info.area,vod_remarks:info.remarks},currentEpisodes.length,actual);
+            video.removeEventListener('timeupdate',collect);
+        };
+        video.addEventListener('timeupdate',collect,{signal:observations.signal});
+    }
     art.on('destroy', () => observations.abort());
 
     // 原生 MP4/WebM 不经过 customType，直接监听解码尺寸以显示实际分辨率。
