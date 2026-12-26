@@ -299,6 +299,11 @@ body #passwordModal { z-index: 10000; background: var(--screen); }
 body #passwordModal > div, body #modal > div { background: var(--panel); border-color: var(--rule); box-shadow: none; }
 #passwordSubmitBtn { background: #17765e; }
 .retry-source { margin-top: 18px; }
+.retry-actions { display:flex; gap:12px; }
+#recoveryControls:not([hidden]) { display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; margin-top:12px; color:var(--muted); font-size:13px; }
+#recoveryControls label { display:flex; gap:7px; align-items:center; cursor:pointer; }
+#autoSwitchSource { accent-color:var(--accent); width:15px; height:15px; }
+#recoveryStatus { color:var(--accent); }
 #player-loading {
     gap: 8px;
     pointer-events: none;
@@ -341,7 +346,7 @@ body #passwordModal > div, body #modal > div { background: var(--panel); border-
     #homeButton svg { width: 27px; }
     #copyVideo span { display: none; }
     #qualityControl { font-size: 0; gap: 0; }
-    #qualitySelect { font-size: 13px; max-width: 118px; }
+    #qualitySelect { font-size: 13px; max-width: 168px; }
     .screen-tools { gap: 10px; }
     #qualityResolution { font-size: 12px; }
     #filmCover { max-width: 75px; }

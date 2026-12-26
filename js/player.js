@@ -93,6 +93,13 @@ let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
 let releaseQuality = null;
+let recovery;
+const autoSwitch = document.getElementById('autoSwitchSource');
+autoSwitch.checked = localStorage.getItem('autoSwitchSource') !== 'false';
+autoSwitch.onchange = () => {
+    try { localStorage.setItem('autoSwitchSource',String(autoSwitch.checked)); } catch {}
+    recovery?.recheck();
+};
 let playerGeneration = 0;
 const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function')
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
@@ -302,7 +309,7 @@ function handleKeyboardShortcuts(e) {
 
     // Alt + 左箭头 = 上一集
     if (e.altKey && e.key === 'ArrowLeft') {
-        if (currentEpisodeIndex > 0) {
+        if (adjacentEpisode(-1)>=0) {
             playPreviousEpisode();
             showShortcutHint('上一集', 'left');
             e.preventDefault();
@@ -311,7 +318,7 @@ function handleKeyboardShortcuts(e) {
 
     // Alt + 右箭头 = 下一集
     if (e.altKey && e.key === 'ArrowRight') {
-        if (currentEpisodeIndex < currentEpisodes.length - 1) {
+        if (adjacentEpisode(1)>=0) {
             playNextEpisode();
             showShortcutHint('下一集', 'right');
             e.preventDefault();
@@ -444,6 +451,7 @@ function initPlayer(videoUrl) {
     }
     destroyFlv();
 
+    document.getElementById('recoveryControls').hidden=true;
     const controls = document.getElementById('discControls');
     controls.hidden = !disc;
     if (disc) {
@@ -474,14 +482,16 @@ function initPlayer(videoUrl) {
         maxBufferSize: 60 * 1000 * 1000,
         capLevelToPlayerSize: false,
         maxBufferHole: 0.5,
-        fragLoadingMaxRetry: 6,
-        fragLoadingMaxRetryTimeout: 64000,
+        fragLoadingMaxRetry: 2,
+        fragLoadingMaxRetryTimeout: 4000,
         fragLoadingRetryDelay: 1000,
-        manifestLoadingMaxRetry: 3,
+        manifestLoadingMaxRetry: 1,
         manifestLoadingRetryDelay: 1000,
-        levelLoadingMaxRetry: 4,
+        levelLoadingMaxRetry: 2,
         levelLoadingRetryDelay: 1000,
         startLevel: -1,
+        // 直接播放按初始带宽估算选中的首段，后续用实际下载速度调节。
+        testBandwidth: false,
         abrEwmaDefaultEstimate: 500000,
         abrBandWidthFactor: 0.95,
         abrBandWidthUpFactor: 0.7,
@@ -542,6 +552,8 @@ function initPlayer(videoUrl) {
                 });
             },
             m3u8: function (video, url) {
+                recovery?.destroy();
+                recovery=null;
                 releaseQuality?.();
                 currentHls?.destroy();
                 currentHls = null;
@@ -560,32 +572,8 @@ function initPlayer(videoUrl) {
                 releaseQuality = bindVideoQuality(video, hls, 'quality', 'preferredQualityHeight',
                     new URLSearchParams(location.search).get('quality'));
 
-                // 跟踪是否已经显示错误
-                let errorDisplayed = false;
-                // 跟踪是否有错误发生
-                let errorCount = 0;
-                // 跟踪视频是否开始播放
-                let playbackStarted = false;
-                // 跟踪视频是否出现bufferAppendError
-                let bufferAppendErrorCount = 0;
-
-                // 监听视频播放事件
-                video.addEventListener('playing', function () {
-                    playbackStarted = true;
-                    document.getElementById('player-loading').style.display = 'none';
-                    document.getElementById('error').style.display = 'none';
-                });
-
-                // 监听视频进度事件
-                video.addEventListener('timeupdate', function () {
-                    if (video.currentTime > 1) {
-                        // 视频进度超过1秒，隐藏错误（如果存在）
-                        document.getElementById('error').style.display = 'none';
-                    }
-                });
-
-                hls.loadSource(url);
-                hls.attachMedia(video);
+                recovery = monitorPlayback(video,hls,url);
+                document.getElementById('recoveryControls').hidden=false;
 
                 // enable airplay, from https://github.com/video-dev/hls.js/issues/5989
                 // 检查是否已存在source元素，如果存在则更新，不存在则创建
@@ -603,55 +591,15 @@ function initPlayer(videoUrl) {
 
                 hls.on(Hls.Events.MANIFEST_PARSED, function () {
                     video.play().catch(error => {
-                        if (error.name === 'NotAllowedError') {
+                        if (hls===currentHls && error.name === 'NotAllowedError') {
+                            recovery?.blocked();
                             document.getElementById('player-loading').style.display = 'none';
                         }
                     });
                 });
 
-                hls.on(Hls.Events.ERROR, function (event, data) {
-                    if (hls !== currentHls) return;
-                    if (data.fatal && data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
-                        showError('当前设备不支持此视频编码，请切换播放源或浏览器');
-                        return;
-                    }
-                    // 增加错误计数
-                    errorCount++;
-
-                    // 处理bufferAppendError
-                    if (data.details === 'bufferAppendError') {
-                        bufferAppendErrorCount++;
-                        // 如果视频已经开始播放，则忽略这个错误
-                        if (playbackStarted) {
-                            return;
-                        }
-
-                        // 如果出现多次bufferAppendError但视频未播放，尝试恢复
-                        if (bufferAppendErrorCount >= 3) {
-                            hls.recoverMediaError();
-                        }
-                    }
-
-                    // 如果是致命错误，且视频未播放
-                    if (data.fatal && !playbackStarted) {
-                        // 尝试恢复错误
-                        switch (data.type) {
-                            case Hls.ErrorTypes.NETWORK_ERROR:
-                                hls.startLoad();
-                                break;
-                            case Hls.ErrorTypes.MEDIA_ERROR:
-                                hls.recoverMediaError();
-                                break;
-                            default:
-                                // 仅在多次恢复尝试后显示错误
-                                if (errorCount > 3 && !errorDisplayed) {
-                                    errorDisplayed = true;
-                                    showError('视频加载失败，可能是格式不兼容或源不可用');
-                                }
-                                break;
-                        }
-                    }
-                });
+                hls.attachMedia(video);
+                hls.loadSource(url);
             },
             // FLV 直播或点播使用 mpegts.js，按需加载避免增加首屏体积。
             flv: function (video, url) {
@@ -754,6 +702,8 @@ function initPlayer(videoUrl) {
     }
 
     art.on('destroy', () => {
+        recovery?.destroy();
+        recovery=null;
         stopDisc?.();
         clearTimeout(hideTimer);
         document.removeEventListener('mouseout', handleMouseOut);
@@ -786,8 +736,15 @@ function initPlayer(videoUrl) {
     art.on('video:loadeddata', () => {
         document.getElementById('player-loading').style.display = 'none';
     });
+    art.on('video:playing', () => {
+        document.getElementById('error').style.display='none';
+    });
 
+    let restoredUrl;
     art.on('video:loadedmetadata', function() {
+        // 重连或恢复解码时可能再次收到元数据，不能跳回第一次打开页面的位置。
+        if (restoredUrl===currentVideoUrl) return;
+        restoredUrl=currentVideoUrl;
         WatchTools.attach(art.video);
         videoHasEnded = false; // 视频加载时重置结束标志
         // 优先使用URL传递的position参数
@@ -843,7 +800,7 @@ function initPlayer(videoUrl) {
     // 错误处理
     art.on('video:error', function (error) {
         // 如果正在切换视频，忽略错误
-        if (window.isSwitchingVideo) {
+        if (window.isSwitchingVideo || recovery || generation!==playerGeneration) {
             return;
         }
 
@@ -866,10 +823,11 @@ function initPlayer(videoUrl) {
         clearVideoProgress();
 
         // 如果自动播放下一集开启，且确实有下一集
-        if (autoplayEnabled && currentEpisodeIndex < currentEpisodes.length - 1) {
+        if (autoplayEnabled && adjacentEpisode(1)>=0) {
+            const endedUrl=currentVideoUrl;
             // 稍长延迟以确保所有事件处理完成
             setTimeout(() => {
-                // 确认不是因为用户拖拽导致的假结束事件
+                if (generation!==playerGeneration || endedUrl!==currentVideoUrl || !art.video.ended || !autoplayEnabled) return;
                 playNextEpisode();
                 videoHasEnded = false; // 重置标志
             }, 1000);
@@ -878,21 +836,16 @@ function initPlayer(videoUrl) {
         }
     });
 
-    // 添加双击全屏支持
-    art.on('video:playing', () => {
-        // 绑定双击事件到视频容器
-        if (art.video) {
-            art.video.addEventListener('dblclick', () => {
-                art.fullscreen = !art.fullscreen;
-                art.play();
-            });
-        }
-    });
+    // 同一实例从缓冲恢复时会多次触发 playing，只绑定一次。
+    art.video.addEventListener('dblclick', () => {
+        art.fullscreen = !art.fullscreen;
+        art.play();
+    }, {signal:observations.signal});
 
     // 加载耗时较长时提供换源提示。
     const pendingPlayer = art;
     setTimeout(function () {
-        if (pendingPlayer !== art) return;
+        if (pendingPlayer !== art || recovery) return;
         // 如果视频已经播放开始，则不显示错误
         if (art && art.video && art.video.currentTime > 0) {
             return;
@@ -935,10 +888,6 @@ class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
 
 // 显示错误
 function showError(message) {
-    // 在视频已经播放的情况下不显示错误
-    if (art && art.video && art.video.currentTime > 1) {
-        return;
-    }
     const loadingEl = document.getElementById('player-loading');
     if (loadingEl) loadingEl.style.display = 'none';
     const errorEl = document.getElementById('error');
@@ -968,7 +917,7 @@ function updateButtonStates() {
     const nextButton = document.getElementById('nextButton');
 
     // 处理上一集按钮
-    if (currentEpisodeIndex > 0) {
+    if (adjacentEpisode(-1)>=0) {
         prevButton.classList.remove('bg-gray-700', 'cursor-not-allowed');
         prevButton.classList.add('bg-[#222]', 'hover:bg-[#333]');
         prevButton.removeAttribute('disabled');
@@ -979,7 +928,7 @@ function updateButtonStates() {
     }
 
     // 处理下一集按钮
-    if (currentEpisodeIndex < currentEpisodes.length - 1) {
+    if (adjacentEpisode(1)>=0) {
         nextButton.classList.remove('bg-gray-700', 'cursor-not-allowed');
         nextButton.classList.add('bg-[#222]', 'hover:bg-[#333]');
         nextButton.removeAttribute('disabled');
@@ -1033,6 +982,8 @@ function playEpisode(index) {
         return;
     }
 
+    recovery?.destroy();
+    recovery=null;
     if (sourceSearch && !sourceSearch.signal.aborted) closeModal();
     // 保存当前播放进度（如果正在播放）
     if (art && art.video && !art.video.paused && !videoHasEnded) {
@@ -1070,6 +1021,7 @@ function playEpisode(index) {
     currentUrl.searchParams.set('url', url);
     currentUrl.searchParams.delete('position');
     currentUrl.searchParams.delete('quality');
+    currentUrl.searchParams.delete('autoFrom');
     window.history.replaceState({}, '', currentUrl.toString());
 
     if (isWebkit) {
@@ -1090,18 +1042,18 @@ function playEpisode(index) {
     setTimeout(() => saveToHistory(), 3000);
 }
 
+function adjacentEpisode(step) {
+    return SourceQuality.adjacent(currentFilmInfo().episodeNumbers,currentEpisodes.length,currentEpisodeIndex,step);
+}
+
 // 播放上一集
 function playPreviousEpisode() {
-    if (currentEpisodeIndex > 0) {
-        playEpisode(currentEpisodeIndex - 1);
-    }
+    playEpisode(adjacentEpisode(-1));
 }
 
 // 播放下一集
 function playNextEpisode() {
-    if (currentEpisodeIndex < currentEpisodes.length - 1) {
-        playEpisode(currentEpisodeIndex + 1);
-    }
+    playEpisode(adjacentEpisode(1));
 }
 
 // 复制播放链接
@@ -1583,7 +1535,94 @@ function renderResourceInfoBar() {
         API_SITES[source]?.name || custom?.name || source || '当前播放源';
 }
 
-// 只在打开面板后检测同片线路，关闭后中止未完成的请求。
+function playbackFilm() {
+    const params=new URLSearchParams(location.search);
+    const source=params.get('source_code') || params.get('source');
+    const meta=currentFilmInfo();
+    return {
+        title:currentVideoTitle, year:meta.year, index:currentEpisodeIndex, source, id:params.get('id'),
+        number:meta.episodeNumbers?.[currentEpisodeIndex], count:currentEpisodes.length,
+        url:currentVideoUrl, matches:meta.matches, multipleLines:meta.multipleLines,
+        kind:mediaKind({type_name:meta.type,source_code:source,vod_remarks:meta.remarks})
+    };
+}
+
+function resumePosition(position) {
+    if (position>0) return position;
+    const saved=Number(new URLSearchParams(location.search).get('position'));
+    if (saved>0 && Number.isFinite(saved)) return saved;
+    const progress=Library.read('videoProgress_'+getVideoId(),null);
+    return progress?.position>10 && progress.position<progress.duration-2 ? progress.position : 0;
+}
+
+function retryPlayback() {
+    const next=new URL(location.href);
+    const position=resumePosition(art?.video?.currentTime);
+    if (position>0) {
+        next.searchParams.set('position',position);
+        if (!next.searchParams.has('quality')) next.searchParams.set('quality','auto');
+    }
+    next.searchParams.delete('autoFrom');
+    saveCurrentProgress();
+    if (next.href===location.href) location.reload();
+    else location.replace(next.href);
+}
+
+function switchToSource(film,entry,position,target,visited) {
+    if (film.url!==currentVideoUrl || film.index!==currentEpisodeIndex) return;
+    const destination=new URL(SourceQuality.destination(location.href,film.title,entry,position,target));
+    if (visited) destination.searchParams.set('autoFrom',[...visited,film.source].join(','));
+    saveCurrentProgress();
+    FilmInfo.save(entry.key,entry.hit.vod_id,entry.data.videoInfo || {},{...entry.hit,alternatives:film.matches});
+    try {
+        localStorage.setItem('currentVideoTitle',film.title);
+        localStorage.setItem('currentEpisodes',JSON.stringify(entry.data.episodes));
+        localStorage.setItem('currentEpisodeIndex',entry.index);
+        localStorage.setItem('currentSourceCode',entry.key);
+        localStorage.setItem('lastPlayTime',Date.now());
+    } catch {}
+    recovery?.destroy();
+    recovery=null;
+    closeModal();
+    location.replace(destination.href);
+}
+
+function monitorPlayback(video,hls,url) {
+    const visited=(new URLSearchParams(location.search).get('autoFrom')||'').split(',').filter(Boolean);
+    const loading=document.getElementById('player-loading');
+    const state=document.getElementById('recoveryStatus');
+    const status=text=>{
+        state.textContent=text;
+        if (loading.style.display!=='none' && loading.lastElementChild) {
+            loading.lastElementChild.textContent=text || '正在加载视频…';
+        }
+    };
+    return PlaybackRecovery.watch({
+        video,hls,url,status,
+        enabled:()=>autoSwitch.checked,
+        busy:()=>hls!==currentHls || url!==currentVideoUrl || Boolean(sourceSearch && !sourceSearch.signal.aborted),
+        failure:message=>{
+            if (message) return showError(message);
+            loading.style.display='none';
+            document.getElementById('error').style.display='none';
+        },
+        async find(signal,{duration,position}) {
+            const film=playbackFilm();
+            const keys=PlaybackRecovery.candidates(film,TVSettings.active(selectedAPIs),visited);
+            const at=resumePosition(position);
+            return PlaybackRecovery.find(keys,film,signal,async (entry,task)=>{
+                const actual=await probeDecodedResolution(entry.url,6000,task,{
+                    directOnly:true,verify:true,sample:true,crossOrigin:!usesNativeVideo(entry.url),
+                    loader:adFilteringEnabled ? CustomHlsJsLoader : undefined
+                });
+                return actual.playing && SourceQuality.compatibleDuration(duration,actual.duration,at);
+            });
+        },
+        switchTo:(entry,position)=>switchToSource(playbackFilm(),entry,resumePosition(position),null,visited)
+    });
+}
+
+// 用户打开面板后才进行完整扫描，关闭后中止未完成的请求。
 let sourceSearch;
 let qualityCache;
 
@@ -1600,21 +1639,17 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
     sourceSearch?.abort();
     sourceSearch = new AbortController();
     const {signal} = sourceSearch;
-    const params = new URLSearchParams(location.search);
-    const source = params.get('source_code') || params.get('source');
-    const meta = currentFilmInfo();
-    const film = {
-        title:currentVideoTitle, year:meta.year, index:currentEpisodeIndex, source, id:params.get('id'),
-        number:meta.episodeNumbers?.[currentEpisodeIndex], count:currentEpisodes.length,
-        url:currentVideoUrl, matches:meta.matches
-    };
+    const film=playbackFilm();
+    const {source}=film;
+    recovery?.recheck();
+    signal.addEventListener('abort',()=>recovery?.recheck(),{once:true});
     const byId = id => document.getElementById(id);
     const modal = byId('modal');
     const state = byId('qualityStatus');
     const list = Library.element('div', undefined, 'switch-list');
     const stale = () => signal.aborted || modal.classList.contains('hidden') ||
         film.url !== currentVideoUrl || film.index !== currentEpisodeIndex;
-    const sources = TVSettings.active(selectedAPIs).filter(key => (key !== source || meta.multipleLines) &&
+    const sources = TVSettings.active(selectedAPIs).filter(key => (key !== source || film.multipleLines) &&
         (API_SITES[key] || /^custom_\d+$/.test(key)));
     const known = new Set(film.matches?.map(item => item.source_code));
     sources.sort((a,b) => Number(known.has(b)) - Number(known.has(a)));
@@ -1632,11 +1667,24 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
     byId('bySource').onclick = () => changeView('source');
     byId('refreshQuality').onclick = () => showSwitchResourceModal(view, true);
     const updateCurrent = () => {
-        byId('qualityNow').textContent = ['正在播放', byId('playingSourceName').textContent,
-            byId('qualityResolution').textContent].filter(Boolean).join(' · ');
+        const video=art?.video;
+        const size=formatVideoResolution(video?.videoWidth,video?.videoHeight);
+        const text=[byId('playingSourceName').textContent,size?'实际 '+size:'等待画面'];
+        if (video && size) {
+            const ranges=video.buffered;
+            for (let i=0;i<ranges.length;i++) {
+                if (ranges.start(i)<=video.currentTime && video.currentTime<ranges.end(i)) {
+                    text.push('已缓冲 '+Math.floor(ranges.end(i)-video.currentTime)+' 秒');
+                    break;
+                }
+            }
+        }
+        const label=text.join(' · ');
+        if (byId('qualityNow').textContent!==label) byId('qualityNow').textContent=label;
     };
     updateCurrent();
-    art?.video?.addEventListener('resize', updateCurrent, {signal});
+    for (const event of ['loadeddata','resize','progress','timeupdate'])
+        art?.video?.addEventListener(event,updateCurrent,{signal});
 
     function changeView(next) {
         if (checking) return;
@@ -1661,13 +1709,14 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
         if (view === 'quality') {
             for (const {width,height,options} of groups) {
                 const target = {width,height};
-                const hint = options.length > 1 ? options.length+' 条线路 · 自动择源' : options[0].name;
+                const hint = (options.length > 1 ? options.length+' 条线路' : options[0].name) +
+                    (options.some(o=>o.decoded) ? ' · 实测' : ' · 清单标注');
                 row(SourceQuality.label(target), hint, () => select(options, target));
             }
         } else {
             for (const entry of entries.slice().sort(SourceTrial.order)) {
                 const dims = entry.levels.map(SourceQuality.size).join(' / ');
-                const hint = entry.failed ? '校验失败' : dims ? dims+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
+                const hint = entry.failed ? '校验失败' : dims ? dims+(entry.decoded?' · 实测':' · 清单标注')+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
                 row(entry.name, hint, () => select([entry]), entry.failed);
             }
         }
@@ -1705,20 +1754,7 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
             render();
             return;
         }
-        const {entry} = verified;
-        const position = art?.video?.currentTime || 0;
-        const destination = SourceQuality.destination(location.href, film.title, entry, position, target);
-        saveCurrentProgress();
-        FilmInfo.save(entry.key, entry.hit.vod_id, entry.data.videoInfo || {}, {...entry.hit, alternatives:film.matches});
-        try {
-            localStorage.setItem('currentVideoTitle', film.title);
-            localStorage.setItem('currentEpisodes', JSON.stringify(entry.data.episodes));
-            localStorage.setItem('currentEpisodeIndex', entry.index);
-            localStorage.setItem('currentSourceCode', entry.key);
-            localStorage.setItem('lastPlayTime', Date.now());
-        } catch {}
-        closeModal();
-        location.replace(destination);
+        switchToSource(film,verified.entry,art?.video?.currentTime || 0,target);
     }
 
     changeView(view);

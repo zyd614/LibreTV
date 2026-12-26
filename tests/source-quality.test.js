@@ -17,14 +17,38 @@ const uhd = {width:3840, height:2160};
 const hit = {source_code:'a', vod_id:'123', vod_name:'测试片', vod_year:'2025'};
 const film = {title:'测试片', year:'2025', count:3, index:1, number:2, matches:[hit]};
 
+test('实测像素与清单标注分开，同尺寸多码率只列一次',async()=>{
+    const {api,tab}=setup();
+    tab.probeDecodedResolution=async()=>({levels:[full,hd,hd,{width:0,height:0}]});
+    const declared=await api.measure({url:'a'});
+    assert.equal(declared.decoded,false);
+    assert.deepEqual(Array.from(declared.levels,api.size),['1920×1080','1280×720']);
+    tab.probeDecodedResolution=async()=>({...uhd,decoded:true});
+    const measured=await api.measure({url:'a'});
+    assert.equal(measured.decoded,true);
+    assert.equal(api.label(measured.levels[0]),'4K · 3840×2160');
+});
+
 test('换源校验搜索与详情中的片名和年份，排除同名翻拍及解说', () => {
     const {api} = setup();
     assert.ok(api.matches(film,hit,{title:'《测试片》',year:2025}));
+    assert.ok(api.matches(film,{...hit,vod_name:'测试片（2025）'},{title:'测试片2025',year:2025}));
+    assert.ok(!api.matches(film,{...hit,vod_name:'测试片2024'},{year:2025}));
     assert.ok(!api.matches(film,hit,{title:'测试片2'}));
     assert.ok(!api.matches(film,hit,{year:2008}));
     assert.ok(!api.matches(film,{...hit,vod_year:'2024'}));
     assert.ok(!api.matches(film,hit,{type:'电影解说'}));
     assert.ok(!api.matches(film,{...hit,vod_id:undefined}));
+});
+
+test('换到集号倒序的线路后仍按正确方向连播，越界停止',()=>{
+    const {api}=setup();
+    assert.equal(api.adjacent([3,2,1],3,1,1),0);
+    assert.equal(api.adjacent([3,2,1],3,0,1),-1);
+    assert.equal(api.adjacent([3,2,1],3,1,-1),2);
+    assert.equal(api.adjacent([3,2,1],3,2,-1),-1);
+    assert.equal(api.adjacent([null,2,1],3,1,1),2);
+    assert.equal(api.adjacent(undefined,1,0,-1),-1);
 });
 
 test('解析集号与地址保持对齐，换源时按集号处理倒序和缺集', () => {

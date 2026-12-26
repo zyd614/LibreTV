@@ -40,10 +40,14 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
     control.style.display = 'none';
     select.replaceChildren(new Option('自动', '-1'));
     video.addEventListener('loadedmetadata', update);
+    video.addEventListener('loadeddata', update);
     video.addEventListener('resize', update);
     update();
 
     function setup() {
+        select.replaceChildren(new Option('自动', '-1'));
+        select.onchange = null;
+        control.style.display = 'none';
         const levels = hls.levels.map((level, index) => ({
             index, width: level.width || 0, height: level.height || 0, bitrate: level.bitrate || 0
         })).sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
@@ -54,9 +58,8 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
         for (const level of levels) {
             const { index, width, height, bitrate } = level;
             const rate = bitrate ? (bitrate / 1e6).toFixed(1) + ' Mbps' : '';
-            let label = width >= 3840 && height >= 2160 ? '4K · ' + height + 'P' : height ? height + 'P' : '';
-            if (width >= 7680 && height >= 4320) label = '8K · 4320P';
-            if (label && levels.some(other => other !== level && other.height === height)) {
+            let label = formatVideoResolution(width,height) || (height ? height+'P' : '');
+            if (label && levels.some(other => other !== level && other.width===width && other.height === height)) {
                 label += ' · ' + (rate || '#' + (index + 1));
             }
             select.add(new Option(label || rate || '线路 ' + (index + 1), String(index)));
@@ -64,13 +67,12 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
         control.style.display = 'flex';
         const desired = Number(preference);
         const requested = levels.find(l => requestedSize === l.width + 'x' + l.height);
-        const saved = requested || (desired > 0 && levels.find(l => l.height && l.height <= desired));
+        const saved = requested || (requestedSize!=='auto' && desired > 0 && levels.find(l => l.height && l.height <= desired));
         if (saved) {
             select.value = String(saved.index);
-            if (requested) hls.startLevel = requested.index;
+            hls.startLevel = saved.index;
             hls.loadLevel = saved.index;
-        } else if (!preference && levels[0].width >= 3840 && levels[0].height >= 2160) {
-            // 第一次优先尝试 4K，保留自动码率调节，慢网可以降档。
+        } else if (prefix==='live' && !preference && levels[0].width >= 3840 && levels[0].height >= 2160) {
             hls.startLevel = levels[0].index;
         }
         select.onchange = () => {
@@ -83,6 +85,7 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
     if (hls) hls.on(Hls.Events.MANIFEST_PARSED, setup);
     return () => {
         video.removeEventListener('loadedmetadata', update);
+        video.removeEventListener('loadeddata', update);
         video.removeEventListener('resize', update);
         if (hls) hls.off(Hls.Events.MANIFEST_PARSED, setup);
         select.onchange = null;
@@ -147,7 +150,8 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         try {
             const Hls = window.Hls;
             if (useHls && Hls?.isSupported?.()) {
-                const config = { autoStartLoad: false, maxBufferLength: 2, maxMaxBufferLength: 4, lowLatencyMode: false };
+                const config = { autoStartLoad: false, maxBufferLength: 2, maxMaxBufferLength: 4,
+                    lowLatencyMode: false, testBandwidth: false, startLevel:-1 };
                 if (options.loader) config.loader = options.loader;
                 // Pages 将子清单与分片重写到 /proxy/，只给本站代理路径补上鉴权。
                 if (proxy) config.xhrSetup = async (xhr, target) => {

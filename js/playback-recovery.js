@@ -1,0 +1,175 @@
+// 点播 HLS 的恢复逻辑。每条播放地址独立计时，切集、手动换源和恢复播放都会取消待选线路。
+const PlaybackRecovery = (() => {
+    function watch({video, hls, url, enabled, busy, status, failure, find, switchTo}) {
+        const lifetime = new AbortController();
+        const {signal} = lifetime;
+        let timer, search, started=false, blocked=false, failed=false, retried=false;
+        let position=0, duration=0, healthySince, mediaRetries=0, networkRetries=0;
+        const suspended=()=>signal.aborted || document.hidden || video.ended || video.seeking ||
+            blocked || (started && video.paused && !video.error) || busy();
+        function stop() {
+            clearTimeout(timer);
+            timer=undefined;
+            search?.abort();
+            search=undefined;
+            status('');
+        }
+        function resume() {
+            stop();
+            failed=false;
+            started=true;
+            blocked=false;
+            retried=false;
+            healthySince=performance.now();
+            failure('');
+        }
+        function progress() {
+            if (video.seeking || video.ended || video.paused || video.readyState<2) return;
+            if (video.currentTime>position && (timer!=null || search || failed)) resume();
+            position=video.currentTime;
+            if (performance.now()-healthySince>=30000) mediaRetries=networkRetries=0;
+        }
+        async function replace(message) {
+            if (search || failed || suspended()) return;
+            clearTimeout(timer);
+            timer=undefined;
+            if (enabled() && navigator.onLine!==false) {
+                const job=search=new AbortController();
+                status('正在验证同片同集的备用线路…');
+                let entry;
+                try { entry=await find(job.signal,{duration,position}); } catch {}
+                if (job.signal.aborted || search!==job) return;
+                search=undefined;
+                status('');
+                if (suspended()) return;
+                if (entry && enabled()) {
+                    failed=true;
+                    switchTo(entry,position);
+                    return;
+                }
+            }
+            failed=true;
+            status('');
+            failure(navigator.onLine===false ? '网络已断开，请联网后重试' : message);
+        }
+        function arm() {
+            if (timer!=null || search || failed || suspended()) return;
+            const startup=!started;
+            timer=setTimeout(()=>{
+                timer=undefined;
+                if (suspended()) return;
+                if (retried) {
+                    replace('当前线路长时间没有画面，请重试或切换资源');
+                    return;
+                }
+                retried=true;
+                status(startup?'起播较慢，正在重试…':'播放缓冲中，正在恢复…');
+                // 自动模式允许降档，手动指定的档位不在后台改动。
+                if (hls.autoLevelEnabled && hls.levels.length>1) hls.nextAutoLevel=0;
+                if (hls.levels.length) hls.startLoad(startup ? -1 : video.currentTime);
+                else hls.loadSource(url);
+                arm();
+            },retried ? 7000 : startup ? 8000 : 5000);
+        }
+        function error(_,data) {
+            if (!data?.fatal || signal.aborted || search || failed) return;
+            if (data.details===Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
+                replace('设备不支持此视频编码，请切换资源');
+                return;
+            }
+            if (data.type===Hls.ErrorTypes.NETWORK_ERROR && networkRetries++===0) {
+                status('网络请求失败，正在重连…');
+                if (!hls.levels.length || /^manifest/i.test(data.details)) hls.loadSource(url);
+                else hls.startLoad(started ? position : -1);
+            } else if (data.type===Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++===0) {
+                status('正在恢复解码…');
+                hls.recoverMediaError();
+            } else {
+                replace('当前线路播放中断，请重试或切换资源');
+                return;
+            }
+            retried=true;
+            clearTimeout(timer);
+            timer=undefined;
+            arm();
+        }
+        function listen(type,handler) { video.addEventListener(type,handler,{signal}); }
+        listen('durationchange',()=>{ if (Number.isFinite(video.duration) && video.duration>0) duration=video.duration; });
+        listen('playing',resume);
+        listen('timeupdate',progress);
+        listen('waiting',arm);
+        listen('stalled',()=>{ if (video.readyState<3) arm(); });
+        listen('seeking',stop);
+        listen('seeked',()=>{ position=video.currentTime; if (!video.paused && video.readyState<3) arm(); });
+        listen('pause',()=>{ if (!video.error) stop(); });
+        // 个别解码器只报告原生错误，仍给 HLS 一次恢复机会。
+        listen('error',arm);
+        listen('play',()=>{ blocked=false; failed=false; if (video.readyState<3) arm(); });
+        listen('ended',stop);
+        function recheck() {
+            stop();
+            if (!suspended() && (video.error || video.readyState<3)) arm();
+        }
+        document.addEventListener('visibilitychange',recheck,{signal});
+        hls.on(Hls.Events.ERROR,error);
+        arm();
+        return {
+            recheck,
+            blocked(){ blocked=true; stop(); },
+            destroy(){ lifetime.abort(); stop(); hls.off(Hls.Events.ERROR,error); }
+        };
+    }
+
+    // 只查询已选站点。优先使用同片搜索留下的编号，避免每次缓冲都向所有站点发起搜索。
+    function candidates(film, selected, visited) {
+        if (!film.year || !film.title || !film.source || visited.length>=2) return [];
+        const known=new Set(film.matches?.map(v=>v.source_code));
+        const eligible=selected.filter(key=>{
+            const site=API_SITES[key] || (/^custom_\d+$/.test(key) && getCustomApiInfo(key.slice(7)));
+            if (!site || site.qualitySource || site.adult || site.isAdult || visited.includes(key)) return false;
+            if (key===film.source) return film.multipleLines;
+            return known.has(key) || !site.indexOnly;
+        });
+        const priority=key=>key===film.source ? 0 : known.has(key) ? 1 : 2;
+        return eligible.sort((a,b)=>priority(a)-priority(b) ||
+            SourceTrial.order({key:a,ms:0},{key:b,ms:0})).slice(0,5);
+    }
+    function compatible(film,entry) {
+        const info=entry.data.videoInfo;
+        const year=value=>String(value||'').match(/(?:18|19|20)\d{2}/)?.[0];
+        if (!year(film.year) || year(film.year)!==year(info.year || entry.hit.vod_year)) return false;
+        if (!info.title || !SourceQuality.matches(film,entry.hit,info)) return false;
+        if (/预告|花絮|解说|伦理|成人|色情/.test([info.remarks,info.type].join(' '))) return false;
+        const kind=mediaKind({type_name:info.type || entry.hit.type_name,source_code:entry.key,vod_remarks:info.remarks});
+        if (film.kind && film.kind!=='其他' && kind!==film.kind) return false;
+        if (film.count>1 && !film.number) return false;
+        if (film.number && (film.count>1 || entry.data.episodes.length>1) &&
+            info.episodeNumbers?.[entry.index]!==film.number) return false;
+        return SourceQuality.episodeIndex(film,entry.data)===entry.index;
+    }
+    async function find(keys,film,signal,verify) {
+        if (!keys.length || signal.aborted) return;
+        const pool=new AbortController();
+        const job=AbortSignal.any([signal,pool.signal,AbortSignal.timeout(14000)]);
+        const seen=new Set([film.url]);
+        let winner;
+        await Library.pool(keys,2,async key=>{
+            const task=AbortSignal.any([job,AbortSignal.timeout(7000)]);
+            try {
+                const lines=await SourceQuality.discover(key,film,task);
+                for (const entry of lines || []) {
+                    if (task.aborted) return;
+                    if (seen.has(entry.url) || !compatible(film,entry)) continue;
+                    seen.add(entry.url);
+                    if (await verify(entry,task) && !task.aborted) {
+                        winner=entry;
+                        pool.abort();
+                        return;
+                    }
+                }
+            } catch { /* 一条线路无响应时继续检查其他候选 */ }
+        },job);
+        if (!signal.aborted) return winner;
+    }
+    return {watch,candidates,compatible,find};
+})();

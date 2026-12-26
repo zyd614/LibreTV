@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/utilities.css?v=2ae15fc534">
     <script src="js/version-check.js?v=ef689ba20f"></script>
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
-    <link rel="stylesheet" href="css/player.css?v=44a5d05b23">
+    <link rel="stylesheet" href="css/player.css?v=4dfb75ba64">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -66,7 +66,10 @@
                 </div>
                 <div class="error-container" id="error" role="alert">
                     <div id="error-message">视频加载失败</div>
-                    <button class="retry-source" onclick="showSwitchResourceModal()">切换资源</button>
+                    <div class="retry-actions">
+                        <button class="retry-source" onclick="retryPlayback()">重新播放</button>
+                        <button class="retry-source" onclick="showSwitchResourceModal()">切换资源</button>
+                    </div>
                 </div>
             </div>
             <div id="marksTrack" aria-hidden="true"></div>
@@ -106,6 +109,10 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4"/></svg>
                     切换资源
                 </button>
+            </div>
+            <div id="recoveryControls" hidden>
+                <label><input type="checkbox" id="autoSwitchSource"> 卡顿时自动换源</label>
+                <span id="recoveryStatus" role="status"></span>
             </div>
             <div id="discControls" hidden>
                 <span id="discFormat"></span>
@@ -258,14 +265,15 @@
     <script src="js/api.js?v=8fe932e6dc"></script>
     <script src="js/search.js?v=b95a5921ed"></script>
     <script src="js/film-dialog.js?v=a5aa0c5a97"></script>
-    <script src="js/quality.js?v=28132805ef"></script>
+    <script src="js/quality.js?v=8c82dacbbe"></script>
     <script src="js/film-info.js?v=0879e8f026"></script>
     <script src="js/watch-tools.js?v=bbc105c3ef"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
     <script src="js/disc.js?v=2cf62fde12"></script>
-    <script src="js/source-quality.js?v=14ceca4190"></script>
+    <script src="js/source-quality.js?v=8a2f80058e"></script>
     <script src="js/source-trial.js?v=784ac41bf5"></script>
-    <script src="js/player.js?v=df1c697d28"></script>
+    <script src="js/playback-recovery.js?v=eccf86649e"></script>
+    <script src="js/player.js?v=554b607ec3"></script>
 
     <script>
         // 创建全局环境变量对象

@@ -1,7 +1,13 @@
 // 同片换源只比较可用的实际尺寸，不按片名中的“高清”“蓝光”等字样猜画质。
 const SourceQuality = (() => {
     const year = text => String(text || '').match(/(?:18|19|20)\d{2}/)?.[0] || '';
-    const sameTitle = (a,b) => Boolean(a && b && normalizeSearchTitle(String(a)) === normalizeSearchTitle(String(b)));
+    function sameTitle(a,b,date) {
+        const key=value=>{
+            const name=normalizeSearchTitle(String(value));
+            return date && name.endsWith(date) && !/^\d+$/.test(name) ? name.slice(0,-4) : name;
+        };
+        return Boolean(a && b && key(a) && key(a)===key(b));
+    }
     const validSize = v => Number.isInteger(v?.width) && v.width > 0 && Number.isInteger(v?.height) && v.height > 0;
     const size = v => v.width + '×' + v.height;
     function label(v) {
@@ -11,8 +17,9 @@ const SourceQuality = (() => {
     }
 
     function matches(film, hit, info = {}) {
-        if (!sameTitle(film.title, hit.vod_name) || !hit.vod_id || !/^[\w.-]+$/.test(hit.vod_id)) return false;
-        if (info.title && !sameTitle(film.title,info.title)) return false;
+        const date=year(film.year);
+        if (!sameTitle(film.title,hit.vod_name,date) || !hit.vod_id || !/^[\w.-]+$/.test(hit.vod_id)) return false;
+        if (info.title && !sameTitle(film.title,info.title,date)) return false;
         const years = new Set([film.year,hit.vod_year,info.year].map(year).filter(Boolean));
         return years.size <= 1 && !/解说|预告|花絮/.test([hit.type_name,info.type].join(' '));
     }
@@ -32,6 +39,16 @@ const SourceQuality = (() => {
         if (film.number && film.number !== film.index + 1) return -1;
         if (film.count > 1 && film.count !== episodes.length) return -1;
         return film.index < episodes.length ? film.index : -1;
+    }
+
+    // 换到倒序线路后，“下一集”依然按集号前进。集号不完整时沿用原始顺序。
+    function adjacent(numbers,count,index,step) {
+        if (numbers?.length===count && numbers.every(n=>Number.isInteger(n) && n>0) && new Set(numbers).size===count) {
+            const order=[...numbers].sort((a,b)=>a-b);
+            return numbers.indexOf(order[order.indexOf(numbers[index])+step]);
+        }
+        const next=index+step;
+        return next>=0 && next<count ? next : -1;
     }
 
     function compatibleDuration(original, candidate, position) {
@@ -98,8 +115,9 @@ const SourceQuality = (() => {
     async function measure(entry,signal) {
         const started = performance.now();
         const dimensions = await probeDecodedResolution(entry.url,7500,signal,{allLevels:true,directOnly:true});
-        const levels = dimensions.levels || (validSize(dimensions) ? [dimensions] : []);
-        return {...entry,levels,ms:levels.length ? Math.round(performance.now()-started) : Infinity};
+        const raw = dimensions.levels || (validSize(dimensions) ? [dimensions] : []);
+        const levels = [...new Map(raw.filter(validSize).map(v=>[size(v),v])).values()];
+        return {...entry,levels,decoded:!!dimensions.decoded,ms:levels.length ? Math.round(performance.now()-started) : Infinity};
     }
 
     async function verify(entries, target, signal, check) {
@@ -127,5 +145,5 @@ const SourceQuality = (() => {
         if (back) next.searchParams.set('returnUrl',back);
         return next.href;
     }
-    return {label, size, matches, episodeIndex, compatibleDuration, groups, discover, measure, verify, destination};
+    return {label, size, matches, episodeIndex, adjacent, compatibleDuration, groups, discover, measure, verify, destination};
 })();

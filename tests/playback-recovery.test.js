@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+
+const scripts=['library','search','quality','source-quality','playback-recovery'].map(name=>
+    readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8')).join('\n');
+
+function setup(overrides={}) {
+    const document=Object.assign(new EventTarget(),{hidden:false});
+    const video=Object.assign(new EventTarget(),{readyState:0,paused:true,currentTime:0,duration:120});
+    const timers=new Map(),calls=[];
+    let next=0,now=0,onError;
+    const hls={
+        levels:[],autoLevelEnabled:true,
+        on(_,fn){ onError=fn; },off(){ onError=null; },
+        startLoad(t){ calls.push(['start',t]); },loadSource(url){ calls.push(['reload',url]); },
+        recoverMediaError(){ calls.push(['recover']); }
+    };
+    const ctx=vm.createContext({
+        document,window:{},navigator:{onLine:true},AbortController,AbortSignal,
+        localStorage:{getItem(){return null;}},performance:{now:()=>now},
+        Hls:{Events:{ERROR:'error'},ErrorTypes:{NETWORK_ERROR:'network',MEDIA_ERROR:'media'},
+            ErrorDetails:{MANIFEST_INCOMPATIBLE_CODECS_ERROR:'codec'}},
+        setTimeout(fn,ms){ timers.set(++next,{fn,at:now+ms}); return next; },
+        clearTimeout(id){ timers.delete(id); },
+        API_SITES:{a:{},b:{},c:{},d:{adult:true},archive:{qualitySource:true},index:{indexOnly:true}},
+        SourceTrial:{order:()=>0}
+    });
+    const api=vm.runInContext(scripts+'\nPlaybackRecovery',ctx);
+    const watch=api.watch({
+        video,hls,url:'film.m3u8',enabled:()=>true,busy:()=>false,status:()=>{},
+        failure:message=>{ if (message) calls.push(['fail']); },
+        find:async (signal,info)=>{ calls.push(['find',info.duration]); return {key:'b'}; },
+        switchTo:(entry,t)=>calls.push(['switch',entry.key,t]),...overrides
+    });
+    const emit=type=>video.dispatchEvent(new Event(type));
+    function play() {
+        hls.levels=[{},{}];
+        Object.assign(video,{readyState:4,currentTime:27,paused:false});
+        for (const type of ['durationchange','playing','timeupdate']) emit(type);
+    }
+    function wait() { video.readyState=2; emit('waiting'); }
+    async function tick(ms) {
+        const end=now+ms;
+        while (timers.size) {
+            const [id,{fn,at}]=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+            if (at>end) break;
+            now=at; timers.delete(id); fn();
+        }
+        now=end;
+        await new Promise(resolve=>setImmediate(resolve));
+    }
+    const error=(type='network',details='fragment',fatal=true)=>onError?.(null,{type,details,fatal});
+    return {ctx,api,watch,video,hls,calls,emit,play,wait,tick,error,document};
+}
+
+test('清单 404 先重试本源，恢复后没有额外搜索或换源',async()=>{
+    const t=setup();
+    t.error('network','manifestLoadError');
+    t.play();
+    await t.tick(20000);
+    assert.deepEqual(t.calls,[['reload','film.m3u8']]);
+});
+
+test('卡顿不重复计时，自动模式先降档，再保留进度换源',async()=>{
+    const t=setup();
+    t.play();t.wait();
+    await t.tick(4000);t.wait();
+    await t.tick(1000);
+    assert.deepEqual(t.calls,[['start',27]]);
+    assert.equal(t.hls.nextAutoLevel,0);
+    await t.tick(7000);
+    assert.deepEqual(t.calls.slice(1),[['find',120],['switch','b',27]]);
+    t.error();
+    await t.tick(20000);
+    assert.equal(t.calls.length,3);
+});
+
+test('进度恢复会撤销候选请求，慢响应不能打断原来的画面',async()=>{
+    let finish,job;
+    const t=setup({find:signal=>{job=signal;return new Promise(resolve=>{finish=resolve;});}});
+    t.play();t.wait();await t.tick(12000);
+    assert.equal(job.aborted,false);
+    t.video.currentTime=27.3;
+    t.emit('timeupdate');
+    assert.equal(job.aborted,true);
+    finish({key:'b'});
+    await t.tick(10000);
+    assert.deepEqual(t.calls,[['start',27]]);
+});
+
+test('暂停、拖动、后台、浏览器限制自动播放、换集和正常结束都取消检测',async()=>{
+    for (const reason of ['pause','seeking','hidden','blocked','destroy','ended']) {
+        const t=setup();
+        if (reason==='blocked') t.watch.blocked();
+        else {
+            t.play();t.wait();
+            if (reason==='hidden') {
+                t.document.hidden=true;
+                t.document.dispatchEvent(new Event('visibilitychange'));
+            } else if (reason==='destroy') t.watch.destroy();
+            else t.emit(reason);
+        }
+        await t.tick(30000);
+        assert.deepEqual(t.calls,[],reason);
+    }
+});
+
+test('关闭自动换源仍允许一次恢复，不改手动档位，失败给出可操作提示',async()=>{
+    const t=setup({enabled:()=>false});
+    t.play();t.hls.autoLevelEnabled=false;t.wait();
+    await t.tick(12000);
+    assert.equal(t.hls.nextAutoLevel,undefined);
+    assert.deepEqual(t.calls,[['start',27],['fail']]);
+});
+
+test('播放中的解码错误只恢复一次，普通告警不触发换源',async()=>{
+    const t=setup();
+    t.play();t.error('media','append',false);t.error('media');t.error('media');
+    await t.tick(1);
+    assert.deepEqual(t.calls,[['recover'],['find',120],['switch','b',27]]);
+});
+
+test('起播无响应时先重载，达到等待上限才尝试其他线路',async()=>{
+    const t=setup({find:async()=>undefined});
+    await t.tick(7999);
+    assert.deepEqual(t.calls,[]);
+    await t.tick(1);
+    assert.deepEqual(t.calls,[['reload','film.m3u8']]);
+    await t.tick(7000);
+    assert.deepEqual(t.calls,[['reload','film.m3u8'],['fail']]);
+});
+
+test('手动选择片源期间不自动切换，关闭面板后仍能恢复',async()=>{
+    let busy=false;
+    const t=setup({busy:()=>busy});
+    t.play();t.wait();busy=true;t.watch.recheck();
+    await t.tick(30000);
+    assert.deepEqual(t.calls,[]);
+    busy=false;t.watch.recheck();
+    await t.tick(12000);
+    assert.deepEqual(t.calls.at(-1),['switch','b',27]);
+});
+
+test('勾选源、年份、已访问线路和两次上限约束自动候选',()=>{
+    const {api}=setup();
+    const film={source:'a',title:'电影',year:'2020',matches:[{source_code:'b'}]};
+    const keys=['c','d','a','archive','index','b'];
+    assert.deepEqual([...api.candidates(film,keys,[])],['b','c']);
+    assert.deepEqual([...api.candidates({...film,multipleLines:true},keys,['b'])],['a','c']);
+    assert.equal(api.candidates(film,keys,['c','b']).length,0);
+    assert.equal(api.candidates({...film,year:''},keys,[]).length,0);
+    assert.deepEqual([...api.candidates(film,['c'],[])],['c']);
+});
+
+const film={title:'海边',year:'2024',kind:'剧集',number:2,count:2,index:1,url:'current'};
+function candidate(key,changes={}) {
+    return {url:key,key,hit:{vod_id:2,vod_name:'海边',vod_year:'2024'},
+        index:0,data:{episodes:[key,key+'1'],videoInfo:{title:'海边',year:'2024',
+            type:'国产剧',episodeNumbers:[2,1],...changes}}};
+}
+test('备用源必须是同片、同年、同类、同集，排除缺集、错片和预告',()=>{
+    const {api}=setup();
+    assert.ok(api.compatible(film,candidate('b')));
+    for (const values of [{title:'海边2'},{year:'2001'},{title:''},{type:'剧情片'},
+        {remarks:'预告'},{episodeNumbers:[2,2]},{episodeNumbers:[1,2]},{episodeNumbers:[]}]) {
+        assert.equal(api.compatible(film,candidate('b',values)),false);
+    }
+    assert.equal(api.compatible({...film,number:null},candidate('b')),false);
+});
+
+test('并发试播排除重复地址，第一条合格即取消另一条，取消后不再换源',async()=>{
+    const {api,ctx}=setup();
+    vm.runInContext("SourceQuality.discover=async key=>mock(key)",ctx);
+    ctx.mock=key=>[candidate('current'),candidate('wrong',{year:'2000'}),candidate(key)];
+    const calls=[];
+    const job=new AbortController();
+    const result=await api.find(['a','b','c'],film,job.signal,(entry,signal)=>{
+        calls.push(entry.url);
+        if (entry.key==='b') return true;
+        return new Promise(resolve=>signal.addEventListener('abort',()=>resolve(false)));
+    });
+    assert.equal(result.key,'b');
+    assert.deepEqual(calls,['a','b']);
+    job.abort();
+    assert.equal(await api.find(['a'],film,job.signal,()=>true),undefined);
+});
