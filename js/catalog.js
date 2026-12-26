@@ -97,6 +97,12 @@ const OpenCatalog = (() => {
         }
         return hits;
     }
+    // 指定年份时，只有同名前缀（如语言版或续集）仍需在线查找原片。
+    function needsOnline(query,rows) {
+        const {keyword,year}=titleQuery(query);
+        if (!keyword) return false;
+        return !rows.length || (!!year && !rows.some(v=>v.searchRank===SEARCH_RANK.EXACT));
+    }
     function mergeFilms(index,online) {
         const key=v=>JSON.stringify([v.source_code,String(v.vod_id)]);
         const fresh=new Map(online.map(v=>[key(v),v]));
@@ -534,7 +540,11 @@ const OpenCatalog = (() => {
             render();
             if (term && term===input.value && mode==='全部') {
                 note.textContent='已按片名查找站内片源，画质以实际播放为准。';
-                if (!visible.length) querySites();
+                if (needsOnline(term,visible)) querySites();
+            } else if (!request && mode==='全部' && needsOnline(input.value,visible)) {
+                // 用户可能在首次片库加载完成前就已经输入了片名。
+                clearTimeout(timer);
+                timer=setTimeout(querySites,650);
             }
         }
         async function querySites() {
@@ -601,10 +611,13 @@ const OpenCatalog = (() => {
             if (previous!==mode || hadOnline) resetFilters();
             else year.value=type.value=region.value='';
             render();
-            if (!visible.length && loaded && input.value.trim()) timer=setTimeout(querySites,650);
+            if (loaded && needsOnline(input.value,visible)) timer=setTimeout(querySites,650);
         }
         channel.onchange=()=>queryShares(true);
-        year.onchange=type.onchange=region.onchange=drive.onchange=quality.onchange=()=>render();
+        year.onchange=type.onchange=region.onchange=drive.onchange=quality.onchange=()=>{
+            clearTimeout(timer);
+            render();
+        };
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
@@ -630,5 +643,5 @@ const OpenCatalog = (() => {
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,recent,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
+    return {lookup,open,group,recent,needsOnline,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();

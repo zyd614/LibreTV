@@ -53,6 +53,15 @@ class CatalogTests(unittest.TestCase):
         self.assertGreater(len({p for day in days for t, p in day if t == 1 and p > 1}), 1)
         self.assertEqual(list(plan(types[:1], 1, 2, None)), [(1, 1), (1, 3)])
 
+    def test_movie_pages_stagger_sources_and_skip_non_movies(self):
+        names = ['动作片', '国产剧', '短片', '4K电影', '动画片', '动作', '电影解说']
+        types = [dict(type_id=i, type_name=t) for i, t in enumerate(names, 1)]
+        types.extend([None, dict(type_name='喜剧片', type_id='bad')])
+        pages = catalog['movie_pages']
+        self.assertEqual(list(pages(types, 0, 2, 'yzzy')), [(1, 2), (1, 3), (5, 2), (5, 3)])
+        self.assertEqual(list(pages(types, 1, 2, 'wsy')),
+                         [(1, 4), (1, 5), (5, 4), (5, 5), (6, 4), (6, 5)])
+
     def test_merge_and_partial_outage(self):
         row = extract(movie, 'wsy')
         old = {'wsy': [row+['岸边']], 'maotai': [row], '_meta': {'sources': {'maotai': 'yesterday'}}}

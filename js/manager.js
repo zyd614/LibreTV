@@ -219,13 +219,24 @@ function showSourceChoices(film, catalog, onReturn) {
     }
     function trialTools(box, adding=false) {
         const bar=element('div',undefined,'feature-bar');
-        const title=element('input');
-        title.value='南京照相馆';
+        const title=element(adding?'input':'textarea');
+        const current=document.querySelector('#posterRun .pick strong')?.textContent;
+        title.value=(!adding && id('searchInput')?.value.trim()) || current || '南京照相馆';
+        title.placeholder=adding?'片名 年份':'星际穿越 2014\n铃芽之旅 2022';
+        if (!adding) title.rows=2;
+        const selectedOnly=element('input');
+        selectedOnly.type='checkbox';
+        selectedOnly.checked=true;
         title.setAttribute('aria-label','试播片名');
         const sample=element('label','试播片名','setting-line trial-sample');
+        if (!adding) {
+            sample.classList.add('trial-list');
+            sample.append(element('small','每行一部，最多 5 部。可在片名后加空格和年份。'));
+        }
         sample.append(title);
         const status=element('p',adding?'支持 LibreTV、TVBox 和 LunaTV 的 JSON 列表。勾选试播通过的源即可接入。':
-            '按片名检查搜索、详情和实际播放。目录源未匹配时改用该站收录样片，未匹配不计失败。','feature-help');
+            '每个源按片名逐部静音试播，可能消耗较多流量。未命中不计作播放失败。','feature-help');
+        const hint=status.textContent;
         status.setAttribute('role','status');
         const body=element('div');
         const filter=element('input');
@@ -270,7 +281,7 @@ function showSourceChoices(film, catalog, onReturn) {
             return parts.join(' · ') || '未检测';
         }
         function append(site,key) {
-            const line=element('div',undefined,'setting-line');
+            const line=element('div',undefined,adding?'setting-line':'setting-line trial-site');
             const label=element('label');
             const check=element('input');
             check.type='checkbox';
@@ -286,45 +297,28 @@ function showSourceChoices(film, catalog, onReturn) {
             const row={line,key,site,check,message};
             rows.push(row);
             if (adding) label.append(element('small',new URL(site.url).hostname));
-            else label.append(message);
-            line.append(label);
-            if (adding) line.append(message);
-            else {
+            line.append(label,message);
+            if (!adding) {
                 row.test=button('试播',()=>run(row));
-                line.append(row.test,button('恢复',()=>{TVSettings.restore(key);message.textContent=health(key);}));
+                row.restore=button('恢复',()=>{TVSettings.restore(key);message.textContent=health(key);});
+                line.append(row.test,row.restore);
             }
             body.append(line);
         }
-        async function probe(row,signal) {
-            const {site,key}=row;
-            if (site.indexOnly) {
-                try {
-                    const hit=await OpenCatalog.sample(key,title.value.trim());
-                    if (!hit) return {reason:'暂无收录样片'};
-                    const result=await SourceTrial.testFilm(hit,signal);
-                    return {...result,sampleName:hit.vod_name,reason:'样片未能试播'};
-                } catch { return {reason:'目录或详情暂不可用'}; }
-            }
-            if (!site.qualitySource) return SourceTrial.check(site,title.value.trim(),signal,key);
-            const samples={loc:'2023600647',nasa:'20220-2'};
-            try {
-                const timer=AbortSignal.timeout(15000);
-                const scoped=AbortSignal.any ? AbortSignal.any([signal,timer]) : timer;
-                const sample=samples[key] || (await QualitySources.search(key,title.value.trim(),{signal:scoped}))[0]?.vod_id;
-                if (!sample) return {reason:'未找到匹配的影片'};
-                const entry=await QualitySources.detail(key,sample,scoped);
-                if (entry.episodes?.length) return await probeDecodedResolution(entry.episodes[0],9000,scoped,
-                    {directOnly:true,verify:true,sample:true});
-            } catch {}
-            return {reason:'馆藏样片未通过'};
-        }
         function busy(state) {
-            file.disabled=title.disabled=raw.disabled=filter.disabled=state;
-            for (const row of rows) if (row.test) row.test.disabled=state;
+            selectedOnly.disabled=file.disabled=title.disabled=raw.disabled=filter.disabled=state;
+            const recover=bar.querySelector('.trial-restore');
+            if (recover) recover.disabled=state;
+            for (const row of rows) if (row.test) row.test.disabled=row.restore.disabled=state;
         }
         async function run(single) {
             if (job) return job.abort();
-            if (!title.value.trim()) return title.focus();
+            const queries=SourceTrial.titles(title.value);
+            if (!queries.length) return title.focus();
+            if (queries.length>5) {
+                status.textContent='每次最多检测 5 部影片，请分批输入';
+                return title.focus();
+            }
             job=new AbortController();
             const {signal}=job;
             start.textContent='停止';
@@ -341,29 +335,62 @@ function showSourceChoices(film, catalog, onReturn) {
                     if (sources.length>150) throw new Error('每次最多检测 150 个源，请分批导入');
                     for (const site of sources) append(site);
                 }
-                const batch=single?[single]:rows.filter(row=>!row.line.hidden);
-                let done=0,passed=0;
-                const progress=()=>{status.textContent='已检测 '+done+' / '+batch.length+' 个源，试播通过 '+passed+' 个';};
+                const batch=single?[single]:rows.filter(row=>!row.line.hidden && (adding || !selectedOnly.checked || row.check.checked));
+                if (!batch.length) throw new Error('没有符合条件的源，请调整筛选或勾选数据源');
+                const total=batch.length*queries.length;
+                let done=0,matched=0,passed=0,uhd=0;
+                const progress=()=>{
+                    status.textContent='已测 '+done+' / '+total+' · 命中 '+matched+' · 通过 '+passed+' · 实测 4K '+uhd;
+                };
+                for (const row of batch) {
+                    row.passed=false;
+                    row.successes=0;
+                    row.uhd=0;
+                    row.message.textContent='排队中…';
+                }
                 progress();
+                // 每站串行，避免同时请求同一站点。跨站最多并发三个试播。
                 await pool(batch,3,async row=>{
-                    row.message.textContent='检测中…';
-                    const result=await probe(row,signal);
-                    if (signal.aborted) return;
-                    row.passed=!!result.playing;
-                    if (adding) {
-                        row.check.disabled=!row.passed;
-                        row.check.checked=row.passed;
-                    } else if (row.passed && row.site.qualitySource) TVSettings.record(row.key,true,result.ms);
-                    if (row.passed) passed++;
-                    row.message.textContent=row.passed?'已试播 · '+qualityProbeLabel(result):result.reason || '未能试播';
-                    if (result.sampleName) row.message.textContent+=' · '+result.sampleName;
-                    if (!adding && !row.passed) row.message.textContent+=' · '+health(row.key);
-                    done++;
-                    progress();
+                    row.message.replaceChildren();
+                    for (const query of queries) {
+                        if (signal.aborted) return;
+                        const line=element('span','检测中…','trial-result');
+                        row.message.append(line);
+                        const result=await SourceTrial.check(row.site,query,signal,row.key);
+                        if (signal.aborted) return;
+                        const ok=!!result.playing;
+                        if (result.matched) matched++;
+                        if (ok) {
+                            passed++;
+                            row.successes++;
+                            row.passed=true;
+                            if (isUHD(result)) { row.uhd++; uhd++; }
+                        }
+                        if (adding) {
+                            row.check.disabled=!ok;
+                            row.check.checked=ok;
+                        }
+                        const parts=[];
+                        if (queries.length>1) parts.push(query);
+                        if (result.declared) parts.push('源标 4K');
+                        parts.push(ok?'实测 '+formatVideoResolution(result.width,result.height):result.reason || '未能试播');
+                        if (ok) parts.push('首帧 '+(result.ms/1000).toFixed(1)+' 秒');
+                        line.textContent=parts.join(' · ');
+                        if (ok) line.classList.add('trial-pass');
+                        done++;
+                        progress();
+                    }
                 },signal);
                 if (signal.aborted) {
-                    for (const row of batch) if (['检测中…','排队中'].includes(row.message.textContent)) row.message.textContent='已停止';
+                    for (const row of batch) {
+                        if (row.message.textContent==='排队中…') row.message.textContent='已停止';
+                        for (const part of row.message.children) if (part.textContent==='检测中…') part.textContent='已停止';
+                    }
                     status.textContent+=' · 已停止';
+                } else if (!single && !adding) {
+                    // 整批结束再排序，检测时不移动勾选框。
+                    const ranked=batch.slice().sort((a,b)=>b.successes-a.successes || b.uhd-a.uhd);
+                    body.prepend(...ranked.map(row=>row.line));
                 }
             } catch (error) {
                 status.textContent=error instanceof SyntaxError?'JSON 格式有误，请检查文件':error.message;
@@ -400,10 +427,15 @@ function showSourceChoices(film, catalog, onReturn) {
             const restore=()=>{
                 for (const row of rows) row.message.textContent=health(row.key);
             };
-            title.oninput=restore;
-            bar.append(filter,start,button('全部恢复',()=>{TVSettings.restore();restore();}));
-            box.append(sample);
+            title.oninput=()=>{restore();status.textContent=hint;};
+            const selection=element('label',undefined,'trial-selected');
+            selection.append(selectedOnly,' 仅批量检测已勾选的源');
+            box.append(sample,selection);
+            const recover=button('全部恢复',()=>{TVSettings.restore();restore();status.textContent=hint;});
+            recover.className='trial-restore';
+            bar.append(filter,start,recover);
         }
+        start.className='action-primary';
         box.append(bar,status,body);
         return ()=>job?.abort();
     }

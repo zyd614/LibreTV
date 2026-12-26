@@ -80,11 +80,21 @@ body .action-primary, .feature-dialog button.action-primary {
     border-radius:5px; border:1px solid var(--line); font-size:14px;
     background:var(--sheet,#fff); color:var(--ink);
 }
+.feature-dialog .trial-list { display:block; }
+.feature-dialog .trial-list textarea { margin:8px 0; line-height:1.6; }
+.feature-dialog .trial-list > small { text-align:left; max-width:none; }
+.feature-dialog .trial-site { flex-wrap:wrap; row-gap:0; padding-block:7px; }
+.feature-dialog .trial-site > small { order:1; flex:0 0 100%; max-width:100%; text-align:left; overflow-wrap:anywhere; }
+.trial-selected { color:var(--subtle); font-size:13px; }
+.trial-selected input { accent-color:var(--accent); vertical-align:middle; }
+.trial-result { display:block; font-variant-numeric:tabular-nums; line-height:1.65; }
+.trial-result + .trial-result { margin-top:5px; }
+.trial-pass { color:var(--accent); }
 .feature-dialog input[type=file] { width:100%; margin-bottom:8px; }
 .choice-row.source-best > button:first-child { color:var(--accent); font-weight:650; }
 .choice-row.source-best > button:first-child::before { content:'推荐'; font-size:12px; margin-right:8px; border:1px solid currentColor; border-radius:4px; padding:1px 4px; }
 .choice-list .choice-row > button:last-child { max-width:50%; white-space:normal; text-align:right; font-variant-numeric:tabular-nums; }
-.feature-dialog .setting-line > small { text-align:right; max-width:44%; }
+.feature-dialog .setting-line:not(.trial-list):not(.trial-site) > small { text-align:right; max-width:44%; }
 .feature-dialog .setting-line > label { overflow-wrap:anywhere; }
 @media (max-width:520px) {
     .feature-dialog .feature-tabs { gap:8px; flex-wrap:wrap; }

@@ -3,6 +3,7 @@
 需要 Python 3 和 requests。运行 python scripts/crawl-catalog.py --daily 增量更新片目，
 再运行 node scripts/build-assets.mjs --versions-only 更新页面中的索引版本。
 手动补录可用 --sites "wsy maotai" 限定来源，--pages 设定每类每站最多读取的页数。
+--movies 专门补充常规电影和动画电影，错开各站已收录的首页，不影响每日更新。
 """
 import argparse
 import json
@@ -118,8 +119,21 @@ def plan(types, number, pages, day):
                 yield c['type_id'], 2 + number * (pages - 1) + j
 
 
+def movie_pages(types, number, pages, site):
+    # 同源镜像往往共享顺序。错开页码，避免各站都在反复收录同一批片名。
+    for category in types:
+        if not isinstance(category, dict) or not str(category.get('type_id')).isdigit():
+            continue
+        name = category.get('type_name')
+        if name not in TYPES or name in ('短片', '邵氏电影', '4K电影'):
+            continue
+        if classify(site, name, 'HD') == '电影':
+            for page in range(2 + number * pages, 2 + (number + 1) * pages):
+                yield category['type_id'], page
+
+
 def collect(job):
-    number, key, pages, day = job
+    number, key, pages, day, movies = job
     result = {}
     with requests.Session() as client:
         def get(**params):
@@ -141,7 +155,8 @@ def collect(job):
             return key, []
         failure = 0
         counts = {}
-        for category, page in plan(types, number, pages, day):
+        targets = movie_pages(types, number, pages, key) if movies else plan(types, number, pages, day)
+        for category, page in targets:
             if page > counts.get(category, page):
                 continue
             try:
@@ -151,7 +166,7 @@ def collect(job):
                     raise ValueError('目录数据异常')
                 for item in data['list']:
                     row = extract(item, key)
-                    if row:
+                    if row and (not movies or (row[3] == '电影' and movie_listing(row[1], row[6]))):
                         result.setdefault(row[0], row)
                 if data.get('pagecount'):
                     counts[category] = int(data['pagecount'])
@@ -199,7 +214,9 @@ def merge(old, data, now):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sites', default=DEFAULTS)
-    parser.add_argument('--daily', action='store_true', help='读取近期更新并轮换补录历史分类')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--daily', action='store_true', help='读取近期更新并轮换补录历史分类')
+    mode.add_argument('--movies', action='store_true', help='仅补录常规电影目录，按站错开页码')
     parser.add_argument('--pages', type=int, choices=range(1, 7), default=3)
     parser.add_argument('--output', type=Path, default=ROOT/'js/catalog.json')
     args = parser.parse_args()
@@ -208,7 +225,7 @@ def main():
         parser.error('请使用已配置的公开 HTTPS 采集站编号')
     day = datetime.now(CHINA).date().toordinal() if args.daily else None
     with ThreadPoolExecutor(max_workers=6) as executor:
-        data = dict(executor.map(collect, [(i, k, args.pages, day) for i, k in enumerate(sites)]))
+        data = dict(executor.map(collect, [(i, k, args.pages, day, args.movies) for i, k in enumerate(sites)]))
     old = json.loads(args.output.read_text('utf8')) if args.output.exists() else {}
     result = merge(old, data, datetime.now(CHINA).isoformat(timespec='seconds'))
     temp = args.output.with_suffix('.tmp')

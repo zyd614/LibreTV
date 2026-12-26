@@ -263,3 +263,19 @@ test('首页新片与推荐备用列表遵守启用来源、年份、分类与�
     assert.equal((await lib.recent(keys,'剧集')).length,1);
     assert.equal((await lib.recent([],'电影')).length,0);
 });
+
+test('片名加年份只有版本或相似标题时补查在线源，普通关键词和精确命中不重复查询',async()=>{
+    const {lib}=setup({wsy:[
+        ['1','海边国语','2024','电影','剧情片','大陆','HD'],
+        ['2','海边2','2024','电影','剧情片','大陆','HD']
+    ]});
+    const query='海边 2024';
+    const hits=await lib.lookup(['wsy'],query);
+    const films=lib.group(hits,'全部',query,'','');
+    assert.equal(films.length,2);
+    assert.ok(lib.needsOnline(query,films));
+    assert.equal(lib.needsOnline('海边',films),false);
+    assert.equal(lib.needsOnline('海边2 2024',lib.group(hits,'全部','海边2 2024','','')),false);
+    assert.ok(lib.needsOnline('没有结果',[]));
+    assert.equal(lib.needsOnline(' ',[]),false);
+});

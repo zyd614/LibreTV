@@ -223,3 +223,74 @@ test('仅展示近期实际试播尺寸，忽略标注、静止画面和其他�
     await check();
     assert.equal(trial.measured(entry),undefined);
 });
+
+test('一行一部试播片单按片名及年份去重，不合并续集',()=>{
+    const {trial}=page();
+    assert.deepEqual(Array.from(trial.titles('星际穿越 2014\r\n《星际穿越》（2014）\n\n星际穿越 2019\n海边2\n海边2 ')),
+        ['星际穿越 2014','星际穿越 2019','海边2']);
+});
+
+test('批量试播按裸片名搜索，严格筛选年份，不用另一年或未标年份的同名影片代替',async()=>{
+    const {trial,tab}=page();
+    let requested,details=0;
+    tab.fetch=async path=>{
+        if (path.startsWith('/api/detail?')) {
+            details++;
+            assert.equal(new URL(path,'https://test.example').searchParams.get('id'),'4');
+            return reply({episodes:['https://media.example/b'],videoInfo:{title:'海边24K',type:'4K电影',year:2025}});
+        }
+        requested=decodeURIComponent(decodeURIComponent(path));
+        const list=[2004,'',2025,2025].map((vod_year,i)=>({
+            vod_year,vod_name:i===3?'海边24K':'海边2',type_name:i===3?'4K电影':'剧情片',vod_id:i+1
+        }));
+        return reply({list});
+    };
+    tab.probeDecodedResolution=async()=>({...sample,decoded:true});
+    const result=await trial.check(site,'海边2 2025',new AbortController().signal);
+    assert.ok(result.matched && result.playing && result.declared);
+    assert.equal(result.width,1920);
+    assert.ok(requested.endsWith('wd=海边2'));
+    const absent=await trial.check(site,'海边2 2022',new AbortController().signal);
+    assert.equal(absent.matched,false);
+    assert.equal(details,1);
+});
+
+test('目录和馆藏仅用指定条目试播，空结果不请求样片、不惩罚片源',async()=>{
+    const {trial,tab,storage}=page();
+    let network=0;
+    tab.OpenCatalog={lookup:async()=>[],sample:()=>{throw Error('不能替换片名');}};
+    tab.QualitySources={search:async()=>[{...hit,vod_name:'其他片名'}]};
+    tab.fetch=async()=>{network++;return reply({});};
+    for (const [key,s] of [['suoni',{indexOnly:true}],['loc',{qualitySource:true}]]) {
+        const result=await trial.check(s,title,new AbortController().signal,key);
+        assert.equal(result.matched,false);
+        assert.equal(result.reason,'未匹配片名');
+    }
+    assert.equal(network,0);
+    assert.equal(storage.has('sourceHealth'),false);
+});
+
+test('关键词接口无匹配时允许用同一来源、同片名和年份的目录编号试播',async()=>{
+    const {trial,tab}=page();
+    tab.OpenCatalog={lookup:async(keys,q)=>{
+        assert.equal(keys.join(','),'ruyi');
+        assert.equal(q,title+' 2025');
+        return [{...hit,indexed:true}];
+    }};
+    tab.fetch=async path=>path.startsWith('/api/detail?')
+        ? reply({episodes:['https://media.example/film'],videoInfo:{title,year:2025}}):reply({list:[]});
+    tab.probeDecodedResolution=async()=>({...sample,decoded:true});
+    const result=await trial.check(site,title+' 2025',new AbortController().signal,'ruyi');
+    assert.ok(result.indexed && result.matched && result.playing);
+});
+
+test('极速优先使用有编号和片名校验的结构化详情',async()=>{
+    const {tab}=page();
+    tab.fetch=async path=>{
+        assert.match(decodeURIComponent(path),/videolist&ids=123/);
+        return reply({list:[{...hit,vod_play_url:'正片$https://media.example/t.m3u8'}]});
+    };
+    const result=JSON.parse(await tab.handleApiRequest(new URL('https://test.example/api/detail?id=123&source=jisu')));
+    assert.equal(result.videoInfo.title,title);
+    assert.deepEqual(result.episodes,['https://media.example/t.m3u8']);
+});

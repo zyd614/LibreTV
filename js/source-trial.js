@@ -116,39 +116,71 @@ const SourceTrial = (() => {
         if (!candidate && !signal.aborted) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
     }
 
-    async function testSite(site, title, signal, key='candidate') {
-        const api=site.api || site.url;
-        const path=API_CONFIG.search.path+encodeURIComponent(title);
-        let result;
-        const start=Date.now();
-        try {
-            result=await requestCms(api,path,API_CONFIG.search.headers,signal,site.mirror);
-        } catch (error) {
-            if (!signal.aborted && key!=='candidate') TVSettings.record(key,false,Date.now()-start);
-            throw error;
+    function titles(raw) {
+        const unique=new Map();
+        for (const line of raw.split(/\r?\n/)) {
+            const {keyword,year}=titleQuery(line);
+            const id=JSON.stringify([keyword,year]);
+            if (keyword && !unique.has(id)) unique.set(id,line.trim());
         }
-        if (!signal.aborted && key!=='candidate') TVSettings.record(key,true,Date.now()-start);
-        const matches=result.list.filter(hit=>SourceQuality.matches({title},hit) &&
-            !/预告|花絮|解说/.test(hit.vod_remarks || ''));
-        const match=(prefer4K() && matches.find(hit=>getQualityTags(hit).includes('4K'))) || matches[0];
-        if (!match) return {reason:'未匹配片名'};
-        const trial=await testFilm({...match,source_code:key},signal,key==='candidate'?site:undefined);
-        if (!trial?.playing) return {reason:'未能试播'};
-        return trial;
+        return [...unique.values()];
+    }
+
+    // 与首页共用片名、年份和 4K 尾标处理。不能用其他影片的样片代替指定影片。
+    function exactHits(list,query,key) {
+        const {title,year}=titleQuery(query);
+        return list.filter(hit=>hit && typeof hit.vod_name==='string' &&
+            (!year || String(hit.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]===year) &&
+            !/预告|花絮|解说/.test(hit.vod_remarks || '') &&
+            SourceQuality.matches({title,year:year||hit.vod_year},hit)
+        ).map(hit=>({...hit,source_code:key,vod_name:listingTitle(hit.vod_name,hit.type_name)}));
+    }
+
+    async function testSite(site, query, signal, key='candidate', state) {
+        const {title,year}=titleQuery(query);
+        if (!title) return {reason:'未匹配片名'};
+        let matches=[],failed=false;
+        if (site.qualitySource) {
+            matches=exactHits(await QualitySources.search(key,title,{signal}),query,key);
+        } else if (!site.indexOnly) {
+            const start=Date.now();
+            try {
+                const path=API_CONFIG.search.path+encodeURIComponent(title);
+                const data=await requestCms(site.api||site.url,path,API_CONFIG.search.headers,signal,site.mirror);
+                matches=exactHits(data.list,query,key);
+            } catch { failed=true; }
+            if (!signal.aborted && key!=='candidate') TVSettings.record(key,!failed,Date.now()-start);
+        }
+        if (signal.aborted) return;
+        // 和首页一样，关键词接口没有命中时，再按本站已有的影片编号试播。
+        if (!matches.length && !site.qualitySource && key!=='candidate' && !key.startsWith('custom_') &&
+            typeof OpenCatalog!=='undefined') {
+            const hits=await OpenCatalog.lookup([key],query);
+            matches=exactHits(hits,query,key);
+        }
+        if (signal.aborted) return;
+        if (!matches.length) return {reason:failed?'接口请求失败':year?'未匹配片名或年份':'未匹配片名'};
+        const hit=(prefer4K() && matches.find(v=>getQualityTags(v).includes('4K'))) || matches[0];
+        state.matched=true;
+        state.declared=getQualityTags(hit).includes('4K');
+        state.indexed=!!hit.indexed;
+        const trial=await testFilm(hit,signal,key==='candidate'?site:undefined);
+        return trial?.playing ? trial : {reason:'未能试播'};
     }
 
     async function check(site, title, parent, key) {
         const controller=new AbortController();
         const stop=()=>controller.abort();
         const timeout=setTimeout(stop,20000);
+        const state={matched:false};
         if (parent.aborted) stop();
         parent.addEventListener('abort',stop,{once:true});
         try {
             if (controller.signal.aborted) return {reason:'已停止'};
-            const result=await testSite(site,title,controller.signal,key);
-            return controller.signal.aborted ? {reason:'已停止或超时'} : result;
+            const result=await testSite(site,title,controller.signal,key,state);
+            return controller.signal.aborted ? {...state,reason:'已停止或超时'} : {...state,...result};
         } catch {
-            return {reason:controller.signal.aborted?'已停止或超时':'请求失败'};
+            return {...state,reason:controller.signal.aborted?'已停止或超时':'请求失败'};
         } finally {
             clearTimeout(timeout);
             parent.removeEventListener('abort',stop);
@@ -166,5 +198,5 @@ const SourceTrial = (() => {
         return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
-    return {observe, order, score, compare, measured, testFilm, check, candidates};
+    return {observe, order, score, compare, measured, testFilm, titles, check, candidates};
 })();
