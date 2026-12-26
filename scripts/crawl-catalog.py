@@ -1,13 +1,14 @@
 """用公开分类接口更新本站索引。仅保留片目与来源编号，播放时再请求详情。
 
-需要 Python 3 和 requests。运行 python scripts/crawl-catalog.py 更新片目，
+需要 Python 3 和 requests。运行 python scripts/crawl-catalog.py --daily 增量更新片目，
 再运行 node scripts/build-assets.mjs --versions-only 更新页面中的索引版本。
-可用 --sites "wsy maotai" 限定来源，--pages 设定每类每站最多读取的页数。
+手动补录可用 --sites "wsy maotai" 限定来源，--pages 设定每类每站最多读取的页数。
 """
 import argparse
 import json
 import re
 import time
+from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlencode
@@ -19,54 +20,99 @@ CONFIG = (ROOT / 'js/config.js').read_text(encoding='utf8')
 SITES = dict(re.findall(r"^    (\w+): \{\s+api: '(https://[^']+)'", CONFIG, re.M))
 DEFAULTS = 'bfzy iqiyi mdzy zy360 zuid wujin jisu xigua yzzy ruyi muji ikun wsy maotai huya yinghua hongniu jinying changzhang dazhong lzi lovedan yaya diyi shandian kuaiche suoni'
 CATEGORIES = {
-    '电影': '动作 喜剧 爱情 科幻 剧情 奇幻 悬疑 惊悚 恐怖 战争 冒险 犯罪 武侠 动画电影 动漫电影',
-    '剧集': '国产剧 大陆剧 内地剧 香港剧 台湾剧 港台剧 欧美剧 美国剧 日本剧 日剧 韩剧 韩国剧 海外剧 泰国剧 泰剧 日韩剧',
-    '动漫': '国产动漫 日韩动漫 欧美动漫 海外动漫 日本动漫 中国动漫 港台动漫 动画片',
+    '电影': '动作 喜剧 爱情 科幻 剧情 奇幻 悬疑 惊悚 恐怖 战争 冒险 犯罪 武侠 家庭 古装 历史 灾难 西部 动画电影 动漫电影 邵氏电影 Netflix电影 短片',
+    '剧集': '国产剧 大陆剧 内地剧 香港剧 港剧 台湾剧 台剧 港台剧 欧美剧 美国剧 日本剧 日剧 韩剧 韩国剧 海外剧 泰国剧 泰剧 马泰剧 日韩剧 Netflix自制剧',
+    '动漫': '国产动漫 日韩动漫 欧美动漫 海外动漫 日本动漫 中国动漫 港台动漫 动画片 动画 漫剧 AI漫剧',
     '纪录': '纪录片 记录片',
-    '短剧': '短剧 短剧大全',
+    '综艺': '大陆综艺 内地综艺 日韩综艺 港台综艺 欧美综艺 海外综艺',
+    '短剧': '短剧 短剧大全 爽文短剧 女频恋爱 反转爽剧 古装仙侠 年代穿越 脑洞悬疑 现代都市 成长逆袭 重生民国 穿越年代 现代言情 反转爽文 女恋总裁 闪婚离婚 都市脑洞 穿越现代 言情总裁 悬疑烧脑',
 }
 TYPES = {t: kind for kind, words in CATEGORIES.items() for t in words.split()}
-TYPES.update({t+'片': '电影' for t in CATEGORIES['电影'].split() if not t.endswith('电影')})
-SKIP = re.compile(r'成人|色情|情色|伦理|解说|预告|花絮|三级片|写真|无码|有码|福利|网红|AV女优|原声音乐|抢先版|枪版|TC版|解禁版|https?://|[<>]', re.I)
+TYPES.update({t+'片': '电影' for t in CATEGORIES['电影'].split() if not t.endswith(('电影', '片'))})
+SKIP = re.compile(r'成人|色情|情色|伦理|倫理|解说|预告|花絮|三级片|写真|无码|有码|福利|网红|AV女优|原声音乐|抢先版|枪版|TC版|解禁版|https?:|www\.|\.m3u8|[<>]', re.I)
+CHINA = timezone(timedelta(hours=8))
+LIMIT = 3200
 
 
 def clean(value, limit):
-    return ' '.join(str(value or '').split())[:limit]
+    return ' '.join(re.sub(r'[\u0000-\u001f\u200b-\u200d\ufeff]', '', str(value or '')).split())[:limit]
 
 
 def classify(site, category, remarks):
     kind = TYPES[category]
     # 优质把无“片”后缀的题材放在短剧目录下，例如“剧情”与电影“剧情片”分属不同父类。
-    if site == 'yzzy' and category in CATEGORIES['电影'].split() and not category.endswith('电影'):
+    if site == 'yzzy' and category in CATEGORIES['电影'].split() and not category.endswith(('电影', '片')):
         return '短剧'
-    if kind == '电影' and re.search(r'(?:第|全|更新至)?\s*\d+\s*集|全集完结', remarks):
-        return '动漫' if category in ('动漫电影', '动画电影') else '剧集'
+    serial = re.search(r'\d+\s*集|全集完结', remarks)
+    if category in ('动漫电影', '动画电影', '动画片', '动画'):
+        if serial:
+            return '动漫'
+        if category.endswith('电影') or re.search(r'正片|HD|BD|高清|超清', remarks, re.I):
+            return '电影'
+    if kind == '电影' and serial:
+        return '剧集'
     return kind
 
 
 def extract(item, site):
+    if not isinstance(item, dict):
+        return
     category = clean(item.get('type_name'), 16)
     title = clean(item.get('vod_name'), 96)
-    year = clean(item.get('vod_year'), 8)
+    match = re.fullmatch(r'((?:19|20)\d\d)(?:年|[-/.]\d{1,2}[-/.]\d{1,2})?', clean(item.get('vod_year'), 16))
+    year = match[1] if match else ''
     key = str(item.get('vod_id', ''))
     remarks = clean(item.get('vod_remarks'), 30)
     if not title or category not in TYPES or SKIP.search(title + remarks):
         return
     if not re.fullmatch(r'[\w-]{1,45}', key, re.ASCII) or not re.fullmatch(r'(?:19|20)\d\d', year):
         return
-    if int(year) > time.gmtime().tm_year:
+    if int(year) > datetime.now(CHINA).year:
         return
     stream = item.get('vod_play_url') or ''
-    if not re.search(r'\$https://[^#\s$]+?\.m3u8(?:[?#$]|$)', stream, re.I):
+    if not isinstance(stream, str) or not re.search(r'\$https://[^#\s$]+?\.m3u8(?:[?#$]|$)', stream, re.I):
         return
     area = clean(item.get('vod_area'), 28).split('/')[0].split(',')[0].strip()
     if SKIP.search(area):
         return
-    return [key, title, year, classify(site, category, remarks), category, area, remarks]
+    row = [key, title, year, classify(site, category, remarks), category, area, remarks]
+    aliases = []
+    for field in ('vod_sub', 'vod_alias'):
+        value = item.get(field)
+        if not isinstance(value, str) or SKIP.search(value):
+            continue
+        for name in re.split(r'[/,，、;；|]', value):
+            name = clean(name, 80)
+            if (2 <= len(name) < 80 and name not in aliases and name.casefold() != title.casefold()
+                    and not re.search(r'@|提取码|加群|微信|[\\$#]|^\d+$|^(?:暂无|无别名|全集|国语|中字|未知|null|none)$', name, re.I)
+                    and len('/'.join(aliases + [name])) <= 120 and len(aliases) < 4):
+                aliases.append(name)
+    return row + ['/'.join(aliases)] if aliases else row
+
+
+def plan(types, number, pages, day):
+    # 每天读取最近更新的混合列表，再轮换分类的首页和历史页。
+    categories = [c for c in types if isinstance(c, dict) and c.get('type_name') in TYPES
+                  and str(c.get('type_id')).isdigit()]
+    if day is not None:
+        for page in (1, 2, 3):
+            yield None, page
+        if not categories:
+            return
+        offset = day * 4 + number
+        for i in range(min(4, len(categories))):
+            c = categories[(offset + i) % len(categories)]
+            yield c['type_id'], 1
+            yield c['type_id'], 2 + ((offset + i) // len(categories) + number * 7) % 120
+    else:
+        for c in categories:
+            yield c['type_id'], 1
+            for j in range(pages - 1):
+                yield c['type_id'], 2 + number * (pages - 1) + j
 
 
 def collect(job):
-    number, key, pages = job
+    number, key, pages, day = job
     result = {}
     with requests.Session() as client:
         def get(**params):
@@ -81,61 +127,89 @@ def collect(job):
                 return json.loads(raw.decode('utf-8-sig'))
         try:
             types = get(ac='list', pg=1)['class']
+            if not isinstance(types, list):
+                raise ValueError('分类数据异常')
         except (ValueError, KeyError, TypeError, requests.RequestException):
             print(key, '未取得分类', flush=True)
             return key, []
         failure = 0
-        for c in types:
-            if c.get('type_name') not in TYPES or not str(c.get('type_id')).isdigit():
+        counts = {}
+        for category, page in plan(types, number, pages, day):
+            if page > counts.get(category, page):
                 continue
-            # 每个站均取最新页，再错开历史页，降低多站重复率。
-            for page in [1] + [2+number*(pages-1)+j for j in range(pages-1)]:
-                try:
-                    data = get(ac='videolist', t=c['type_id'], pg=page)
-                    for item in data['list']:
-                        row = extract(item, key)
-                        if row:
-                            result[row[0]] = row
-                    failure = 0
-                    if int(data.get('pagecount') or 0) < 2+number*(pages-1):
-                        break
-                except (ValueError, KeyError, TypeError, requests.RequestException):
-                    failure += 1
-                    break
+            try:
+                query = {'t': category} if category else {}
+                data = get(ac='videolist', **query, pg=page)
+                if not isinstance(data, dict) or not isinstance(data.get('list'), list):
+                    raise ValueError('目录数据异常')
+                for item in data['list']:
+                    row = extract(item, key)
+                    if row:
+                        result.setdefault(row[0], row)
+                if data.get('pagecount'):
+                    counts[category] = int(data['pagecount'])
+                failure = 0
+            except (ValueError, KeyError, TypeError, requests.RequestException):
+                failure += 1
             if failure >= 3:
                 break
-        print(key, len(result), flush=True)
+        print(key, '取得', len(result), '条线路', flush=True)
         return key, list(result.values())
+
+
+def merge(old, data, now):
+    if not any(data.values()):
+        raise SystemExit('没有可更新的片目，保留原有索引')
+    meta = old.get('_meta', {})
+    updated = dict(meta.get('sources', {}))
+    result = {}
+    for site in dict.fromkeys([*old, *data]):
+        if site == '_meta':
+            continue
+        rows = data.get(site, [])
+        if not rows:
+            if old.get(site):
+                result[site] = old[site]
+            continue
+        updated[site] = now
+        previous = {r[0]: r for r in old.get(site, [])}
+        fresh = {}
+        for row in rows:
+            prior = previous.get(row[0])
+            if len(row) == 7 and prior and len(prior) == 8 and row[1:3] == prior[1:3]:
+                row = row + [prior[7]]
+            fresh[row[0]] = row
+        combined = [*fresh.values(), *(v for k, v in previous.items() if k not in fresh)]
+        if combined:
+            for row in combined:
+                if row[4] in TYPES:
+                    row[3] = classify(site, row[4], row[6])
+            result[site] = combined[:LIMIT]
+    result['_meta'] = {'updated': now, 'sources': updated}
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sites', default=DEFAULTS)
+    parser.add_argument('--daily', action='store_true', help='读取近期更新并轮换补录历史分类')
     parser.add_argument('--pages', type=int, choices=range(1, 7), default=3)
     parser.add_argument('--output', type=Path, default=ROOT/'js/catalog.json')
     args = parser.parse_args()
     sites = list(dict.fromkeys(args.sites.split()))
     if not sites or any(key not in SITES for key in sites):
         parser.error('请使用已配置的公开 HTTPS 采集站编号')
+    day = datetime.now(CHINA).date().toordinal() if args.daily else None
     with ThreadPoolExecutor(max_workers=6) as executor:
-        data = dict(executor.map(collect, [(i, k, args.pages) for i, k in enumerate(sites)]))
+        data = dict(executor.map(collect, [(i, k, args.pages, day) for i, k in enumerate(sites)]))
     old = json.loads(args.output.read_text('utf8')) if args.output.exists() else {}
-    for site, rows in data.items():
-        if rows:
-            by_id = {row[0]: row for row in old.get(site, [])}
-            by_id.update({row[0]: row for row in rows})
-            old[site] = list(by_id.values())
-    if not any(data.values()):
-        raise SystemExit('没有可更新的片目，保留原有索引')
-    for site, rows in old.items():
-        for row in rows:
-            if row[4] in TYPES:
-                row[3] = classify(site, row[4], row[6])
+    result = merge(old, data, datetime.now(CHINA).isoformat(timespec='seconds'))
     temp = args.output.with_suffix('.tmp')
-    temp.write_text(json.dumps(old, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
+    temp.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
     temp.replace(args.output)
-    print('来源', len(old), '线路', sum(map(len, old.values())), '去重片目', len({
-        (row[1].casefold(), row[2], row[3]) for items in old.values() for row in items
+    result.pop('_meta')
+    print('本次更新', sum(bool(rows) for rows in data.values()), '来源', len(result), '线路', sum(map(len, result.values())), '去重片目', len({
+        (row[1].casefold(), row[2], row[3]) for items in result.values() for row in items
     }))
 
 

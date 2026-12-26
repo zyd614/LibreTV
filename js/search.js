@@ -26,14 +26,28 @@ function getQualityTags(item = {}) {
 }
 
 function normalizeSearchTitle(title) {
-    return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》\-_.]+/g, '');
+    return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》“”‘’"'!?,，。()【】\[\]\-_.]+/g, '');
 }
 
-function getSearchMatchRank(item, keyword) {
-    if (typeof item?.vod_name !== 'string' || !item.vod_name.trim()) return -1;
+function titleQuery(raw) {
+    let title=raw.normalize('NFKC').trim();
+    const match=title.match(/^(.+?)(?:\s+|\s*[\[(【])((?:19|20)\d{2})年?[\])】]?$/);
+    let year='';
+    if (match && Number(match[2])<=new Date().getFullYear() && normalizeSearchTitle(match[1])) {
+        title=match[1].trim();
+        year=match[2];
+    }
+    title=title.replace(/^[《“"](.+)[》”"]$/,'$1').trim();
+    return {title,keyword:normalizeSearchTitle(title),year};
+}
 
-    const title = normalizeSearchTitle(item.vod_name);
+function getSearchMatchRank(item, keyword, year='') {
+    if (typeof item?.vod_name !== 'string' || !item.vod_name.trim()) return -1;
+    if (!keyword || (year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year)) return -1;
+
+    const title = item.indexed && item.searchTitle || normalizeSearchTitle(item.vod_name);
     if (title === keyword) return SEARCH_RANK.EXACT;
+    if (item.vod_year && title===keyword+item.vod_year) return SEARCH_RANK.EXACT;
     // 片名中的数字要完整匹配，避免把“飞驰人生2004”当作“飞驰人生2”。
     let pos=title.indexOf(keyword);
     while (pos>=0 && keyword) {
@@ -78,7 +92,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
     const started = Date.now();
 
     try {
-        const keyword = normalizeSearchTitle(query);
+        const {title,keyword,year} = titleQuery(query);
         if (!keyword) return [];
 
         const isCustom = apiId.startsWith('custom_');
@@ -87,10 +101,10 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
         if (!baseUrl) return [];
 
         if (site.qualitySource && window.QualitySources) {
-            const sourceResults = await window.QualitySources.search(apiId, query, { signal: controller.signal });
+            const sourceResults = await window.QualitySources.search(apiId, title, { signal: controller.signal });
             const matchedResults = sourceResults.map(item => ({
                 ...item,
-                searchRank: getSearchMatchRank(item, keyword)
+                searchRank: getSearchMatchRank(item, keyword, year)
             })).filter(item => item.searchRank >= 0);
             onPage?.(matchedResults);
             answered = true;
@@ -98,7 +112,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
         }
 
         const config = API_CONFIG.search;
-        const encodedQuery = encodeURIComponent(query);
+        const encodedQuery = encodeURIComponent(title);
         let pageCount = 1;
         for (let page = 1; page <= pageCount && !controller.signal.aborted; page++) {
             const path = page === 1
@@ -111,6 +125,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
             }
 
             const previousCount = results.length;
+            let skippedYear=false;
             for (const item of data.list) {
                 const searchRank = getSearchMatchRank(item, keyword);
                 if (searchRank < 0) continue;
@@ -118,6 +133,10 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
                 const id = String(item.vod_id ?? '');
                 if (!id || seenIds.has(id)) continue;
                 seenIds.add(id);
+                if (year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year) {
+                    skippedYear=true;
+                    continue;
+                }
                 results.push({
                     ...item,
                     searchRank,
@@ -128,8 +147,8 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
             }
 
             // 空页、整页不相关或重复返回同一页时，不再请求后续页。
-            if (results.length === previousCount || controller.signal.aborted) break;
-            onPage?.(results.slice(previousCount));
+            if (controller.signal.aborted || (results.length === previousCount && !skippedYear)) break;
+            if (results.length>previousCount) onPage?.(results.slice(previousCount));
         }
     } catch (error) {
         if (!controller.signal.aborted) console.warn('API 搜索失败:', apiId, error);
@@ -147,26 +166,31 @@ function mediaKind(item) {
     const type = String(item.type_name || '').trim();
     const remarks = String(item.vod_remarks || '');
     if (/解说|预告|花絮/.test(type)) return '解说预告';
-    if (/短剧|爽剧|反转|古装仙侠|现代都市|言情总裁|脑洞|重生民国|穿越现代/.test(type) ||
-        (item.source_code==='yzzy' && (/^(?:动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠)$/.test(type) ||
+    if (/短剧|爽剧|反转|古装仙侠|现代都市|言情总裁|脑洞|重生民国|穿越现代|女频恋爱|年代穿越|成长逆袭|穿越年代|现代言情|女恋总裁|闪婚离婚|悬疑烧脑/.test(type) ||
+        (item.source_code==='yzzy' && (/^(?:动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠|家庭|古装|历史|灾难|西部)$/.test(type) ||
         (Number(item.type_id)>=96 && Number(item.type_id)<=116)))) return '短剧';
     if (/纪[录实]|记录片/.test(type)) return '纪录';
     if (/综艺/.test(type)) return '综艺';
     const serial = /\d+\s*集|全集完结/.test(remarks);
-    if (/动漫|动画|漫剧/.test(type)) return !serial && /电影/.test(type) ? '电影' : '动漫';
+    if (/动漫|动画|漫剧/.test(type)) {
+        const oneOff=/电影/.test(type) || (/^动画片?$/.test(type) && /正片|HD|BD|高清|超清/i.test(remarks));
+        return !serial && oneOff ? '电影' : '动漫';
+    }
     if (serial || /剧$/.test(type) && type!=='喜剧') return '剧集';
-    if (/电影|片$|^(动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠)$/.test(type)) return '电影';
+    if (/电影|片$|^(动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠|家庭|古装|历史|灾难|西部)$/.test(type)) return '电影';
     return item.kind || '其他';
 }
 
 // 不合并同年同名的电影、剧集和解说。保留各站原始编号。
 function addSearchHit(groups, results, hit, merge) {
-    const title = hit.vod_name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+    let title = hit.indexed && hit.searchTitle || normalizeSearchTitle(hit.vod_name);
     const year = String(hit.vod_year || '').match(/(?:19|20)\d{2}/)?.[0] || '';
-    const key = JSON.stringify([title, year, mediaKind(hit)]);
+    if (year && title.length>4 && title.endsWith(year) && !/^\d+$/.test(title)) title=title.slice(0,-4);
+    const key = JSON.stringify([title || hit.vod_name, year, hit.indexed && hit.kind || mediaKind(hit)]);
     const group = merge && groups.get(key);
     if (group) {
         group.alternatives.push(hit);
+        if (hit.searchRank<group.searchRank) group.searchRank=hit.searchRank;
         if (!group.vod_pic && hit.vod_pic) group.vod_pic = hit.vod_pic;
         return group;
     }

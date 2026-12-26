@@ -4,8 +4,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const read=file=>readFileSync(new URL('../js/'+file,import.meta.url),'utf8');
-const catalog=JSON.parse(read('catalog.json'));
-function setup(data=catalog) {
+const snapshot=JSON.parse(read('catalog.json'));
+const {_meta,...catalog}=snapshot;
+function setup(data=snapshot) {
     const menu={dataset:{catalog:'js/catalog.json'},querySelectorAll:()=>[]};
     const context=vm.createContext({
         URL,AbortSignal,window:{},document:{querySelector:()=>menu},
@@ -18,11 +19,16 @@ function setup(data=catalog) {
 test('批量片库只保存影片资料和有效来源编号，所有片目均可按来源回查',()=>{
     const {sites}=setup();
     const types=new Set();
+    assert.ok(Date.parse(_meta.updated));
+    for (const [source,updated] of Object.entries(_meta.sources)) {
+        assert.ok(catalog[source]?.length && Date.parse(updated)<=Date.parse(_meta.updated));
+    }
     for (const [source,rows] of Object.entries(catalog)) {
         assert.ok(Object.hasOwn(sites,source) && !sites[source].adult && !sites[source].qualitySource);
         assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);
         for (const row of rows) {
-            assert.equal(row.length,7);
+            assert.ok([7,8].includes(row.length));
+            if (row.length===8) assert.ok(typeof row[7]==='string' && row[7].length<=120);
             assert.match(row[0],/^[\w-]+$/);
             assert.ok(row[1].length>0);
             assert.match(row[2],/^(?:19|20)\d\d$/);
@@ -30,15 +36,18 @@ test('批量片库只保存影片资料和有效来源编号，所有片目均�
             types.add(row[3]);
         }
     }
-    assert.deepEqual(types,new Set(['剧集','动漫','纪录','电影','短剧']));
+    assert.deepEqual(types,new Set(['剧集','动漫','纪录','电影','综艺','短剧']));
     assert.ok(catalog.wsy.length && catalog.maotai.length && catalog.dazhong.length);
 });
 
 test('片库分类与实时搜索一致，保留短剧和动画电影，不再把连续剧当电影',async()=>{
-    const {lib,kind}=setup();
+    const {lib,kind}=setup({yzzy:[['1','油站风波','2025','短剧','剧情','大陆','全40集']]});
     assert.equal(kind({source_code:'yzzy',type_name:'剧情',vod_remarks:'全40集'}),'短剧');
     assert.equal(kind({source_code:'muji',type_name:'剧情',vod_remarks:'HD'}),'电影');
     assert.equal(kind({type_name:'动画电影',vod_remarks:'正片'}),'电影');
+    assert.equal(kind({type_name:'动画片',vod_remarks:'HD中字'}),'电影');
+    assert.equal(kind({type_name:'动画电影',vod_remarks:'更新至12集'}),'动漫');
+    assert.equal(kind({type_name:'日韩综艺',vod_remarks:'第3集'}),'综艺');
     assert.equal(kind({type_name:'科幻片',vod_remarks:'更新第04集'}),'剧集');
     for (const [source_code,rows] of Object.entries(catalog)) {
         for (const [,name,,expected,type_name,,vod_remarks] of rows) {
@@ -48,6 +57,26 @@ test('片库分类与实时搜索一致，保留短剧和动画电影，不再�
     const all=await lib.lookup(['yzzy'],'油站风波');
     assert.equal(lib.group(all,'电影','','','').length,0);
     assert.equal(lib.group(all,'全部','','','')[0].kind,'短剧');
+});
+
+test('片库按完整别名、片名年份和地区查找，统一题材名称，实时补全不丢别名',async()=>{
+    const film=['1','海·边','2021','电影','动作','大陆','HD','岸边/The Shore'];
+    const {lib}=setup({bfzy:[film,['2','海边','2001','电影','动作片','美国','HD']],
+        wsy:[['3','海边（2021）','2021','电影','动作片','内地','HD'],
+             ['4','海边','2021','剧集','香港剧','香港 \\','全12集'],
+             ['5','海边','2000','电影','动作片','United States of America','HD']]});
+    const keys=['bfzy','wsy'];
+    const results=await lib.lookup(keys,'《海边》 2021');
+    assert.equal(results.length,3);
+    assert.equal(lib.group(results,'电影','海边（2021）','','动作片','中国大陆')[0].alternatives.length,2);
+    assert.equal(lib.group(results,'剧集','','','港剧','中国香港')[0].vod_id,'4');
+    assert.equal(lib.group(results,'全部','海边 2001','','').length,0);
+    assert.equal(lib.group(await lib.lookup(keys,'海边'),'电影','','','','美国').length,2);
+    assert.equal((await lib.lookup(keys,'SHORE')).length,0);
+    const aliases=await lib.lookup(keys,'the SHORE 2021');
+    assert.equal(aliases.length,1);
+    const merged=lib.mergeFilms(aliases,[{...aliases[0],vod_sub:'',vod_remarks:'4K'}]);
+    assert.equal(lib.group(merged,'电影','岸边','','')[0].vod_remarks,'4K');
 });
 
 test('公开快照不写入直链、口令或多余的文本字段',()=>{

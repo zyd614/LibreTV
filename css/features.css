@@ -101,17 +101,24 @@ body .action-primary, .feature-dialog button.action-primary {
 .catalog-dialog .catalog-query button { color:white; }
 html[data-theme=dark] .catalog-dialog .catalog-query button { color:#102824; }
 .catalog-filters { display:flex; gap:8px; }
-.catalog-filters select { flex:1; padding:6px; color:var(--ink); background:var(--sheet,#fff); border:1px solid var(--line); border-radius:5px; font-size:14px; }
+.catalog-filters select { flex:1; min-width:0; padding:6px; color:var(--ink); background:var(--sheet,#fff); border:1px solid var(--line); border-radius:5px; font-size:14px; }
 .catalog-list { min-height:90px; height:48dvh; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
 .catalog-entry { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding:10px 3px; }
 .catalog-entry > :first-child { color:var(--ink); font-weight:600; flex:1; text-align:left; overflow-wrap:anywhere; white-space:normal; line-height:1.55; font-size:15px; padding:0; }
 .catalog-entry > :last-child { color:var(--accent); font-size:13px; white-space:nowrap; }
 .catalog-entry span { max-width:40%; text-overflow:ellipsis; overflow:hidden; }
 @media (max-width:550px) {
-    .catalog-links { gap:8px 14px; padding:0 4px 11px; margin-bottom:12px; }
+    .catalog-links { gap:8px 4px; justify-content:space-between; padding:0 4px 11px; margin-bottom:12px; }
+    .catalog-links button:last-child { margin-left:0; }
     .catalog-links button { font-size:14px; }
-    .catalog-dialog .feature-tabs:not([hidden]) { gap:3px; }
+    .catalog-dialog .feature-tabs:not([hidden]) { gap:2px; }
     .catalog-dialog .feature-tabs button { padding-inline:1px; }
+    .catalog-filters { gap:4px; }
+    .catalog-filters select { padding:6px 1px; font-size:13px; }
+}
+@media (max-width:359px) {
+    .catalog-links { display:grid; grid-template-columns:repeat(3,1fr) auto; }
+    .catalog-dialog .feature-tabs:not([hidden]) { display:grid; grid-template-columns:repeat(4,1fr); }
 }
 @media (max-height:520px) {
     .catalog-dialog section { display:block; max-height:none; }

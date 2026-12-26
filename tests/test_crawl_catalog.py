@@ -1,0 +1,82 @@
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+catalog = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/crawl-catalog.py'))
+extract, plan, merge = (catalog[name] for name in ('extract', 'plan', 'merge'))
+movie = dict(vod_id=11, vod_name='海边', type_name='剧情片', vod_year='2001-01-02',
+             vod_area='内地/美国', vod_remarks='HD', vod_play_url='正片$https://example.org/test.m3u8?x=1')
+
+
+class CatalogTests(unittest.TestCase):
+    def test_classification(self):
+        for category, remarks, kind in [
+            ('香港剧', '完结', '剧集'), ('台剧', '更新', '剧集'),
+            ('古装片', '正片', '电影'), ('动画片', 'HD', '电影'),
+            ('动画片', '更新第12集', '动漫'), ('动漫电影', '全12集', '动漫'),
+            ('剧情片', '全3集', '剧集'), ('港台综艺', '第8集', '综艺'),
+            ('记录片', '更新至12集', '纪录'), ('女频恋爱', '全40集', '短剧')
+        ]:
+            row = extract(dict(movie, type_name=category, vod_remarks=remarks), 'bfzy')
+            self.assertEqual(row[3], kind, category)
+        self.assertEqual(extract(dict(movie, type_name='剧情'), 'yzzy')[3], '短剧')
+
+    def test_only_metadata_and_clean_aliases(self):
+        row = extract(dict(movie, vod_sub='岸边/岸边/海边，提取码 abc/   The Shore ',
+                           vod_alias='https://example.org/'), 'bfzy')
+        self.assertEqual(row, ['11', '海边', '2001', '电影', '剧情片', '内地', 'HD', '岸边/The Shore'])
+        for bad in [dict(vod_id='../11'), dict(vod_name='电影解说'), dict(vod_year='2999'),
+                    dict(type_name='预告'), dict(vod_area='<i>'), dict(vod_play_url='')]:
+            self.assertIsNone(extract(dict(movie, **bad), 'bfzy'))
+
+    def test_rotate_categories_and_history(self):
+        types = [dict(type_id=i, type_name=t) for i, t in enumerate(
+            ['国产剧', '台剧', '日剧', '动画片', '大陆综艺', '动作片', '电影解说'], 1)]
+        days = [list(plan(types, 0, 1, i)) for i in range(4)]
+        for day in days:
+            self.assertEqual(day[:3], [(None, 1), (None, 2), (None, 3)])
+            self.assertEqual(len(day), 11)
+        self.assertEqual({t for day in days for t, page in day if t}, set(range(1, 7)))
+        self.assertGreater(len({p for day in days for t, p in day if t == 1 and p > 1}), 1)
+        self.assertEqual(list(plan(types[:1], 1, 2, None)), [(1, 1), (1, 3)])
+
+    def test_merge_and_partial_outage(self):
+        row = extract(movie, 'wsy')
+        old = {'wsy': [row+['岸边']], 'maotai': [row], '_meta': {'sources': {'maotai': 'yesterday'}}}
+        fresh = extract(dict(movie, vod_remarks='正片'), 'wsy')
+        result = merge(old, {'wsy': [fresh, fresh], 'maotai': [], 'bfzy': []}, 'today')
+        self.assertEqual(result['wsy'], [fresh+['岸边']])
+        self.assertEqual(result['maotai'], old['maotai'])
+        self.assertNotIn('bfzy', result)
+        self.assertEqual(result['_meta']['sources'], {'wsy': 'today', 'maotai': 'yesterday'})
+        changed = extract(dict(movie, vod_name='换了新片'), 'wsy')
+        self.assertEqual(merge(old, {'wsy': [changed]}, 'today')['wsy'], [changed])
+
+    def test_cap_keeps_fresh_rows(self):
+        limit = catalog['LIMIT']
+        rows = [[str(i), *extract(movie, 'wsy')[1:]] for i in range(limit)]
+        added = ['new', *rows[0][1:]]
+        merged = merge({'wsy': rows}, {'wsy': [added]}, 'today')['wsy']
+        self.assertEqual(len(merged), limit)
+        self.assertEqual(merged, [added, *rows[:-1]])
+
+    def test_total_outage_does_not_overwrite(self):
+        main = catalog['main']
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'catalog.json'
+            original = json.dumps({'wsy': [extract(movie, 'wsy')]})
+            path.write_text(original, encoding='utf8')
+            with patch.object(sys, 'argv', ['crawl', '--daily', '--sites', 'wsy', '--output', str(path)]), \
+                    patch.dict(main.__globals__, collect=lambda job: ('wsy', [])):
+                with self.assertRaises(SystemExit):
+                    main()
+            self.assertEqual(path.read_text('utf8'), original)
+
+
+if __name__ == '__main__':
+    unittest.main()

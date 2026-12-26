@@ -23,6 +23,27 @@ function mockSearch(pages) {
     return { search: context.searchByAPIAndKeyWord, compare: context.compareSearchResults, requests };
 }
 
+test('书名号与年份分开处理，首屏只有其他年份时继续翻页',async()=>{
+    const {search,requests}=mockSearch([
+        {pagecount:2,list:[{vod_id:1,vod_name:'海边',vod_year:'2010'}]},
+        {list:[{vod_id:2,vod_name:'海边',vod_year:'2021-06-20'},{vod_id:3,vod_name:'海边'}]}
+    ]);
+    const hits=await search('bfzy','《海边》 ２０２１');
+    assert.deepEqual(Array.from(hits,v=>v.vod_id),[2]);
+    assert.equal(requests.length,2);
+    for (const url of requests) {
+        const target=new URL(decodeURIComponent(url.split('?')[0].slice('/proxy/'.length)));
+        assert.equal(target.searchParams.get('wd'),'海边');
+    }
+});
+
+test('数字片名和未来年份的片名保持完整',async()=>{
+    for (const name of ['2012','银翼杀手 2049','《一九四二》']) {
+        const {search}=mockSearch([{list:[{vod_id:1,vod_name:name,vod_year:2009}]}]);
+        assert.equal((await search('wujin',name)).length,1);
+    }
+});
+
 test('主接口异常才请求同站镜像，正常空结果不重复查询', async () => {
     const failed=mockSearch([null,{list:[{vod_name:'测试电影',vod_id:'18'}]}]);
     assert.equal((await failed.search('yzzy','测试电影'))[0].source_code,'yzzy');

@@ -1,0 +1,44 @@
+name: Daily video catalog
+on:
+  schedule:
+    # 北京时间 05:37
+    - cron: '37 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: update-video-catalog
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository == 'zyd614/LibreTV' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check catalog collector
+        run: |
+          python -m pip install --disable-pip-version-check 'requests>=2.32.5,<3'
+          python tests/test_crawl_catalog.py
+      - name: Update recent releases and rotate older pages
+        run: python -u scripts/crawl-catalog.py --daily
+      - name: Validate index and refresh version
+        run: |
+          node --test tests/catalog.test.js tests/search.test.js
+          node scripts/build-assets.mjs --versions-only
+      - name: Publish catalog
+        run: |
+          git add -- js/catalog.json index.html
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh video catalog"
+          git pull --rebase origin main
+          git push origin HEAD:main
