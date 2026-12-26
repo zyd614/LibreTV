@@ -15,12 +15,12 @@
     <link rel="stylesheet" href="css/utilities.css?v=ec27fdc793">
     <script src="js/version-check.js?v=ef689ba20f"></script>
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
-    <link rel="stylesheet" href="css/player.css?v=c220f9735e">
+    <link rel="stylesheet" href="css/player.css?v=cec5c605bb">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <link rel="stylesheet" href="css/features.css?v=79f3028a8c">
+    <link rel="stylesheet" href="css/features.css?v=3356ee0f24">
     <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
 </head>
 <body>
@@ -250,35 +250,6 @@
     </div>
 
     <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
-    <template id="trackOptions">
-        <label>音轨<select data-track="audio"></select></label>
-        <label>字幕<select data-track="subtitles"></select></label>
-        <label data-track="sizes" hidden>字幕大小
-            <select data-track="size">
-                <option value="small">小</option>
-                <option value="normal">标准</option>
-                <option value="large">大</option>
-            </select>
-        </label>
-        <div class="track-sync" data-track="sync" hidden>
-            <span>字幕时间</span>
-            <button data-shift="-500" type="button" aria-label="字幕提前半秒">−0.5 秒</button>
-            <output data-track="offset">同步</output>
-            <button data-shift="500" type="button" aria-label="字幕延后半秒">+0.5 秒</button>
-            <button data-shift="reset" type="button">重置</button>
-        </div>
-        <input data-track="file" type="file" accept=".srt,.vtt" hidden>
-        <div class="track-import">
-            <button data-track="import" type="button">导入本地字幕</button>
-            <small>SRT / VTT · 仅在本机读取</small>
-        </div>
-        <div data-track="message" role="status"></div>
-        <div class="track-formats">
-            <div><span>当前视频</span><strong data-track="source"></strong></div>
-            <div><span>设备能力</span><small data-track="device"></small></div>
-            <button data-track="compatible" type="button" hidden>切到 H.264 兼容档</button>
-        </div>
-    </template>
     <script src="libs/sha256.min.js"></script>
     <script>
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
@@ -299,7 +270,7 @@
     <script src="js/api.js?v=8fe932e6dc"></script>
     <script src="js/search.js?v=ad2eb50eeb"></script>
     <script src="js/film-dialog.js?v=0a2e5d9977"></script>
-    <script src="js/quality.js?v=ec67efec73"></script>
+    <script src="js/quality.js?v=fb832bb09e"></script>
     <script src="js/film-info.js?v=b70361a4d5"></script>
     <script src="js/watch-tools.js?v=bbc105c3ef"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
@@ -307,7 +278,7 @@
     <script src="js/source-quality.js?v=4674cb4f29"></script>
     <script src="js/source-trial.js?v=a3ae5b2a92"></script>
     <script src="js/playback-recovery.js?v=add4ee9ec8"></script>
-    <script src="js/player-tracks.js?v=126aab4f43"></script>
+    <script src="js/player-tracks.js?v=05bbb7aae2"></script>
     <script src="js/player.js?v=4264d48601"></script>
 
     <script>

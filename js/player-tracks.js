@@ -47,10 +47,9 @@ const PlayerTracks = (() => {
         if (exact>=0 || !pref.lang) return exact;
         return list.findIndex(t=>language(t)===pref.lang && !t.forced);
     }
-    function mount(video,hls) {
+    function mount(video,hls,open=document.getElementById('openTracks'),quality=document.getElementById('qualitySelect')) {
         const lifetime=new AbortController();
         const {signal}=lifetime;
-        const open=document.getElementById('openTracks');
         const tool=video.closest('.art-video-player')?.querySelector('.art-control-languages');
         if (tool) {
             tool.title='音轨与字幕';
@@ -185,7 +184,34 @@ const PlayerTracks = (() => {
             if (signal.aborted || view?.modal.open) return;
             const {modal,content}=featureDialog('音轨与字幕');
             modal.classList.add('track-sheet');
-            content.append(document.getElementById('trackOptions').content.cloneNode(true));
+            content.innerHTML=`
+        <label>音轨<select data-track="audio"></select></label>
+        <label>字幕<select data-track="subtitles"></select></label>
+        <label data-track="sizes" hidden>字幕大小
+            <select data-track="size">
+                <option value="small">小</option>
+                <option value="normal">标准</option>
+                <option value="large">大</option>
+            </select>
+        </label>
+        <div class="track-sync" data-track="sync" hidden>
+            <span>字幕时间</span>
+            <button data-shift="-500" type="button" aria-label="字幕提前半秒">−0.5 秒</button>
+            <output data-track="offset">同步</output>
+            <button data-shift="500" type="button" aria-label="字幕延后半秒">+0.5 秒</button>
+            <button data-shift="reset" type="button">重置</button>
+        </div>
+        <input data-track="file" type="file" accept=".srt,.vtt" hidden>
+        <div class="track-import">
+            <button data-track="import" type="button">导入本地字幕</button>
+            <small>SRT / VTT · 仅在本机读取</small>
+        </div>
+        <div data-track="message" role="status"></div>
+        <div class="track-formats">
+            <div><span>当前视频</span><strong data-track="source"></strong></div>
+            <div><span>设备能力</span><small data-track="device"></small></div>
+            <button data-track="compatible" type="button" hidden>切到 H.264 兼容档</button>
+        </div>`;
             const field=key=>content.querySelector('[data-track="'+key+'"]');
             const audioChoice=field('audio'),subChoice=field('subtitles'),file=field('file');
             const message=field('message'),compatible=field('compatible');
@@ -226,7 +252,7 @@ const PlayerTracks = (() => {
                 const index=compatibleLevel(hls.levels);
                 if (index<0) return;
                 hls.currentLevel=index;
-                document.getElementById('qualitySelect').value=String(index);
+                if (quality) quality.value=String(index);
                 message.textContent='已选兼容档。可在画质中切回自动。';
             };
             refresh();

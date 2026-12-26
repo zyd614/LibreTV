@@ -382,28 +382,6 @@ body:has(.theater)::before {
 /* 与画质选择共用底部工具条，全屏时把入口放进播放器控制栏。 */
 .art-video-player .art-control-languages { font-size:13px; width:auto; padding:0 8px; white-space:nowrap; }
 #player .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-control-languages { display:none; }
-dialog.feature-dialog.track-sheet {
-    --line:var(--rule); --sheet:var(--panel); --subtle:var(--muted);
-    width:min(460px,94vw); color-scheme:dark;
-}
-.track-sheet section > label,.track-import,.track-formats div,.track-sync:not([hidden]) {
-    display:flex; align-items:center; justify-content:space-between; gap:12px;
-    margin:0 0 14px; font-size:14px;
-}
-.track-sheet select {
-    width:74%; min-width:0; border:1px solid #465451; border-radius:5px;
-    color:var(--ink); font-size:14px; padding:9px; background:#111717;
-}
-.track-sheet select:disabled { color:var(--muted); }
-.track-sheet .track-import { margin-bottom:6px; flex-wrap:wrap; gap:3px 10px; }
-.track-sheet .track-import button { padding:6px 0; }
-.track-sheet [role=status] { color:var(--accent); font-size:13px; overflow-wrap:anywhere; }
-.track-sheet .track-formats { border-top:1px solid var(--rule); padding-top:15px; margin-top:12px; }
-.track-sheet .track-formats div { font-size:13px; margin-bottom:5px; }
-.track-formats span { flex:none; color:var(--muted); }
-.track-formats strong,.track-formats small { font-weight:500; text-align:right; }
-.track-sheet .track-sync { font-size:13px; gap:4px; flex-wrap:wrap; }
-.track-sync output { min-width:66px; font-variant-numeric:tabular-nums; text-align:center; }
 @media (max-width:600px) {
     #openTracks svg { display:none; }
     .screen-tools button { min-height:34px; }
@@ -412,15 +390,7 @@ dialog.feature-dialog.track-sheet {
 @media (max-width:360px) {
     .screen-tools { gap:6px; padding-inline:10px; }
     .screen-tools #openQuality { gap:2px; font-size:12px; }
-    .track-sync > span { width:100%; }
 }
-
-video[data-subtitle-size]::cue {
-    background:rgba(0,0,0,.68); color:white; font-size:clamp(16px,2vw,54px);
-    font-family:'PingFang SC','Microsoft YaHei',sans-serif;
-}
-video[data-subtitle-size=small]::cue { font-size:clamp(13px,1.55vw,40px); }
-video[data-subtitle-size=large]::cue { font-size:clamp(20px,2.55vw,68px); }
 
 /* 按播放器实际宽度收起次要操作，覆盖竖屏全屏和左右分栏。 */
 .art-video-player .art-controls { container:toolbar / inline-size; }

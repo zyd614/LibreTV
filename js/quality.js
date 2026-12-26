@@ -82,10 +82,11 @@ function detectMediaType(url = '', contentType = '') {
     return '';
 }
 
-function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
-    const status = document.getElementById(prefix + 'Resolution');
-    const control = document.getElementById(prefix + 'Control');
-    const select = document.getElementById(prefix + 'Select');
+function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
+    const field=suffix=>root ? root.querySelector('#'+prefix+suffix) : document.getElementById(prefix+suffix);
+    const status = field('Resolution');
+    const control = field('Control');
+    const select = field('Select');
     const update = () => {
         status.textContent = formatVideoResolution(video.videoWidth, video.videoHeight);
     };

@@ -125,12 +125,43 @@ html[data-theme=dark] .catalog-dialog .catalog-query button { color:#102824; }
 .share-actions { display:flex; align-items:center; flex-direction:column; gap:4px; }
 .catalog-entry .share-actions button { font-size:13px; padding:4px 0; }
 .share-actions a { padding:4px 0; color:var(--subtle); }
-.drive-dialog section { display:grid; gap:8px; }
+.drive-dialog header h2 { flex:1; }
+.drive-dialog .drive-screen:empty, .drive-dialog .drive-status:has(> span:first-child:empty) { display:none; }
+.drive-dialog section,.drive-sources:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.drive-dialog .drive-menu { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
+.drive-dialog .drive-menu label { font-size:13px; color:var(--subtle); }
+.drive-menu input { vertical-align:middle; }
+.drive-dialog .drive-queue select {
+    padding:8px; border:1px solid var(--line); border-radius:5px; background:var(--sheet,#fff);
+    font-size:14px; color:var(--ink); flex:1; min-width:120px; max-width:100%;
+}
+.drive-dialog .drive-remote { border-block:1px solid var(--line); padding-block:10px; }
+.drive-remote summary { overflow-wrap:anywhere; color:var(--accent); font-size:14px; cursor:pointer; font-weight:550; }
+.drive-remote .feature-help { overflow-wrap:anywhere; }
+.drive-connect:not([hidden]) { display:grid; gap:10px; margin-block:8px; }
+.drive-connect label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--subtle); }
+.drive-connect label input { flex:1; min-width:0; }
+.drive-files { max-height:32dvh; overflow-y:auto; overscroll-behavior:contain; }
+.drive-files button {
+    display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%;
+    white-space:normal; overflow-wrap:anywhere; text-align:left; border-top:1px solid var(--line);
+}
+.drive-files button small { flex:none; }
+.drive-menu:empty,.drive-menu:not(:has(> :not([hidden]))) { display:none; }
+.drive-dialog .drive-privacy { justify-content:space-between; }
+.drive-privacy button { font-size:13px; }
+.drive-dialog .drive-status > span:first-child { max-width:100%; }
+@media (max-width:520px) {
+    .drive-dialog .drive-queue select { flex-basis:100%; }
+    .drive-dialog .drive-menu { gap:4px 10px; }
+    .drive-dialog .drive-connect label { display:grid; gap:3px; }
+    .drive-dialog .drive-connect label input { width:100%; }
+}
 .drive-dialog .action-primary { justify-self:start; }
 .drive-dialog .catalog-query { border-top:1px solid var(--line); padding-top:14px; }
 .drive-dialog .catalog-query button { color:#fff; }
 html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
-.drive-dialog video { width:100%; aspect-ratio:16/9; max-height:48dvh; background:#080b0e; border-radius:6px; }
+.drive-dialog video { display:block; width:100%; aspect-ratio:16/9; max-height:48dvh; background:#080b0e; border-radius:6px; }
 .drive-status { flex-wrap:wrap; font-size:14px; color:var(--subtle); overflow-wrap:anywhere; }
 .drive-status label { align-items:center; gap:6px; }
 .drive-status select { max-width:62vw; background:var(--sheet,#fff); color:var(--ink); }
@@ -284,3 +315,36 @@ html[data-theme=dark] #liveDialog .live-filter { color:var(--ink); }
     #liveDialog #liveVideo { max-height:50dvh; }
     #liveDialog .live-meta { padding-block:2px; }
 }
+
+/* 点播和网盘播放器共用的字幕与音轨面板 */
+dialog.feature-dialog.track-sheet {
+    --ink:#edf1ef; --muted:#a8b5b1; --rule:#303938; --accent:#80debb;
+    --line:var(--rule); --sheet:#1a2021; --subtle:var(--muted);
+    width:min(460px,94vw); color-scheme:dark;
+}
+.track-sheet section > label,.track-import,.track-formats div,.track-sync:not([hidden]) {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    margin:0 0 14px; font-size:14px;
+}
+.track-sheet select {
+    width:74%; min-width:0; border:1px solid #465451; border-radius:5px;
+    color:var(--ink); font-size:14px; padding:9px; background:#111717;
+}
+.track-sheet select:disabled { color:var(--muted); }
+.track-sheet .track-import { margin-bottom:6px; flex-wrap:wrap; gap:3px 10px; }
+.track-sheet .track-import button { padding:6px 0; }
+.track-sheet [role=status] { color:var(--accent); font-size:13px; overflow-wrap:anywhere; }
+.track-sheet .track-formats { border-top:1px solid var(--rule); padding-top:15px; margin-top:12px; }
+.track-sheet .track-formats div { font-size:13px; margin-bottom:5px; }
+.track-formats span { flex:none; color:var(--muted); }
+.track-formats strong,.track-formats small { font-weight:500; text-align:right; }
+.track-sheet .track-sync { font-size:13px; gap:4px; flex-wrap:wrap; }
+.track-sync output { min-width:66px; font-variant-numeric:tabular-nums; text-align:center; }
+video[data-subtitle-size]::cue {
+    background:rgba(0,0,0,.68); color:white; font-size:clamp(16px,2vw,54px);
+    font-family:'PingFang SC','Microsoft YaHei',sans-serif;
+}
+video[data-subtitle-size=small]::cue { font-size:clamp(13px,1.55vw,40px); }
+video[data-subtitle-size=large]::cue { font-size:clamp(20px,2.55vw,68px); }
+
+@media(max-width:360px) { .track-sync > span { width:100%; } }
