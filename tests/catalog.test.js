@@ -206,3 +206,27 @@ test('网盘行显示集数和画质说明，不把年份当集数',()=>{
     assert.equal(lib.shareFacts('【更09】片名 (2024丨4K丨内封中字)'),'更09 · 4K');
     assert.equal(lib.shareFacts('片名 (2026)'),'');
 });
+
+test('分类缓存只复用当前片库的无筛选列表，实时搜索不会覆盖分类或混入旧的匹配项',async()=>{
+    const {lib}=setup({wsy:[
+        ['1','北海','2025','电影','剧情','中国大陆','HD','北方/The North'],
+        ['2','北海','2025','剧集','国产剧','中国大陆','全8集'],
+        ['3','南海','2024','电影','剧情','中国香港','HD']
+    ]});
+    const rows=await lib.lookup(['wsy'],'海');
+    const browse=lib.catalogView(rows);
+    const unfiltered=kind=>browse(kind,'','','','',[]);
+    const all=unfiltered('全部'),movies=unfiltered('电影');
+    assert.equal(all.length,3);
+    assert.equal(movies.length,2);
+    assert.equal(unfiltered('电影'),movies);
+    assert.equal(browse('电影','','2024','','',[]).length,1);
+    const fresh={vod_id:1,vod_name:'北海',vod_year:'2025',kind:'电影',type_name:'剧情片',source_code:'wsy',vod_remarks:'新版'};
+    for (const term of ['北海','The North','南海','南海 2025','北方']) {
+        const actual=browse('全部',term,'','','',[fresh]);
+        assert.deepEqual(actual,lib.group(lib.mergeFilms(rows,[fresh]),'全部',term,'','',''));
+    }
+    assert.equal(browse('全部','北方','','','',[fresh])[0].vod_remarks,'新版');
+    assert.equal(unfiltered('电影')[0].vod_remarks,'HD');
+    assert.equal(lib.catalogView([])('全部','','','','',[]).length,0);
+});

@@ -41,6 +41,11 @@ function titleQuery(raw) {
     return {title,keyword:normalizeSearchTitle(title),year};
 }
 
+function searchAliases(aliases) {
+    return typeof aliases==='string' && aliases
+        ? aliases.split(/[/,，、;；|]/).map(normalizeSearchTitle).filter(Boolean) : [];
+}
+
 function getSearchMatchRank(item, keyword, year='') {
     if (typeof item?.vod_name !== 'string' || !item.vod_name.trim()) return -1;
     if (!keyword || (year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year)) return -1;
@@ -58,6 +63,9 @@ function getSearchMatchRank(item, keyword, year='') {
     }
 
     // 别名只接受完整匹配，避免短关键词命中无关副标题。
+    if (item.indexed && Array.isArray(item.searchAliases)) {
+        return item.searchAliases.includes(keyword) ? SEARCH_RANK.ALIAS : -1;
+    }
     for (const aliases of [item.vod_sub, item.vod_alias]) {
         if (typeof aliases === 'string' && aliases.split(/[/,，、;；|]/).some(alias =>
             normalizeSearchTitle(alias) === keyword

@@ -45,21 +45,37 @@ const OpenCatalog = (() => {
             .then(async response=>{
                 if (!response.ok) throw Error('片库加载失败');
                 const data=await response.json();
-                const entries=[];
+                const entries=[],bySource=new Map();
+                const regions=new Map(),noAliases=[];
+                let sliceStart=Date.now();
                 for (const [source,rows] of Object.entries(data)) {
                     const site=API_SITES[source];
                     if (!site || site.adult || !Array.isArray(rows)) continue;
+                    const sourceRows=[];
+                    bySource.set(source,sourceRows);
                     for (const [id,name,year,kind,type,area,remarks,alias] of rows) {
                         if (!name || !kinds.includes(kind) || !/^[\w-]+$/.test(id)) continue;
                         const item={vod_id:id,vod_name:name,vod_year:year,kind,type_name:type,vod_sub:alias,
-                            vod_area:area,vod_remarks:remarks,source_code:source,source_name:site.name,indexed:true};
-                        entries.push({...item,searchTitle:normalizeSearchTitle(name),genre:genreOf(item),region:regionOf(item)});
+                            vod_area:area,vod_remarks:remarks,source_code:source,source_name:site.name,indexed:true,
+                            searchTitle:normalizeSearchTitle(name),searchAliases:alias?searchAliases(alias):noAliases,
+                            genre:'',region:''};
+                        if (!regions.has(area)) regions.set(area,regionOf(item));
+                        item.region=regions.get(area);
+                        item.genre=genreOf(item);
+                        entries.push(item);
+                        sourceRows.push(item);
+                        // 大片库分段整理，让出主线程供输入、滚动和播放控件响应。
+                        if (entries.length%1024===0 && Date.now()-sliceStart>=10) {
+                            if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+                            else if (globalThis.setTimeout) await new Promise(resolve=>setTimeout(resolve,0));
+                            sliceStart=Date.now();
+                        }
                     }
                 }
                 const updated=Date.parse(data?._meta?.updated);
                 stamp=updated ? new Date(updated+8*3600000).toISOString().slice(0,16).replace('T',' ') : '';
                 loadedAt=Date.now();
-                return entries;
+                return {entries,bySource};
             }).catch(error=>{ pending=null; throw error; });
         }
         return pending;
@@ -69,10 +85,13 @@ const OpenCatalog = (() => {
         const {keyword:term,year}=titleQuery(query);
         if (!term) return [];
         const hits=[];
-        for (const item of await load()) {
-            if (!enabled.has(item.source_code)) continue;
-            const searchRank=getSearchMatchRank(item,term,year);
-            if (searchRank>=0) hits.push({...item,searchRank});
+        const {bySource}=await load();
+        for (const [source,items] of bySource) {
+            if (!enabled.has(source)) continue;
+            for (const item of items) {
+                const searchRank=getSearchMatchRank(item,term,year);
+                if (searchRank>=0) hits.push({...item,searchRank});
+            }
         }
         return hits;
     }
@@ -101,6 +120,49 @@ const OpenCatalog = (() => {
             row.searchRank=Math.min(row.searchRank??rank,rank);
         }
         return results.sort((a,b)=>a.searchRank-b.searchRank || b.vod_year-a.vod_year || b.alternatives.length-a.alternatives.length);
+    }
+
+    // 缓存只属于当前弹窗和本次启用的片源。在线结果与筛选后的列表都不写回分类。
+    function catalogView(items) {
+        const sections=new Map();
+        let query,indexHits;
+        function browse(kind,term,year,type,region,online) {
+            const text=term.trim();
+            if (!text && !year && !type && !region && !online.length) {
+                if (!sections.has(kind)) {
+                    const all=sections.get('全部');
+                    if (kind==='全部') sections.clear();
+                    sections.set(kind,all ? all.filter(row=>row.kind===kind) : group(items,kind,'','',''));
+                }
+                return sections.get(kind);
+            }
+            if (!online.length) return group(items,kind,text,year,type,region);
+            // 各个站点分批返回时，只针对命中的索引条目做去重和实时替换。
+            if (query!==text) {
+                const {keyword,year:queryYear}=titleQuery(text);
+                indexHits=keyword ? items.filter(item=>getSearchMatchRank(item,keyword,queryYear)>=0) : items;
+                query=text;
+            }
+            return group(mergeFilms(indexHits,online),kind,text,year,type,region);
+        }
+        return browse;
+    }
+
+    function filterOptions(items,kind) {
+        const years=new Set(),types=new Set(),counts=new Map();
+        for (const item of items) {
+            if (kind!=='全部' && item.kind!==kind) continue;
+            if (item.vod_year) years.add(item.vod_year);
+            const genre=item.genre??genreOf(item);
+            if (genre) types.add(genre);
+            const name=item.region??regionOf(item);
+            if (name) counts.set(name,(counts.get(name)||0)+1);
+        }
+        return {
+            years:[...years].sort().reverse(),
+            types:[...types].sort((a,b)=>a.localeCompare(b,'zh-CN')),
+            regions:[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a))
+        };
     }
 
     function dailyShares(data,query) {
@@ -254,6 +316,8 @@ const OpenCatalog = (() => {
         const enabled=TVSettings.active(selectedAPIs);
         const active=new Set(enabled);
         let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
+        const filterCache=new Map();
+        let browse=catalogView(items);
         let daily,shareStatus='',status='',timer,online=[],loaded=false,previousShares;
         function cancel() {
             clearTimeout(timer);
@@ -316,10 +380,7 @@ const OpenCatalog = (() => {
                 list.replaceChildren();
                 list.scrollTop=used=0;
                 if (external) visible=entries.filter(x=>(!drive.value || x.drive===drive.value) && shareQuality(x.name,quality.value));
-                else {
-                    const combined=online.length ? mergeFilms(items,online) : items;
-                    visible=group(combined,mode,input.value,year.value,type.value,region.value);
-                }
+                else visible=browse(mode,input.value,year.value,type.value,region.value,online);
             }
             const page=visible.slice(used,used+45);
             list.append(...page.map(external?shareRow:filmRow));
@@ -402,16 +463,13 @@ const OpenCatalog = (() => {
         }
         function resetFilters(preserve=false) {
             const oldYear=year.value,oldType=type.value,oldRegion=region.value;
-            const all=online.length ? items.concat(online) : items;
-            const scoped=mode==='全部'?all:all.filter(x=>x.kind===mode);
-            const years=[...new Set(scoped.map(x=>x.vod_year).filter(Boolean))].sort().reverse();
-            const types=[...new Set(scoped.map(x=>x.genre??genreOf(x)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-            const counts=new Map();
-            for (const item of scoped) {
-                const name=item.region??regionOf(item);
-                if (name) counts.set(name,(counts.get(name)||0)+1);
+            let options;
+            if (online.length) options=filterOptions(items.concat(online),mode);
+            else {
+                options=filterCache.get(mode) || filterOptions(items,mode);
+                if (loaded) filterCache.set(mode,options);
             }
-            const regions=[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
+            const {years,types,regions}=options;
             year.replaceChildren(new Option('全部年份',''),...years.map(v=>new Option(v,v)));
             type.replaceChildren(new Option('全部类型',''),...types.map(v=>new Option(v,v)));
             region.replaceChildren(new Option('全部地区',''),...regions.map(v=>new Option(v,v)));
@@ -452,9 +510,10 @@ const OpenCatalog = (() => {
             if (!loaded) {
                 info.textContent='正在加载片库…';
                 try {
-                    const all=await load();
+                    const {entries:all}=await load();
                     if (!modal.open || mode==='网盘' || loaded) return;
                     items=all.filter(x=>active.has(x.source_code));
+                    browse=catalogView(items);
                     loaded=true;
                 } catch { if (!request) status=' · 片库暂不可用，可使用全站搜'; }
             }
@@ -510,7 +569,15 @@ const OpenCatalog = (() => {
             tabs.append(tab);
         }
         form.onsubmit=e=>{e.preventDefault();if (mode==='网盘') queryShares(true); else querySites();};
-        input.oninput=()=>{
+        // 输入法组词期间不请求站点。若最后一个 input 已在组词内触发，结束后补一次查询。
+        input.addEventListener('compositionstart',()=>clearTimeout(timer));
+        input.addEventListener('compositionend',()=>{ clearTimeout(timer); timer=setTimeout(typed,0); });
+        input.oninput=event=>{
+            if (event.isComposing) return;
+            clearTimeout(timer);
+            typed();
+        };
+        function typed() {
             if (mode==='网盘') {
                 if (channel.value==='daily' && daily) queryShares();
                 return;
@@ -524,17 +591,17 @@ const OpenCatalog = (() => {
             else year.value=type.value=region.value='';
             render();
             if (!visible.length && loaded && input.value.trim()) timer=setTimeout(querySites,650);
-        };
+        }
         channel.onchange=()=>queryShares(true);
         year.onchange=type.onchange=region.onchange=drive.onchange=quality.onchange=()=>render();
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
     async function sample(source,title) {
-        const rows=(await load()).filter(row=>row.source_code===source);
+        const rows=(await load()).bySource.get(source)||[];
         const term=normalizeSearchTitle(title);
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
+    return {lookup,open,group,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();
