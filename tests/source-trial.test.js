@@ -196,3 +196,30 @@ test('真实播放遇到持续卡顿会调整同档优先级，拖动进度和�
     assert.ok(trial.order(fast,slow)>0);
     assert.deepEqual(Object.keys(JSON.parse(storage.get('sourcePlaybackStats')).xigua),['at','penalty']);
 });
+
+test('仅展示近期实际试播尺寸，忽略标注、静止画面和其他来源编号，不持久化播放链接',async()=>{
+    const {trial,tab,storage}=page();
+    let now=1000;
+    tab.Date={now:()=>now};
+    const entry={...hit,source_code:'bfzy',type_name:'4K电影',vod_remarks:'4K'};
+    const url='https://media.example/test.m3u8?private=abc';
+    tab.fetch=async()=>reply({episodes:[url],videoInfo:{title:title+'4K',type:'4K电影',year:2025}});
+    let actual=sample;
+    tab.probeDecodedResolution=async()=>actual;
+    const check=()=>trial.testFilm(entry,new AbortController().signal);
+    await check();
+    assert.equal(trial.measured(entry),undefined);
+    actual={...sample,decoded:true};
+    await check();
+    assert.equal(trial.measured(entry).height,1080);
+    assert.equal(trial.measured({...entry,source_code:'wsy'}),undefined);
+    assert.equal(trial.measured({...entry,vod_year:2008}),undefined);
+    assert.equal(trial.measured({alternatives:[entry]}).width,1920);
+    assert.doesNotMatch([...storage.values()].join(' '),/private=abc/);
+    now+=900000;
+    assert.equal(trial.measured(entry),undefined);
+    await check();
+    actual={...actual,playing:false};
+    await check();
+    assert.equal(trial.measured(entry),undefined);
+});

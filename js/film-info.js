@@ -42,7 +42,9 @@ const FilmInfo = (() => {
             cover.onload = () => {
                 cover.hidden = false;
                 const loading = document.getElementById('player-loading');
-                loading.style.setProperty('--cover', 'url(' + JSON.stringify(cover.currentSrc) + ')');
+                const backdrop='url(' + JSON.stringify(cover.currentSrc) + ')';
+                loading.style.setProperty('--cover',backdrop);
+                document.body.style.setProperty('--cinema-cover',backdrop);
             };
             cover.onerror = () => window.loadProxiedImage?.(cover, film.cover);
             cover.src = film.cover;
@@ -53,8 +55,8 @@ const FilmInfo = (() => {
             el.hidden = !value;
             el.textContent = value ? label + value : '';
         }
-        set('filmMeta', [film.year, film.area, film.type].filter(v => v && v !== '0').join(' · '));
-        set('filmStatus', film.remarks);
+        set('filmMeta', [film.year, film.area, film.type==='4K电影'?'电影':film.type].filter(v => v && v !== '0').join(' · '));
+        set('filmStatus', /^(?:更新|更新至)?4K$/i.test(film.remarks)?'':film.remarks);
         set('filmDirector', film.director, '导演　');
         set('filmCast', film.actor, '主演　');
         set('filmSynopsis', film.desc);

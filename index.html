@@ -14,12 +14,14 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
     
-    <link rel="stylesheet" href="css/utilities.css?v=2ae15fc534">
+    <link rel="stylesheet" href="css/utilities.css?v=ec27fdc793">
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=56bc3b11a7">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
     <link rel="stylesheet" href="css/features.css?v=2f3fb23e40">
+    <link rel="stylesheet" href="css/home.css?v=9dd07c6b09">
+    <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
 </head>
 <body class="page-bg text-white">
     <!-- 历史记录面板 - 标题居中 -->
@@ -228,7 +230,22 @@
             <!-- 豆瓣热门推荐区域: 默认隐藏，现在位于搜索区域下方，调整宽度 -->
             <div id="doubanArea" class="w-full hidden">
                 <div class="mx-auto max-w-screen-xl px-2">
-                    <!-- 改进标题和标签区域布局 -->
+                    <div id="cinemaDesk">
+                        <section aria-labelledby="pickTitle">
+                            <div class="desk-title">
+                                <h2 id="pickTitle">今日选片</h2>
+                                <button type="button" id="nextPicks">换一组 <span aria-hidden="true">↻</span></button>
+                            </div>
+                            <div id="posterRun"></div>
+                        </section>
+                        <section class="new-arrivals" aria-labelledby="arrivalsTitle">
+                            <div class="desk-title">
+                                <h2 id="arrivalsTitle">片库新片</h2>
+                                <button type="button" id="moreMovies">全部电影 <span aria-hidden="true">›</span></button>
+                            </div>
+                            <ol id="arrivalList"></ol>
+                        </section>
+                    </div>
                     <div class="mb-4">
                         <!-- 标题和刷新按钮一行 -->
                         <div class="flex items-center justify-between mb-4">
@@ -335,16 +352,46 @@
     <!-- 密码验证弹窗 -->
     <div id="passwordModal" class="fixed inset-0 bg-black/95 hidden items-center justify-center z-[65] transition-opacity duration-300">
         <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-md border border-[#333] max-h-[90vh] flex flex-col">
-            <div class="flex justify-between items-center mb-6 flex-none">
-                <h2 class="text-2xl font-bold gradient-text">访问验证</h2>
+            <div class="admission-print" aria-hidden="true">
+                <svg viewBox="0 0 320 360" preserveAspectRatio="xMidYMid slice" width="320" height="360" focusable="false">
+                    <defs>
+                        <pattern id="seats" width="44" height="46" patternUnits="userSpaceOnUse">
+                            <path d="M2 46V13Q2 6 10 6H34Q42 6 42 13V46" fill="#143c34" stroke="#72a794" stroke-width="1.4"/>
+                        </pattern>
+                        <pattern id="grain" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".55" fill="#0c2926" opacity=".3"/></pattern>
+                    </defs>
+                    <path fill="#125547" d="M0 0h320v360H0z"/>
+                    <path fill="#24735e" d="M0 0h320L160 111z"/>
+                    <path fill="#103d34" d="M0 0l95 70v185L0 310zm320 0-95 70v185l95 55z"/>
+                    <path fill="none" stroke="#689b85" d="m13 0 86 66M307 0l-86 66M0 239l95-31m225 31-95-31M0 249l95-34m225 34-95-34"/>
+                    <path fill="#0d302b" d="M0 294l95-58h130l95 58v66H0z"/>
+                    <rect x="37" y="91" width="246" height="135" fill="#092f29"/>
+                    <rect x="42" y="96" width="236" height="125" fill="#f7edd1"/>
+                    <circle cx="206" cy="132" r="23" fill="#d7563a"/>
+                    <path d="M42 198 75 176l28 5 55-42 22 14 13-4 32 24 34-8 19 8v48H42" fill="#9db9a2"/>
+                    <path d="M42 176q26-2 47 11t31 13l26-8 40 10 49-25q26-12 43-7v51H42" fill="#2e725e"/>
+                    <path d="m42 203 40-6 48 10h62l41-10 45-6v30H42" fill="#164b40"/>
+                    <path d="M42 209h236v12H42" fill="#eeddb8"/>
+                    <path d="M178 211h40m-55 4h47m-7 3h16" stroke="#cb6f49" stroke-width="1.5"/>
+                    <path d="M280 78h15v6h-15zM25 78h15v6H25z" fill="#ec9c58"/>
+                    <g fill="url(#seats)">
+                        <rect x="10" y="368" width="560" height="46" transform="translate(-26 25) scale(.61)"/>
+                        <rect x="0" y="322" width="450" height="46" transform="translate(-8 29) scale(.76)"/>
+                        <rect x="0" y="276" width="399" height="46" transform="translate(-23 25) scale(1)"/>
+                        <rect x="0" y="230" width="320" height="41" transform="translate(-4 24) scale(1.32)"/>
+                    </g>
+                    <path d="M0 0h320v360H0z" fill="url(#grain)"/>
+                </svg>
             </div>
-            <div class="mb-6">
+            <div class="admission-form">
+                <div class="wordmark">Libre<span>TV</span></div>
+                <h2 class="text-2xl font-bold gradient-text">访问验证</h2>
                 <p class="text-gray-300 mb-4">请输入密码继续访问</p>
                 <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                     <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                    <input type="password" id="passwordInput" class="w-full bg-[#111] border border-[#333] text-white px-4 py-3 rounded-lg focus:outline-none focus:border-white transition-colors" placeholder="密码..." autocomplete="new-password">
+                    <input type="password" id="passwordInput" class="w-full bg-[#111] border border-[#333] text-white px-4 py-3 rounded-lg focus:outline-none focus:border-white transition-colors" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password">
                     <div class="mt-4 w-full flex space-x-4">
-                        <button id="passwordSubmitBtn" type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">提交</button>
+                        <button id="passwordSubmitBtn" type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">进入放映厅</button>
                         <button id="passwordCancelBtn" type="button" onclick="hidePasswordModal()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">取消</button>
                     </div>
                 </form>
@@ -468,16 +515,16 @@
     <script src="js/config.js?v=0cb8bac476"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
-    <script src="js/library.js?v=11b47f6457"></script>
+    <script src="js/library.js?v=e3eb7f9f2b"></script>
     <script src="js/quality-sources.js?v=263d564b7b"></script>
     <script src="js/feeds.js?v=2c53b55bc2"></script>
     <script src="js/ui.js?v=13dafea934"></script>
     <script src="js/api.js?v=8fe932e6dc"></script>
-    <script src="js/douban.js?v=8e69174025"></script>
+    <script src="js/douban.js?v=d7be9721e3"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/search.js?v=facf489ea1"></script>
-    <script src="js/film-info.js?v=0879e8f026"></script>
-    <script src="js/app.js?v=76a32706d7"></script>
+    <script src="js/search.js?v=ad2eb50eeb"></script>
+    <script src="js/film-info.js?v=b70361a4d5"></script>
+    <script src="js/app.js?v=6f0b671aaa"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js?v=3c6a659a71"></script>
@@ -497,14 +544,15 @@
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
     <script src="js/index-page.js?v=7391e4380a"></script>
-    <script src="js/film-dialog.js?v=8eb9bc6c93"></script>
+    <script src="js/film-dialog.js?v=0a2e5d9977"></script>
     <script src="js/quality.js?v=b34bbd295b"></script>
-    <script src="js/source-quality.js?v=4a88d3b489"></script>
-    <script src="js/source-trial.js?v=6ff197a100"></script>
-    <script src="js/manager.js?v=4925d9a2bd"></script>
-    <script src="js/recommend.js?v=5ba1e83157"></script>
+    <script src="js/source-quality.js?v=4674cb4f29"></script>
+    <script src="js/source-trial.js?v=01479c7be7"></script>
+    <script src="js/manager.js?v=5739e89111"></script>
+    <script src="js/recommend.js?v=0bed8d7c16"></script>
     <script src="js/drive-playback.js?v=a65bea99cb"></script>
-    <script src="js/catalog.js?v=e4b05032fa"></script>
+    <script src="js/catalog.js?v=e1c2fff709"></script>
+    <script src="js/home.js?v=82331b6240"></script>
     <script src="js/live-tools.js?v=76b0751823"></script>
     <script src="js/live.js?v=b599c071da"></script>
 </body>

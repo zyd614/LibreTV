@@ -428,6 +428,7 @@ function updateSelectedAPIs() {
 
     // 更新显示选中的API数量
     updateSelectedApiCount();
+    window.HomeFilms?.refresh();
 }
 
 // 更新选中的API数量显示
@@ -796,14 +797,15 @@ async function search({restoring = false} = {}) {
             more.hidden = results.length <= limit;
             // 重用已经加载的封面，避免慢源每次返回都重建整个网格。
             results.slice(0, limit).forEach((item, i) => {
-                if (!cards.has(item)) cards.set(item, createSearchCard(item));
+                const first=!cards.has(item);
+                if (first) cards.set(item, createSearchCard(item));
                 const card = cards.get(item);
-                const badge = card.querySelector('.source-count');
-                if (item.alternatives.length > 1) {
-                    const label = item.alternatives.length + ' 条线路 ›';
-                    if (badge.textContent !== label) badge.textContent = label;
-                }
+                card.refreshInfo?.();
                 if (grid.children[i] !== card) grid.insertBefore(card, grid.children[i] || null);
+                if (first && i<12 && card.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    card.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
+                        {duration:195,delay:Math.min(i,4)*22,easing:'ease-out',fill:'backwards'});
+                }
             });
             while (grid.childElementCount > limit) grid.lastElementChild.remove();
         }
@@ -829,8 +831,7 @@ async function search({restoring = false} = {}) {
                     Object.assign(previous.item,item,{indexed:false});
                     if (row.alternatives[0]===previous.item) Object.assign(row,item,{indexed:false});
                     if (!row.vod_pic && item.vod_pic) row.vod_pic=item.vod_pic;
-                    cards.get(row)?.remove();
-                    cards.delete(row);
+                    cards.get(row)?.refreshInfo(true);
                     dirty=true;
                 }
                 continue;
@@ -890,52 +891,57 @@ async function search({restoring = false} = {}) {
 }
 
 function createSearchCard(item) {
-    const template = document.createElement('template');
-    const safeName = escapeSearchHtmlAttribute(item.vod_name);
-    const hasCover = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
-    const sourceInfo = escapeSearchHtmlAttribute(item.source_name);
-    const kind = mediaKind(item);
-    const type = escapeSearchHtmlAttribute(kind==='短剧' || (kind==='剧集' && !/剧$/.test(item.type_name))
-        ? kind : item.type_name);
-    const year = item.vod_year === '0' ? '' : escapeSearchHtmlAttribute(item.vod_year);
-    const remarks = escapeSearchHtmlAttribute(item.vod_remarks || '暂无介绍');
-    const quality = getQualityTags(item);
-    template.innerHTML = `
-        <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md">
-            <div class="flex h-full">
-                ${hasCover ? `
-                <div class="relative flex-shrink-0 search-card-img-container">
-                    <img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"
-                         class="h-full w-full object-cover transition-transform hover:scale-110">
-                    <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
-                </div>` : ''}
-                <div class="p-2 flex flex-col flex-grow">
-                    <div class="flex-grow">
-                        <h3 class="font-semibold mb-2 break-words line-clamp-2" title="${safeName}">${safeName}</h3>
-                        <div class="flex flex-wrap gap-1 mb-2">
-                            ${item.searchRank === SEARCH_RANK.ALIAS ? '<span class="text-xs rounded bg-gray-800 text-gray-300">别名匹配</span>' : ''}
-                            ${type ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">${type}</span>` : ''}
-                            ${year ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">${year}</span>` : ''}
-                            ${quality.map(tag => `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-emerald-500 text-emerald-300">${escapeSearchHtmlAttribute(tag)}</span>`).join('')}
-                        </div>
-                        <p class="text-gray-400 line-clamp-2 mb-2">${remarks}</p>
-                    </div>
-                    <div class="pt-1 border-t border-gray-800">
-                        <span class="source-count bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${sourceInfo}</span>
-                    </div>
-                </div>
-            </div>
-        </div>`;
-    const card = template.content.firstElementChild;
-    if (item.api_url) card.dataset.apiUrl = item.api_url;
+    const {element}=Library;
+    const card=element('article',undefined,'film-result');
+    const copy=element('div',undefined,'result-copy');
+    const name=element('h3');
+    const summary=element('p');
+    const badge=element('span',undefined,'source-count');
+    const label=element('small');
+    copy.append(name,summary,label,badge);
+    card.append(copy);
+    let lastCount=0;
+    card.refreshInfo=(force=false)=>{
+        const options=item.alternatives||[item];
+        if (!force && options.length===lastCount) return;
+        lastCount=options.length;
+        const kind=mediaKind(item);
+        const year=item.vod_year!=='0' ? item.vod_year : '';
+        const type=kind==='短剧' || item.type_name==='4K电影' || (kind==='剧集' && !/剧$/.test(item.type_name))
+            ? kind : item.type_name;
+        const remark=listingRemarks(item);
+        const meta=[year,type,item.vod_area,/^(?:更新)?(?:HD|高清|超清|正片)$/i.test(remark)?'':remark,item.searchRank===SEARCH_RANK.ALIAS?'别名匹配':''];
+        name.textContent=name.title=item.vod_name;
+        summary.textContent=[...new Set(meta.filter(Boolean))].join(' · ');
+        if (item.api_url) card.dataset.apiUrl=item.api_url;
+        const tags=getQualityTags(item).filter(tag=>tag!=='4K');
+        const measured=SourceTrial.measured(item);
+        const declared=options.some(v=>getQualityTags(v).includes('4K'));
+        label.classList.toggle('verified',!!measured);
+        label.textContent=measured ? '试播 '+formatVideoResolution(measured.width,measured.height) :
+            [...tags,declared?'源标 4K':''].filter(Boolean).join(' · ');
+        label.hidden=!label.textContent;
+        badge.textContent=(lastCount>1?lastCount+' 条线路':item.source_name)+' ›';
+        const image=/^https?:\/\//i.test(item.vod_pic) ? item.vod_pic : window.HomeFilms?.cover(item);
+        if (image && !card.querySelector('img')) {
+            const poster=element('img');
+            poster.referrerPolicy='no-referrer';
+            poster.loading='lazy';
+            poster.alt='';
+            poster.decoding='async';
+            card.prepend(poster);
+            Library.cover(poster,image);
+        }
+    };
+    card.refreshInfo();
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
     card.onkeydown = event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); }
     };
-    card.onclick = () => item.alternatives?.length > 1 ? showSourceChoices(item) : showDetails(String(item.vod_id).replace(/[^\w.-]/g, ''), item.vod_name, item.source_code, item);
-    const image = card.querySelector('img');
-    if (image) Library.cover(image,item.vod_pic);
+    card.onclick = () => item.alternatives?.length>1 || (item.alternatives?.length && getQualityTags(item).includes('4K'))
+        ? showSourceChoices(item,null,()=>card.refreshInfo(true))
+        : showDetails(String(item.vod_id).replace(/[^\w.-]/g, ''), item.vod_name, item.source_code, item);
     return card;
 }
 
@@ -1041,6 +1047,8 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
         const modal = document.getElementById('modal');
         if (data.episodes?.length) FilmInfo.save(sourceCode, id, data.videoInfo, item);
         if (data.videoInfo) {
+            if (data.videoInfo.type==='4K电影') data.videoInfo.type='电影';
+            if (/^(?:更新|更新至)?4K$/i.test(data.videoInfo.remarks)) data.videoInfo.remarks='源标 4K';
             for (const key of ['source_name', 'type', 'year', 'area', 'director', 'actor', 'remarks']) {
                 data.videoInfo[key] = escapeSearchHtmlAttribute(data.videoInfo[key]);
             }

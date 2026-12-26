@@ -5,6 +5,31 @@ const SourceTrial = (() => {
     const recent = new Map(Object.entries(Library.read(storage, {}) || {})
         .filter(([,v]) => v?.at > Date.now()-week && Number.isFinite(v.penalty)));
 
+    // 本页试播尺寸只在内存中保存 15 分钟，不持久化片名、地址和临时令牌。
+    const trials=new Map();
+    function trialId(hit) {
+        if (!hit?.source_code || hit.vod_id==null || hit.source_code.startsWith('custom_')) return;
+        return JSON.stringify([hit.source_code,String(hit.vod_id),hit.vod_name,String(hit.vod_year||'')]);
+    }
+    function remember(hit,sample) {
+        const id=trialId(hit);
+        if (!id) return;
+        trials.delete(id);
+        if (!sample?.playing || !sample.decoded || !sample.width || !sample.height) return;
+        const {width,height,ms}=sample;
+        trials.set(id,{width,height,ms,at:Date.now()});
+        if (trials.size>300) trials.delete(trials.keys().next().value);
+    }
+    function measured(hit) {
+        let highest;
+        for (const item of hit.alternatives||[hit]) {
+            const sample=trials.get(trialId(item));
+            if (!sample || Date.now()-sample.at>=900000) continue;
+            if (!highest || sample.width*sample.height>highest.width*highest.height) highest=sample;
+        }
+        return highest;
+    }
+
     function record(key, penalty) {
         if (!key || key.startsWith('custom_') || !Object.hasOwn(API_SITES,key)) return;
         const old = recent.get(key)?.penalty || 0;
@@ -62,7 +87,7 @@ const SourceTrial = (() => {
         const lines=await SourceQuality.discover(key,film,signal,candidate);
         if (signal.aborted) return;
         if (!lines?.length) {
-            if (!candidate) TVSettings.playback(key,hit.vod_id,null);
+            if (!candidate) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
             return;
         }
         // 先返回能播的线路。开启优先 4K 时继续试同站的其他线路。
@@ -79,6 +104,7 @@ const SourceTrial = (() => {
             const result={...entry,...actual};
             if (!best || compare(result,best)<0) {
                 best=result;
+                if (!candidate) remember(hit,result);
                 onPlayable?.(result);
             }
             if (!prefer || isUHD(best)) break;
@@ -87,7 +113,7 @@ const SourceTrial = (() => {
             if (!candidate) TVSettings.playback(key,hit.vod_id,best);
             return best;
         }
-        if (!candidate && !signal.aborted) TVSettings.playback(key,hit.vod_id,null);
+        if (!candidate && !signal.aborted) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
     }
 
     async function testSite(site, title, signal, key='candidate') {
@@ -140,5 +166,5 @@ const SourceTrial = (() => {
         return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
-    return {observe, order, score, compare, testFilm, check, candidates};
+    return {observe, order, score, compare, measured, testFilm, check, candidates};
 })();

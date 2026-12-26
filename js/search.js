@@ -31,6 +31,11 @@ function listingTitle(name,type) {
     return name.replace(/\s*(?:【4K】|\[4K\]|（4K）|\(4K\)|4K)\s*$/i,'').trim() || name;
 }
 
+function listingRemarks(item) {
+    const text=String(item.vod_remarks||'').trim();
+    return /^(?:更新|更新至)?(?:4K|2160p?|超高清|UHD|0)$/i.test(text)?'':text;
+}
+
 function normalizeSearchTitle(title) {
     return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》“”‘’"'!?,，。()【】\[\]\-_.]+/g, '');
 }

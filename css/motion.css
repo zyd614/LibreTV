@@ -1,0 +1,62 @@
+/* 仅对交互界面做短过渡，不改变视频、字幕或全屏容器的变换。 */
+@keyframes enter-sheet {
+    from { opacity:0; transform:translateY(9px); }
+    to { opacity:1; transform:none; }
+}
+@keyframes turn-poster {
+    from { opacity:0; transform:translateX(12px); }
+    to { opacity:1; transform:none; }
+}
+@keyframes current-episode {
+    from { box-shadow:0 0 0 3px #80debb70; }
+    to { box-shadow:0 0 0 0 transparent; }
+}
+@keyframes reveal-cover { from { opacity:0; } to { opacity:1; } }
+@keyframes light-screen { from { opacity:.35; } to { opacity:1; } }
+@media (prefers-reduced-motion:no-preference) {
+    :root { --ease-in-place:cubic-bezier(.19,.8,.3,1); }
+    body.page-bg button { transition-property:color,background-color,border-color,box-shadow; transition-duration:150ms; }
+    #passwordModal .admission-form { animation:enter-sheet 320ms var(--ease-in-place) both; }
+    .admission-print svg { animation:light-screen 450ms ease-out both; }
+    .query-bar { transition:background-color 180ms,border-color 180ms; }
+    #posterRun .pick { animation:turn-poster 270ms var(--ease-in-place) backwards; }
+    #posterRun .pick:nth-child(2) { animation-delay:36ms; }
+    #posterRun .pick:nth-child(3) { animation-delay:72ms; }
+    #posterRun .pick:nth-child(4) { animation-delay:108ms; }
+    .jacket.has-image img,.poster.has-image img { animation:reveal-cover 230ms ease-out; }
+    #nextPicks span { transition:transform 300ms var(--ease-in-place); }
+    #nextPicks:is(:hover,:focus-visible) span { transform:rotate(90deg); }
+    #arrivalList,#douban-results>.catalog-backup,.search-summary { animation:enter-sheet 235ms var(--ease-in-place); }
+    .history-panel,.settings-panel { transition:transform 240ms var(--ease-in-place),box-shadow 220ms ease-out; }
+    #modal:not(.hidden)>div:first-child,#disclaimerModal>div:first-child { animation:enter-sheet 205ms var(--ease-in-place); }
+    .choice-row.source-best { animation:reveal-cover 180ms ease-out; }
+    #episodesGrid .episode-active { animation:current-episode 380ms ease-out; }
+    .film-panel .film-overview { animation:enter-sheet 250ms var(--ease-in-place); }
+    #liveDialog[open]::backdrop { animation:reveal-cover 160ms ease-out; }
+    @supports (transition-behavior:allow-discrete) {
+        .feature-dialog {
+            opacity:0; transform:translateY(8px);
+            transition:opacity 135ms ease-out,transform 150ms var(--ease-in-place),
+                overlay 150ms allow-discrete,display 150ms allow-discrete;
+        }
+        .feature-dialog[open] { opacity:1; transform:none; transition-duration:200ms; }
+        .feature-dialog:not([open]) { pointer-events:none; }
+        .feature-dialog::backdrop {
+            opacity:0; transition:opacity 145ms ease-out,overlay 150ms allow-discrete,display 150ms allow-discrete;
+        }
+        .feature-dialog[open]::backdrop { opacity:1; }
+        @starting-style {
+            .feature-dialog[open] { opacity:0; transform:translateY(12px); }
+            .feature-dialog[open]::backdrop { opacity:0; }
+        }
+    }
+    @supports not (transition-behavior:allow-discrete) {
+        .feature-dialog[open] { animation:enter-sheet 200ms var(--ease-in-place); }
+    }
+}
+@media (prefers-reduced-motion:reduce) {
+    body.page-bg :is(button,dialog,.settings-panel,.history-panel,.poster img,.jacket img),
+    .film-panel *,#modal,#player-loading .loading-spinner,.shortcut-hint,.position-restore-hint {
+        animation:none !important; transition:none !important;
+    }
+}

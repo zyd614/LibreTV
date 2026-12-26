@@ -247,3 +247,19 @@ test('供片栏目尾标不吞掉续集数字，不合并年份、语言或正�
     assert.equal(groups[1].vod_name,'海边2国语');
     assert.equal((await lib.lookup(['wsy'],'海边24K'))[0].kind,'剧集');
 });
+
+test('首页新片与推荐备用列表遵守启用来源、年份、分类与去重，排除抢先版',async()=>{
+    const {lib}=setup({
+        wsy:[['1','海岸','2025','电影','剧情片','大陆','HD'],['2','海岸','2025','剧集','国产剧','大陆','全六集'],
+             ['3','去年的风','2024','电影','动作片','日本','HD'],['4','样片','2026','电影','剧情片','中国大陆','TC中字']],
+        maotai:[['11','海岸','2025','电影','剧情片','中国大陆','HD']]
+    });
+    const keys=['wsy','maotai'];
+    const all=await lib.recent(keys,'电影');
+    assert.deepEqual(Array.from(all,v=>v.vod_name),['海岸','去年的风']);
+    assert.equal(all[0].alternatives.length,2);
+    assert.equal((await lib.recent(['wsy'],'电影','华语'))[0].alternatives.length,1);
+    assert.equal((await lib.recent(keys,'电影','动作'))[0].vod_name,'去年的风');
+    assert.equal((await lib.recent(keys,'剧集')).length,1);
+    assert.equal((await lib.recent([],'电影')).length,0);
+});

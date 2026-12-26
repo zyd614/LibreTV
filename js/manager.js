@@ -1,5 +1,5 @@
 // 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
-function showSourceChoices(film, catalog) {
+function showSourceChoices(film, catalog, onReturn) {
     const { modal, content } = featureDialog(film.vod_name, catalog ? '返回片库' : '关闭');
     const {element, button} = Library;
     const bar = element('div',undefined,'feature-bar');
@@ -8,29 +8,43 @@ function showSourceChoices(film, catalog) {
     const list = element('div',undefined,'choice-list');
     const controller = new AbortController();
     const {signal}=controller;
-    modal.addEventListener('close', () => controller.abort(), {once:true});
+    modal.addEventListener('close', () => { controller.abort(); onReturn?.(); }, {once:true});
     let best, running, ready, uhdReady;
     const rows = film.alternatives.map(item => {
         const row = element('div',undefined,'choice-row');
         const site = API_SITES[item.source_code];
         const state = {row,item,external:!!site?.qualitySource};
         const open = button(item.source_name, () => choose(state));
-        const sub = [item.type_name,item.vod_year,...getQualityTags(item),item.vod_remarks].filter(x => x && x!=='0').join(' · ');
+        const tags=getQualityTags(item).map(tag=>tag==='4K'?'源标 4K':tag);
+        const sub = [item.type_name==='4K电影'?'电影':item.type_name,item.vod_year,...tags,listingRemarks(item)]
+            .filter(x => x && x!=='0').join(' · ');
         open.append(element('small',sub));
         const probe = button('测画质', async () => {
             if (running) return;
             await scan([state]);
         });
+        const previous=SourceTrial.measured(item);
+        if (previous) {
+            probe.textContent='上次 '+SourceQuality.size(previous);
+            probe.title='本页最近 15 分钟内试播的画面尺寸，点击重测';
+        }
         row.append(open,probe);
         list.append(row);
         return Object.assign(state,{probe});
     });
     const direct=rows.filter(r=>!r.external);
     const ordered=batch=>batch.slice().sort((a,b)=>{
-        const hint=r=>Number(prefer4K() && getQualityTags(r.item).includes('4K'));
+        const hint=r=>{
+            if (!prefer4K()) return 0;
+            const previous=SourceTrial.measured(r.item);
+            return previous ? (isUHD(previous)?2:0) : Number(getQualityTags(r.item).includes('4K'));
+        };
         return hint(b)-hint(a) || SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0});
     });
-    const all=button('全部检测',()=>scan(rows));
+    const all=button('全部检测',()=>{
+        const remaining=rows.filter(r=>!r.checked);
+        scan(remaining.length?remaining:rows);
+    });
     const smart=button('智能播放',async()=>{
         smart.disabled=true;
         smart.textContent='优选中…';
@@ -76,6 +90,11 @@ function showSourceChoices(film, catalog) {
         }
     }
 
+    function describe(probe,result) {
+        const elapsed=(result.ms/1000).toFixed(1);
+        probe.replaceChildren(element('span','实测 '+SourceQuality.size(result)),element('small','首帧 '+elapsed+' 秒'));
+        probe.title='点击重新试播';
+    }
     async function check(state,onPlayable) {
         const {item,probe}=state;
         probe.textContent='试播中…';
@@ -83,18 +102,17 @@ function showSourceChoices(film, catalog) {
         try {
             if (state.external) {
                 const data=await QualitySources.detail(item.source_code,item.vod_id,signal);
-                const actual=await probeDecodedResolution(data.episodes[0],8500,signal);
+                const actual=await probeDecodedResolution(data.episodes[0],8500,signal,{verify:true});
                 probe.textContent=actual.height ? SourceQuality.size(actual) : '未测出尺寸';
                 return;
             }
             state.result=await SourceTrial.testFilm(item,signal,undefined,result=>{
                 state.result=result;
-                probe.textContent=qualityProbeLabel(result);
+                describe(probe,result);
                 onPlayable(state);
             });
             if (!state.result) throw new Error('未能试播');
-            probe.textContent=qualityProbeLabel(state.result);
-            probe.title='实际解码尺寸和首帧耗时，点击重新试播';
+            describe(probe,state.result);
         } catch { probe.textContent='未能试播 · 重试'; }
         finally { state.checked=true; }
     }
@@ -136,9 +154,12 @@ function showSourceChoices(film, catalog) {
                 r.probe.disabled=false;
             }
             list.replaceChildren(...[...ranked,...rows.filter(r=>!r.result)].map(r=>r.row));
-            status.textContent=best ? '推荐 '+best.result.name+' · '+qualityProbeLabel(best.result)+
+            const highest=ranked.map(r=>r.result).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+            status.textContent=best ? '试播通过 '+ranked.length+' 条 · 最高实测 '+formatVideoResolution(highest.width,highest.height)+
                 (best.result.data.episodes.length>1?' · 按首集试播':'') : '尚无通过试播的线路，可手动选择或重新检测';
             if (!smart.disabled) smart.textContent=best?.result.data.episodes.length>1 ? '智能选集' : '智能播放';
+            const remaining=rows.filter(r=>!r.checked).length;
+            all.textContent=remaining?'检测剩余 '+remaining+' 条':'全部重测';
             all.disabled=false;
             running=null;
         });

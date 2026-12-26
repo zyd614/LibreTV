@@ -361,3 +361,20 @@ body #passwordModal > div, body #modal > div { background: var(--panel); border-
     gap:8px; padding-block:10px; font-size:13px; color:#c5d1cf;
 }
 #useCompatible { color:#8de3c5; padding-block:6px; flex-shrink:0; }
+
+/* 沿用影片本身的色调，画面与操作区保持不透明。 */
+body:has(.theater) { isolation:isolate; }
+body:has(.theater)::before {
+    content:''; position:fixed; inset:-6vw; pointer-events:none; z-index:-1;
+    background:var(--cinema-cover,none) center 38% / cover;
+    opacity:.14; filter:blur(58px) saturate(.8);
+}
+@media(min-width:981px) {
+    .film-panel { background:#151c1bf2; border-radius:4px; }
+    .cinema-header { min-height:76px; }
+    .film-overview { align-items:flex-start; }
+    #videoTitle { font-family:'Songti SC',SimSun,serif; margin-top:4px; font-size:clamp(21px,1.7vw,30px); }
+    #player,#player-loading { border-radius:4px; }
+    .film-panel #filmCover { border-radius:3px; }
+}
+@media(max-width:600px) { body:has(.theater)::before { display:none; } }

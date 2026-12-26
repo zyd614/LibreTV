@@ -88,7 +88,7 @@ const Library = (() => {
         }
         return result + decoder.decode();
     }
-    function cover(image, direct, mirror) {
+    function cover(image, direct, mirror, unavailable) {
         if (!/^https?:\/\//i.test(direct)) return;
         const urls = [direct];
         if (web(mirror) && mirror !== direct) urls.push(mirror);
@@ -99,6 +99,7 @@ const Library = (() => {
             if (index === urls.length) {
                 image.onerror = null;
                 image.hidden = true;
+                unavailable?.();
                 return;
             }
             const url = urls[index++];

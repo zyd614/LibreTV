@@ -93,6 +93,7 @@
     async function load() {
         const seq=++recommendationRequest;
         paint();
+        posters.removeAttribute('aria-busy');
         window.ensurePasswordProtection();
         if (source()==='douban') {
             doubanPageStart=0;

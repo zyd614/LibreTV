@@ -119,6 +119,7 @@ function updateDoubanVisibility() {
     // 只有在启用且没有搜索结果显示时才显示豆瓣区域
     if (isEnabled && !isSearching && window.isPasswordVerified?.() && !window.isPasswordRequired?.()) {
         doubanArea.classList.remove('hidden');
+        window.HomeFilms?.show();
         // 如果豆瓣结果为空，重新加载
         if (document.getElementById('douban-results').children.length === 0) {
             renderRecommend(doubanCurrentTag, doubanPageSize, doubanPageStart);
@@ -330,39 +331,23 @@ function renderRecommend(tag, pageLimit, pageStart) {
     const container = document.getElementById("douban-results");
     if (!container) return;
 
-    const loadingOverlayHTML = `
-        <div class="absolute inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-10">
-            <div class="flex items-center justify-center">
-                <div class="w-6 h-6 border-2 border-pink-500 border-t-transparent rounded-full animate-spin inline-block"></div>
-                <span class="text-pink-500 ml-4">加载中...</span>
-            </div>
-        </div>
-    `;
+    window.Recommendations?.showMore(false,0);
+    container.setAttribute('aria-busy','true');
+    if (!container.childElementCount) container.append(Library.element('p','正在取片单…','feature-help'));
+    // 上游超时先给出站内选择，稍后到达的推荐仍可替换它。
+    const fallback=()=>window.HomeFilms?.fallback(request,container,tag,pageStart);
+    const timer=setTimeout(fallback,3800);
 
-    container.classList.add("relative");
-    container.querySelector('.absolute.inset-0.z-10')?.remove();
-    container.insertAdjacentHTML('beforeend', loadingOverlayHTML);
-    
     const target = `https://movie.douban.com/j/search_subjects?type=${doubanMovieTvCurrentSwitch}&tag=${tag}&sort=recommend&page_limit=${pageLimit}&page_start=${pageStart}`;
     
     // 使用通用请求函数
-    fetchDoubanData(target)
-        .then(data => {
-            if (request === recommendationRequest) {
-                renderDoubanCards(data, container);
-                window.Recommendations?.showMore(data.subjects?.length >= pageLimit, pageStart);
-            }
-        })
-        .catch(error => {
-            if (request !== recommendationRequest) return;
-            console.error("获取豆瓣数据失败：", error);
-            container.innerHTML = `
-                <div class="col-span-full text-center py-8">
-                    <div class="text-red-400">❌ 获取豆瓣数据失败，请稍后重试</div>
-                    <div class="text-gray-500 text-sm mt-2">提示：使用VPN可能有助于解决此问题</div>
-                </div>
-            `;
-        });
+    fetchDoubanData(target).then(data=>{
+        if (request!==recommendationRequest) return;
+        if (!data?.subjects?.some(item=>item?.title)) return fallback();
+        container.removeAttribute('aria-busy');
+        renderDoubanCards(data,container);
+        window.Recommendations?.showMore(data.subjects.length>=pageLimit,pageStart);
+    }).catch(fallback).finally(()=>clearTimeout(timer));
 }
 
 async function fetchDoubanData(url) {
@@ -402,7 +387,7 @@ async function fetchDoubanData(url) {
         const fallbackUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
         
         try {
-            const fallbackResponse = await fetch(fallbackUrl);
+            const fallbackResponse = await fetch(fallbackUrl,{signal:AbortSignal.timeout(6000)});
             
             if (!fallbackResponse.ok) {
                 throw new Error(`备用API请求失败! 状态: ${fallbackResponse.status}`);
@@ -428,27 +413,37 @@ function renderDoubanCards(data, container, append = false) {
     // 创建文档片段以提高性能
     const fragment = document.createDocumentFragment();
     
-    // 如果没有数据
+    // 首批海报均不可用时保留原榜单、评分和链接，后续分页不再重复请求失效图片。
+    if (!append) container.classList.remove('title-list');
+    const limit=Math.min(4,data.subjects?.length||0);
+    let failed=0;
     if (!data.subjects || data.subjects.length === 0) {
         const emptyEl = document.createElement("div");
         emptyEl.className = "col-span-full text-center py-8";
         emptyEl.innerHTML = `
-            <div class="text-pink-500">❌ 暂无数据，请尝试其他分类或刷新</div>
+            <div class="text-pink-500">这个分类暂时没有影片</div>
         `;
         fragment.appendChild(emptyEl);
     } else {
         // 循环创建每个影视卡片
-        data.subjects.forEach(item => {
-            if (!item.title) return;
+        data.subjects.forEach((item,index) => {
+            if (!item?.title) return;
             const card = document.createElement('article');
             card.className = 'film';
             card.innerHTML = '<div class="poster"><img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' +
                 '<div class="rating"><span>★</span></div></div><button class="truncate w-full"></button>';
             const poster = card.querySelector('.poster');
+            poster.dataset.title=item.title;
             const image = card.querySelector('img');
-            if (/^https?:\/\//i.test(item.cover)) {
-                Library.cover(image,item.cover,item.alternateCover);
-            } else image.remove();
+            image.onload=()=>poster.classList.add('has-image');
+            const unavailable=()=>{
+                if (!append && index<limit && ++failed===limit && container.contains(card))
+                    container.classList.add('title-list');
+            };
+            if (container.classList.contains('title-list')) image.remove();
+            else if (/^https?:\/\//i.test(item.cover)) {
+                Library.cover(image,item.cover,item.alternateCover,unavailable);
+            } else { image.remove(); queueMicrotask(unavailable); }
             const rating = card.querySelector('.rating');
             if (item.rate) {
                 rating.append(String(item.rate));
@@ -461,6 +456,7 @@ function renderDoubanCards(data, container, append = false) {
                 link.target = '_blank';
                 link.rel = 'noopener noreferrer';
                 link.title = '在豆瓣查看';
+                link.setAttribute('aria-label','在豆瓣查看'+item.title);
                 link.textContent = '↗';
                 link.className = 'douban-link';
                 link.onclick = event => event.stopPropagation();

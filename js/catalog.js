@@ -367,9 +367,17 @@ const OpenCatalog = (() => {
         function filmRow(item) {
             const row=element('div',undefined,'catalog-entry');
             // 选源弹窗叠在片库上方，取消后保留原列表、焦点和滚动位置。
-            const view=button(item.vod_name,()=>showSourceChoices(item,modal));
-            const meta=[item.vod_year,item.kind,genreOf(item),regionOf(item),item.vod_remarks];
-            view.append(element('small',[...new Set(meta.filter(Boolean))].join(' · ')));
+            const view=button(item.vod_name,()=>showSourceChoices(item,modal,paint));
+            const details=element('small');
+            function paint() {
+                const measured=SourceTrial.measured(item);
+                const quality=measured ? '试播 '+SourceQuality.size(measured)
+                    : item.alternatives.some(v=>getQualityTags(v).includes('4K'))?'源标 4K':'';
+                const meta=[item.vod_year,item.kind,genreOf(item),regionOf(item),listingRemarks(item),quality];
+                details.textContent=[...new Set(meta.filter(v=>v && v!=='其他电影'))].join(' · ');
+            }
+            paint();
+            view.append(details);
             const sources=item.alternatives.map(v=>v.source_name);
             const count=element('span',(sources.length===1?sources[0]:sources.length+' 条线路')+' ›');
             count.title=sources.join('、');
@@ -495,6 +503,7 @@ const OpenCatalog = (() => {
             playFile.hidden=quality.hidden=drive.hidden=channel.hidden=!external;
             back.hidden=external || !previousShares;
             modal.querySelector('h2').textContent=external?'网盘与社区':'影视资源库';
+            modal.setAttribute('aria-label',modal.querySelector('h2').textContent);
             more.hidden=true;
             submit.textContent=external?'查找':'全站搜';
             input.placeholder=external?'搜索分享片名':'片名或别名，可加年份';
@@ -599,11 +608,27 @@ const OpenCatalog = (() => {
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
+    // 站内片单按上映年份和可选来源数排列，不把收录量称作播放量。
+    async function recent(sources,kind,tag='',offset=0,limit=6) {
+        const active=new Set(sources);
+        const {entries}=await load();
+        const region={华语:'中国',欧美:'美国|英国|法国|德国|加拿大|意大利|西班牙',韩国:'韩国',日本:'日本',
+            韩剧:'韩国',美剧:'美国',日剧:'日本',国产剧:'中国大陆',英剧:'英国',港剧:'中国香港'}[tag];
+        const genre=['动作','喜剧','爱情','科幻','悬疑','恐怖'].includes(tag)?tag:'';
+        const rows=entries.filter(row=>active.has(row.source_code) && row.kind===kind &&
+            !/抢先|枪版|预告|TS版|TC/i.test(row.vod_remarks) &&
+            (!region || region.split('|').some(value=>row.region.startsWith(value))) &&
+            (!genre || row.genre.startsWith(genre)) && (tag!=='经典' || Number(row.vod_year)<2010));
+        const films=group(rows,kind,'','','');
+        const start=offset<films.length?offset:0;
+        return films.slice(start,start+limit);
+    }
+
     async function sample(source,title) {
         const rows=(await load()).bySource.get(source)||[];
         const term=normalizeSearchTitle(title);
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
+    return {lookup,open,group,recent,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();

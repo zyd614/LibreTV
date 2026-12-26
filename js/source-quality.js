@@ -18,7 +18,8 @@ const SourceQuality = (() => {
 
     function matches(film, hit, info = {}) {
         const date=year(film.year);
-        if (!sameTitle(film.title,hit.vod_name,date) || !hit.vod_id || !/^[\w.-]+$/.test(hit.vod_id)) return false;
+        if (!(sameTitle(film.title,hit.vod_name,date) ||
+            sameTitle(film.title,listingTitle(hit.vod_name,hit.type_name),date)) || !hit.vod_id || !/^[\w.-]+$/.test(hit.vod_id)) return false;
         if (info.title && !sameTitle(film.title,info.title,date) &&
             !sameTitle(film.title,listingTitle(info.title,info.type || hit.type_name),date)) return false;
         const years = new Set([film.year,hit.vod_year,info.year].map(year).filter(Boolean));
