@@ -85,9 +85,33 @@ const LiveTools = (() => {
             ticker = setInterval(render, 60000);
         } catch { if (currentVersion===version) target.textContent='未能加载节目单'; }
     }
-    async function probe(channel, signal, current) {
+    // 第一轮读取分片，第二轮间隔至少一个目标分片再核对序号和节目时间。
+    function waitForSegment(ms,signal) {
+        return new Promise(resolve=>{
+            if (signal.aborted || ms<=0) return resolve();
+            const timer=setTimeout(finish,ms);
+            function finish() {
+                clearTimeout(timer);
+                signal.removeEventListener('abort',finish);
+                resolve();
+            }
+            signal.addEventListener('abort',finish,{once:true});
+        });
+    }
+    async function recheck(sample,signal,tools) {
+        await waitForSegment(sample.due-performance.now(),signal);
+        if (signal.aborted) return;
+        const {before,channel,url}=sample;
+        const next=await tools.readLiveManifest(url,6000,signal);
+        if (signal.aborted) return;
+        if (!next) return '复查失败';
+        if (next.vod || next.endList) return '已结束';
+        if (!tools.advances(before,next,channel)) return '未见更新';
+        return tools.manifestClock(next,channel)===null ? '持续更新' : '更新已核时';
+    }
+    async function probe(channel, signal, tools) {
         const options = { signal, referrerPolicy:'no-referrer', credentials:'omit',cache:'no-store' };
-        let url = channel.url;
+        let url = channel.url, sample;
         if (!channel.flv && !/\.flv(?:[?#]|$)/i.test(url)) {
             for (let n=0; n<3; ++n) {
                 const response = await fetch(url,options);
@@ -96,7 +120,12 @@ const LiveTools = (() => {
                     throw new Error('非直播清单');
                 const paths=text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
                 const media=text.includes('#EXTINF:');
-                if (media && !current(text,channel)) throw new Error('清单过期');
+                if (media) {
+                    const before=tools.parseLiveManifest(text);
+                    if (!tools.currentWindow(before,channel)) throw new Error('清单过期');
+                    const delay=Math.max(4000,Math.min(35000,before.targetDuration*1500));
+                    sample={url:response.url,channel,before,due:performance.now()+delay};
+                }
                 if (!media && n===2) throw new Error('未找到媒体清单');
                 const path=media ? paths.at(-1) : paths[0];
                 if (!path) throw new Error('缺少分片');
@@ -112,8 +141,9 @@ const LiveTools = (() => {
             const chunk = await reader.read();
             if (!chunk.value?.byteLength) throw new Error('分片为空');
         } finally { await reader.cancel(); }
+        return sample;
     }
-    function mount(getList, getSelected, redraw, tune, current) {
+    function mount(getList, getSelected, redraw, tune, tools) {
         const id = s => document.getElementById(s);
         let filterFav = false;
         let previous;
@@ -152,7 +182,8 @@ const LiveTools = (() => {
             const button = id('liveProbe');
             const output = id('liveProbeState');
             job = new AbortController();
-            let finished=0, ok=0;
+            let finished=0, ok=0, updated=0, reviewed=0;
+            const pending=[];
             button.textContent = '停止';
             output.textContent = '检测中…';
             await Library.pool(targets, 3, async channel => {
@@ -161,22 +192,40 @@ const LiveTools = (() => {
                 const off = () => task.abort();
                 job.signal.addEventListener('abort',off,{once:true});
                 const timer = setTimeout(off,9000);
-                let ms = 0;
+                let ms = 0, sample, label;
                 try {
-                    try { await probe(channel,task.signal,current); }
+                    try { sample=await probe(channel,task.signal,tools); }
                     catch (error) {
                         if (!channel.fallback || task.signal.aborted) throw error;
-                        await probe({...channel,url:channel.fallback},task.signal,current);
+                        sample=await probe({...channel,url:channel.fallback},task.signal,tools);
                     }
                     ms = Math.max(1,Math.round(performance.now()-start));
                 }
-                catch {} finally { clearTimeout(timer); job.signal.removeEventListener('abort',off); }
+                catch (err) {
+                    if (err.message==='非直播清单') label='非直播清单';
+                    if (err.message==='清单过期') label='清单过期';
+                } finally { clearTimeout(timer); job.signal.removeEventListener('abort',off); }
                 if (job.signal.aborted) return;
-                status[key(channel)]={ms,at:Date.now()};
+                status[key(channel)]={ms,at:Date.now(),label};
+                if (ms && sample) pending.push({...sample,key:key(channel)});
                 if (ms) ++ok;
                 output.textContent = (++finished)+'/'+targets.length+' · 可达 '+ok;
             },job.signal);
-            output.textContent = (job.signal.aborted?'已停止 · ':'')+ok+'/'+finished+' 可达';
+            if (pending.length && !job.signal.aborted) {
+                redraw();
+                pending.sort((a,b)=>a.due-b.due);
+                output.textContent='等待清单更新…';
+                await Library.pool(pending,3,async sample=>{
+                    const label=await recheck(sample,job.signal,tools).catch(()=>null);
+                    if (job.signal.aborted) return;
+                    status[sample.key].label=label || '待复查';
+                    status[sample.key].at=Date.now();
+                    if (label==='持续更新' || label==='更新已核时') updated++;
+                    output.textContent='复查 '+(++reviewed)+'/'+pending.length+' · 更新 '+updated;
+                },job.signal);
+            }
+            output.textContent = (job.signal.aborted?'已停止 · ':'')+ok+'/'+finished+' 可达'+
+                (reviewed?' · 更新 '+updated+'/'+reviewed:'');
             job = null;
             try { save('liveHealth', status); } catch {}
             button.textContent='检测';
@@ -192,10 +241,11 @@ const LiveTools = (() => {
             },
             label(c) {
                 const value = status[key(c)];
-                return value && Date.now()-value.at<21600000 ? (value.ms ? value.ms+'ms' : '未连通') : '';
+                if (!value || Date.now()-value.at>=300000) return '';
+                return value.label || (value.ms ? '可达' : '未连通');
             },
             favorite: c => favorites.has(key(c))
         };
     }
-    return { mount, xmlTime };
+    return { mount, xmlTime, recheck };
 })();

@@ -116,7 +116,7 @@ test('海外直播支持分类和 4K 筛选，频道不会在全部列表中重�
     }
     assert.ok(world.includes('TV Brasil Internacional 巴西国际'));
     assert.ok(world.includes('France 24 英语') && world.includes('France 24 法语'));
-    for (const name of ['NHK WORLD-JAPAN 日本国际','Eurovision Sport 欧洲体育','Sky News 英国','CGTN 俄语']) {
+    for (const name of ['NHK WORLD-JAPAN 日本国际','Eurovision Sport 欧洲体育','Sky News 英国','CGTN 俄语','RTVE 24 Horas 西班牙新闻','RTVE 24 Horas 加泰罗尼亚']) {
         assert.ok(world.includes(name));
     }
     assert.ok(world.every(name => select('全部').find(row => row.dataset.name === name)?.tag === 'button'));

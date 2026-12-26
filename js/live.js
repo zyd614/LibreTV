@@ -52,7 +52,8 @@
     const internationalChannels = [
         { name: 'TRT Haber 土耳其新闻', group: '新闻', url: 'https://tv-trthaber.medya.trt.com.tr/master.m3u8' },
         { name: 'teleSUR 英语', group: '新闻', url: 'https://mblenmain01.telesur.ultrabase.net/mblivev3/hd/playlist.m3u8' },
-        { name: 'teleSUR 西语', group: '新闻', url: 'https://mblesmain01.telesur.ultrabase.net/mbliveMain/hd/playlist.m3u8' },
+        { name: 'RTVE 24 Horas 西班牙新闻', group: '新闻', url: 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8' },
+        { name: 'RTVE 24 Horas 加泰罗尼亚', group: '新闻', url: 'https://rtvelivestream.rtve.es/rtvesec/cat/24h_cat_main_dvr.m3u8' },
         { name: 'Sky News 阿拉伯语', group: '新闻', url: 'https://stream.skynewsarabia.com/ott/ott.m3u8' },
         { name: 'Stingray Smooth Jazz 轻爵士', group: '音乐', url: 'https://lotus.stingray.com/manifest/ose-140ads-montreal/samsungtvplus/master.m3u8' },
         { name: 'Wild TV 户外', group: '纪录', url: 'https://dfhsahpa45kk2.cloudfront.net/scheduler/scheduleMaster/476.m3u8' },
@@ -245,7 +246,7 @@
     let firstRow = 0;
     const extra = typeof LiveTools === 'undefined' ? null :
         LiveTools.mount(() => filtered, () => selected, () => render(true), play,
-            (text,channel)=>currentWindow(parseLiveManifest(text),channel));
+            {parseLiveManifest,currentWindow,advances,manifestClock,readLiveManifest});
 
     function parseLiveManifest(text) {
         const source = String(text || '');

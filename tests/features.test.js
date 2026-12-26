@@ -338,3 +338,37 @@ test('从未打开过直播的首页也会按需加载 HLS 并读取无尺寸清
     assert.equal(disposed,1);
     assert.deepEqual(Object.keys(events),[]);
 });
+
+test('复查直播信号区分可达、停更、已结束和带时间戳的更新',async()=>{
+    const {tab,run}=page();
+    tab.performance={now:()=>100};
+    const {recheck}=run('LiveTools');
+    const sample={url:'https://example.org/current.m3u8',channel:{},due:0,before:{seq:10}};
+    const c=new AbortController();
+    for (const [next,expected] of [
+        [null,'复查失败'],[{endList:true},'已结束'],[{vod:true},'已结束'],
+        [{seq:10},'未见更新'],[{seq:11},'持续更新'],[{seq:12,time:Date.now()},'更新已核时']
+    ]) {
+        const tools={
+            readLiveManifest:async(url,timeout,signal)=>{
+                assert.equal(url,sample.url);
+                assert.equal(signal,c.signal);
+                return next;
+            },
+            advances:(a,b)=>b.seq>a.seq,
+            manifestClock:v=>v.time??null
+        };
+        assert.equal(await recheck(sample,c.signal,tools),expected);
+    }
+});
+
+test('直播复查等待分片期间停止，不再请求或更新结果',async()=>{
+    const {tab,run}=page();
+    tab.performance={now:()=>0};
+    const c=new AbortController();
+    let requests=0;
+    const job=run('LiveTools').recheck({due:35000},c.signal,{readLiveManifest:()=>requests++});
+    c.abort();
+    assert.equal(await job,undefined);
+    assert.equal(requests,0);
+});
