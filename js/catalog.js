@@ -189,6 +189,21 @@ const OpenCatalog = (() => {
         return parseShares(await Library.readText(response,2*1024*1024),feed,query);
     }
 
+    // 仅用帖子标题提取检索词。排除清晰度、集数和演员说明，年份仍交给片库匹配。
+    function shareQuery(name) {
+        const text=name.normalize('NFKC').trim().replace(/^(?:[【\[](?:(?:更(?:新|至)?|全|共|第)\s*\d+|更新|完结|电影|剧集|4K|蓝光|1080p)[^】\]]{0,18}[】\]]\s*)+/i,'');
+        const year=text.match(/[(【\[]\s*((?:19|20)\d{2})(?!\d)/);
+        const title=(text.match(/^[《【\[]([^》】\]]+)[》】\]]/)?.[1] || text.split(/[(【\[|丨/]|(?:^|\s)(?:4K|2160P|1080P|720P|蓝光|更新|更至|全\d+集|S\d{2}E\d+)/i,1)[0]).trim();
+        return title ? title+(year?' '+year[1]:'') : '';
+    }
+
+    function shareQuality(name,mark) {
+        if (!mark) return true;
+        const tags=getQualityTags({vod_name:name.normalize('NFKC')});
+        if (mark==='disc') return tags.includes('BD') || tags.includes('BDRemux');
+        return tags.includes(mark);
+    }
+
     function open(initial) {
         window.ensurePasswordProtection();
         const {modal,content}=featureDialog('影视资源库');
@@ -211,7 +226,14 @@ const OpenCatalog = (() => {
         }
         drive.append(new Option('所有网盘',''),...[...new Set(drives.values())].map(v=>new Option(v,v)));
         channel.append(new Option('每日收录','daily'),new Option('实时查询','live'));
+        const quality=element('select');
+        quality.setAttribute('aria-label','原帖画质标注');
+        quality.append(new Option('全部标注',''),new Option('标注 4K','4K'),new Option('标注蓝光','disc'),new Option('标注 HDR','HDR'));
+        filters.append(quality);
         const info=element('p',undefined,'feature-help');
+        const toolbar=element('div',undefined,'catalog-status');
+        const playFile=button('播放文件或直链',()=>DrivePlayback.open());
+        toolbar.append(info,playFile);
         info.setAttribute('role','status');
         const list=element('div',undefined,'catalog-list');
         const more=button('加载更多',()=>{
@@ -219,11 +241,11 @@ const OpenCatalog = (() => {
             else render(false);
         });
         const note=element('p',undefined,'feature-help');
-        content.append(tabs,form,filters,info,list,more,note);
+        content.append(tabs,form,filters,toolbar,list,more,note);
         const enabled=TVSettings.active(selectedAPIs);
         const active=new Set(enabled);
         let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
-        let daily,shareStatus='',status='',timer,online=[],loaded=false;
+        let daily,shareStatus='',status='',timer,online=[],loaded=false,previousShares;
         function cancel() {
             clearTimeout(timer);
             request?.abort();
@@ -256,7 +278,11 @@ const OpenCatalog = (() => {
             });
             const detail=element('small',[(item.url?'打开':'获取')+item.drive+(item.url?' ↗':'链接'),item.date].filter(Boolean).join(' · '));
             open.append(detail);
-            row.append(open,link('原帖 ↗',item.original));
+            const actions=element('div',undefined,'share-actions');
+            const term=shareQuery(item.name);
+            if (term) actions.append(button('搜同名',()=>switchTo('全部',term)));
+            actions.append(link('原帖 ↗',item.original));
+            row.append(open,actions);
             return row;
         }
         function filmRow(item) {
@@ -278,7 +304,7 @@ const OpenCatalog = (() => {
             if (reset) {
                 list.replaceChildren();
                 list.scrollTop=used=0;
-                if (external) visible=entries.filter(x=>!drive.value || x.drive===drive.value);
+                if (external) visible=entries.filter(x=>(!drive.value || x.drive===drive.value) && shareQuality(x.name,quality.value));
                 else {
                     const combined=online.length ? mergeFilms(items,online) : items;
                     visible=group(combined,mode,input.value,year.value,type.value,region.value);
@@ -372,9 +398,12 @@ const OpenCatalog = (() => {
             if (preserve && types.includes(oldType)) type.value=oldType;
             if (preserve && regions.includes(oldRegion)) region.value=oldRegion;
         }
-        async function switchTo(target) {
+        async function switchTo(target,term='') {
             const changeArea=(mode==='网盘')!==(target==='网盘');
-            if (mode && changeArea) input.value='';
+            if (changeArea && mode==='网盘') {
+                previousShares=term ? {text:input.value,used,scroll:list.scrollTop} : null;
+            }
+            if (mode && changeArea) input.value=term;
             clearTimeout(timer);
             if (changeArea) { cancel();online=[];status=''; }
             mode=target;
@@ -382,11 +411,20 @@ const OpenCatalog = (() => {
             markTabs();
             list.replaceChildren();
             year.hidden=type.hidden=region.hidden=external;
-            drive.hidden=channel.hidden=!external;
+            playFile.hidden=quality.hidden=drive.hidden=channel.hidden=!external;
             more.hidden=true;
             submit.textContent=external?'查找':'全站搜';
             input.placeholder=external?'搜索分享片名':'片名或别名，可加年份';
-            note.textContent=external?'每天北京时间 06:17 开始更新。分享由社区发布，提取码请查看原帖。':'';
+            note.textContent=external?'每天 06:17（北京时间）更新。画质为原帖标注，提取码见原帖。':'';
+            if (external && previousShares) {
+                request=new AbortController();
+                input.value=previousShares.text;
+                render();
+                while (used<Math.min(previousShares.used,visible.length)) render(false);
+                list.scrollTop=previousShares.scroll;
+                previousShares=null;
+                return;
+            }
             if (external) return queryShares(true);
             if (!loaded) {
                 info.textContent='正在加载片库…';
@@ -401,6 +439,10 @@ const OpenCatalog = (() => {
             note.textContent=(loaded && stamp?'片库更新于 '+stamp+'（北京时间）。':'')+'点“全站搜”可查更多片源。';
             resetFilters();
             render();
+            if (term && term===input.value && mode==='全部') {
+                note.textContent='按片名查找站内片源，画质以试播为准。点“网盘”返回原列表。';
+                if (!visible.length) querySites();
+            }
         }
         async function querySites() {
             cancel();
@@ -461,7 +503,7 @@ const OpenCatalog = (() => {
             if (!visible.length && loaded && input.value.trim()) timer=setTimeout(querySites,650);
         };
         channel.onchange=()=>queryShares(true);
-        year.onchange=type.onchange=region.onchange=drive.onchange=()=>render();
+        year.onchange=type.onchange=region.onchange=drive.onchange=quality.onchange=()=>render();
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
@@ -471,5 +513,5 @@ const OpenCatalog = (() => {
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,shareLink,parseShares,dailyShares,mergeFilms,sample};
+    return {lookup,open,group,shareLink,parseShares,dailyShares,shareQuery,shareQuality,mergeFilms,sample};
 })();

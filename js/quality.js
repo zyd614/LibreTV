@@ -64,7 +64,7 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
     update();
 
     function setup() {
-        const uhd=prefix==='quality' && requestedSize!=='auto' && prefer4K()
+        const uhd=(prefix==='quality' || prefix==='drive') && requestedSize!=='auto' && prefer4K()
             ? preferredUHDLevel(hls.levels) : undefined;
         select.replaceChildren(new Option(uhd!=null?'自动 · 优先 4K':'自动', '-1'));
         select.onchange = null;

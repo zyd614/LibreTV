@@ -162,3 +162,39 @@ test('分享只允许指定网盘的 HTTPS 分享路径，保留公开提取码�
         assert.equal(lib.shareLink(raw),undefined);
     }
 });
+
+test('社区搜同名提取片名年份，保留续集数字和片名中的年份，去掉更新信息',()=>{
+    const {lib}=setup();
+    assert.equal(lib.shareQuery('【更09】豺狼的日子 (2024丨4K丨内封中字) 附注'),'豺狼的日子 2024');
+    assert.equal(lib.shareQuery('《流浪地球2》（2023）【4K SDR】'),'流浪地球2 2023');
+    assert.equal(lib.shareQuery('【流浪地球2】(2023) 4K'),'流浪地球2 2023');
+    assert.equal(lib.shareQuery('1917 (2019) 1080P'),'1917 2019');
+    assert.equal(lib.shareQuery('火旺 /道诡异仙(2026) 4K SDR 更新EP06'),'火旺 2026');
+    assert.equal(lib.shareQuery('海边 4K 60FPS'),'海边');
+    assert.equal(lib.shareQuery('【全8集】百年孤独 第一季 (2024丨NF 1080P丨内封字幕)'),'百年孤独 第一季 2024');
+    assert.equal(lib.shareQuery('【更新】'),'');
+});
+
+test('网盘画质按原帖标注独立筛选，蓝光和 HDR 不推断为 4K',()=>{
+    const {lib}=setup();
+    assert.ok(lib.shareQuality('（2026）４Ｋ SDR','4K'));
+    assert.ok(lib.shareQuality('影片 2160p','4K'));
+    assert.ok(lib.shareQuality('电影 BD-Remux 1080p','disc'));
+    assert.ok(lib.shareQuality('电影 1080p HDR10','HDR'));
+    assert.ok(!lib.shareQuality('电影 1080p HDR10 蓝光','4K'));
+    assert.ok(!lib.shareQuality('电影 4K SDR','disc'));
+    assert.ok(!lib.shareQuality('电影 4K SDR','HDR'));
+    assert.ok(lib.shareQuality('未知',''));
+});
+
+test('视频直链保留临时签名，拦截普通分享页、站内代理、非 HTTPS 和本地路径',()=>{
+    const context=vm.createContext({URL,window:{},localStorage:{getItem:()=>'[]'},location:{origin:'https://tv.example'}});
+    for (const file of ['library','drive-playback']) vm.runInContext(read(file+'.js'),context);
+    const {mediaUrl}=vm.runInContext('DrivePlayback',context);
+    for (const href of ['https://files.example/film.mp4?auth=a%2Bb&expire=161','https://cdn.example/d/abc','https://cdn.example/film.m3u8'])
+        assert.equal(mediaUrl(href),href);
+    for (const raw of ['https://pan.quark.cn/s/12345','https://pan.baidu.com/s/123?pwd=xx','https://www.alipan.com/s/abc',
+        'https://drive.uc.cn/s/demo','https://tv.example/proxy/a','http://remote.example/a.mp4','file:///test',
+        'data:video/mp4,a','javascript:alert(1)','https://user:pass@example.org/a','https://127.0.0.1/video',
+        'https://192.168.0.2/','https://thing.local/']) assert.equal(mediaUrl(raw),'');
+});

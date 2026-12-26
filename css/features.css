@@ -100,6 +100,21 @@ body .action-primary, .feature-dialog button.action-primary {
 .catalog-dialog .feature-tabs button { padding-inline:4px; }
 .catalog-dialog .catalog-query button { color:white; }
 html[data-theme=dark] .catalog-dialog .catalog-query button { color:#102824; }
+.catalog-status, .drive-status { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.catalog-status .feature-help { min-width:0; }
+.share-actions { display:flex; align-items:center; flex-direction:column; gap:4px; }
+.catalog-entry .share-actions button { font-size:13px; padding:4px 0; }
+.share-actions a { padding:4px 0; color:var(--subtle); }
+.drive-dialog section { display:grid; gap:8px; }
+.drive-dialog .action-primary { justify-self:start; }
+.drive-dialog .catalog-query { border-top:1px solid var(--line); padding-top:14px; }
+.drive-dialog .catalog-query button { color:#fff; }
+html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
+.drive-dialog video { width:100%; aspect-ratio:16/9; max-height:48dvh; background:#080b0e; border-radius:6px; }
+.drive-status { flex-wrap:wrap; font-size:14px; color:var(--subtle); overflow-wrap:anywhere; }
+.drive-status label { align-items:center; gap:6px; }
+.drive-status select { max-width:62vw; background:var(--sheet,#fff); color:var(--ink); }
+#driveResolution { color:var(--ink); font-variant-numeric:tabular-nums; }
 .catalog-filters { display:flex; gap:8px; }
 .catalog-filters select { flex:1; min-width:0; padding:6px; color:var(--ink); background:var(--sheet,#fff); border:1px solid var(--line); border-radius:5px; font-size:14px; }
 .catalog-list { min-height:90px; height:48dvh; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
