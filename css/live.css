@@ -55,6 +55,10 @@ body:has(#liveDialog[open]) { overflow: hidden; }
 #liveRetry, #liveBackup { color: #8de3c5; margin-top: 12px; padding: 6px 12px; }
 .live-info { display: grid; gap: 4px; min-height: 46px; }
 #liveName { font-size: 16px; }
+#liveState { color:var(--subtle,#536483); font-size:12px; font-variant-numeric:tabular-nums; }
+#liveState:empty { display:none; }
+#liveCatchUp { justify-self:start; color:var(--accent,#006453); font-weight:600; font-size:13px; }
+.live-meta { gap:8px; flex-wrap:wrap; }
 #liveResolution { font-size: 12px; color: #215eda; font-variant-numeric: tabular-nums; }
 #liveControl { display: none; color: #485e7b; font-size: 13px; }
 #liveSelect { padding: 8px; max-width: 142px; color: #173970; background: #eaf1fc; border-radius: 8px; }

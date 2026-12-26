@@ -2,7 +2,8 @@ const LiveTools = (() => {
     const { element, button, read, save, web, download } = Library;
     const favorites = new Set(read('liveFavorites', []));
     const status = read('liveHealth', {});
-    const key = channel => channel.url || channel.page;
+    // 原来的标清地址仍是收藏标识，升级默认线路后保留原有收藏。
+    const key = channel => channel.fallback || channel.url || channel.page;
     let version = 0;
     function xmlTime(value) {
         const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*([+-]\d{4})?/.exec(value);
@@ -35,19 +36,38 @@ const LiveTools = (() => {
         await Library.put('guide:' + url, { at:Date.now(), programs }).catch(() => {});
         return programs;
     }
+    const chinaDay=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10).replace(/-/g,'');
+    let lastSchedule;
+    async function zhejiangGuide(day) {
+        if (lastSchedule?.day===day) return lastSchedule.entries;
+        const response=await fetch('https://p.cztv.com/api/paas/program/101/'+day,{
+            signal:AbortSignal.timeout(10000),credentials:'omit',referrerPolicy:'no-referrer'
+        });
+        const data=JSON.parse(await Library.readText(response,1024*1024));
+        const station=data.content?.list?.find(row=>row.station_name==='浙江卫视' && String(row.station_date)===day);
+        if (!Array.isArray(station?.list)) throw Error('节目单不可用');
+        const entries=station.list.map(program=>({
+            title:Library.plain(program.program_title,96),start:Number(program.play_time),
+            stop:Number(program.play_time)+Number(program.duration)
+        })).filter(p=>p.title && Number.isFinite(p.start) && Number.isFinite(p.stop) && p.stop>p.start);
+        if (entries.length) lastSchedule={day,entries};
+        return entries;
+    }
     let ticker;
     async function guide(channel) {
         const target = document.getElementById('liveGuideNow');
         const currentVersion = ++version;
         clearInterval(ticker);
         target.replaceChildren();
-        if (!web(channel?.epg)) return;
+        if (!channel?.cztvGuide && !web(channel?.epg)) return;
         try {
-            const programs = await readGuide(channel.epg);
+            const day=chinaDay();
+            const programs = channel.cztvGuide ? {[channel.name]:await zhejiangGuide(day)} : await readGuide(channel.epg);
             if (currentVersion !== version) return;
             const entries = [channel.tvg,channel.name].map(k => programs[k]).find(Array.isArray) || [];
             entries.sort((a,b) => a.start-b.start);
             const render = () => {
+                if (channel.cztvGuide && chinaDay()!==day) return guide(channel);
                 const now = Date.now();
                 const current = entries.find(p => p.start <= now && now < p.stop);
                 const next = entries.find(p => p.start > now);
@@ -56,7 +76,7 @@ const LiveTools = (() => {
                     const bar = element('progress');
                     bar.value = now-current.start;
                     bar.max = current.stop-current.start;
-                    target.append(element('span','正在播出　'+current.title),bar);
+                    target.append(element('span','节目单　'+current.title),bar);
                 }
                 if (next) target.append(element('span','接下来　'+new Date(next.start).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+' '+next.title));
                 if (!current && !next) target.textContent = '暂无匹配节目';
@@ -65,18 +85,24 @@ const LiveTools = (() => {
             ticker = setInterval(render, 60000);
         } catch { if (currentVersion===version) target.textContent='未能加载节目单'; }
     }
-    async function probe(channel, signal) {
-        const options = { signal, referrerPolicy:'no-referrer', credentials:'omit' };
+    async function probe(channel, signal, current) {
+        const options = { signal, referrerPolicy:'no-referrer', credentials:'omit',cache:'no-store' };
         let url = channel.url;
-        if (!channel.flv) {
+        if (!channel.flv && !/\.flv(?:[?#]|$)/i.test(url)) {
             for (let n=0; n<3; ++n) {
                 const response = await fetch(url,options);
                 const text = await Library.readText(response, 1024*1024);
-                if (!text.includes('#EXTM3U')) throw new Error('无效清单');
-                const path = text.split(/\r?\n/).find(line => line.trim() && !line.trim().startsWith('#'));
+                if (!text.trimStart().startsWith('#EXTM3U') || /#EXT-X-ENDLIST\b|#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(text))
+                    throw new Error('非直播清单');
+                const paths=text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
+                const media=text.includes('#EXTINF:');
+                if (media && !current(text,channel)) throw new Error('清单过期');
+                if (!media && n===2) throw new Error('未找到媒体清单');
+                const path=media ? paths.at(-1) : paths[0];
+                if (!path) throw new Error('缺少分片');
                 url = web(path, response.url);
                 if (!url) throw new Error('缺少分片');
-                if (text.includes('#EXTINF:')) break;
+                if (media) break;
             }
         }
         const segment = await fetch(url,options);
@@ -87,7 +113,7 @@ const LiveTools = (() => {
             if (!chunk.value?.byteLength) throw new Error('分片为空');
         } finally { await reader.cancel(); }
     }
-    function mount(getList, getSelected, redraw, tune) {
+    function mount(getList, getSelected, redraw, tune, current) {
         const id = s => document.getElementById(s);
         let filterFav = false;
         let previous;
@@ -136,7 +162,14 @@ const LiveTools = (() => {
                 job.signal.addEventListener('abort',off,{once:true});
                 const timer = setTimeout(off,9000);
                 let ms = 0;
-                try { await probe(channel, task.signal); ms = Math.max(1,Math.round(performance.now()-start)); }
+                try {
+                    try { await probe(channel,task.signal,current); }
+                    catch (error) {
+                        if (!channel.fallback || task.signal.aborted) throw error;
+                        await probe({...channel,url:channel.fallback},task.signal,current);
+                    }
+                    ms = Math.max(1,Math.round(performance.now()-start));
+                }
                 catch {} finally { clearTimeout(timer); job.signal.removeEventListener('abort',off); }
                 if (job.signal.aborted) return;
                 status[key(channel)]={ms,at:Date.now()};

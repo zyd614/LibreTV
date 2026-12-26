@@ -13,7 +13,7 @@
     // 官方频道编号来自央视频电视直播页。直连地址只使用已在浏览器播放的 HTTPS 流。
     const satelliteChannels = [
         { name: '湖南卫视', pid: '600002475' },
-        { name: '浙江卫视', pid: '600002520', url: 'https://ali-xwl.cztv.com/live/channel011080Plxw.m3u8', segmentClock: true },
+        { name: '浙江卫视', pid: '600002520', url: 'https://ali-xwl.cztv.com/live/channel011080Plxw.m3u8', segmentClock: true, cztvGuide:true },
         { name: '江苏卫视', pid: '600002521' },
         { name: '东方卫视', pid: '600002483', url: 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8' },
         { name: '北京卫视', pid: '600002309' },
@@ -21,7 +21,8 @@
         { name: '深圳卫视', pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
         { name: '山东卫视', pid: '600002513' },
         { name: '安徽卫视', pid: '600002532' },
-        { name: '河北卫视', pid: '600002493', url: 'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8' },
+        { name: '河北卫视', pid: '600002493', uhd:true, url:'https://event.pull.hebtv.com/live/live101.m3u8',
+            fallback:'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8' },
         { name: '黑龙江卫视', pid: '600002498', url: 'https://idclive.hljtv.com:4430/live/hljws_own.m3u8' },
         { name: '辽宁卫视', pid: '600002505' },
         { name: '天津卫视', pid: '600152137' },
@@ -233,13 +234,18 @@
     let instance;
     let disposeQuality;
     let timeout;
+    let monitor,stallTimer,request;
+    let edgeTime=null;
+    const state=byId('liveState');
+    const catchUp=byId('liveCatchUp');
     let generation = 0;
     let flvPlayer;
     let filtered = [];
     const rowHeight = 46;
     let firstRow = 0;
     const extra = typeof LiveTools === 'undefined' ? null :
-        LiveTools.mount(() => filtered, () => selected, () => render(true), play);
+        LiveTools.mount(() => filtered, () => selected, () => render(true), play,
+            (text,channel)=>currentWindow(parseLiveManifest(text),channel));
 
     function parseLiveManifest(text) {
         const source = String(text || '');
@@ -273,7 +279,7 @@
         };
     }
 
-    async function readLiveManifest(url, timeoutMs = 3500) {
+    async function readLiveManifest(url, timeoutMs = 3500, signal) {
         if (typeof fetch !== 'function') return null;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -281,7 +287,7 @@
             const response = await fetch(url, {
                 cache: 'no-store',
                 credentials: 'omit',
-                signal: controller?.signal
+                signal: signal && controller ? AbortSignal.any([controller.signal,signal]) : controller?.signal
             });
             if (!response.ok) return null;
             const text = await response.text();
@@ -294,55 +300,131 @@
         }
     }
 
-    async function inspectLiveManifest(url) {
-        const first = await readLiveManifest(url);
+    async function inspectLiveManifest(url,signal) {
+        const first = await readLiveManifest(url,3500,signal);
         if (!first) return null;
         if (first.endList || first.vod) return { ok: false, reason: 'vod', manifest: first };
         if (!first.isMaster || !first.variant) return { ok: true, manifest: first };
         let childUrl;
         try { childUrl = new URL(first.variant, first.url).href; } catch { return null; }
-        const child = await readLiveManifest(childUrl);
+        const child = await readLiveManifest(childUrl,3500,signal);
         if (!child) return null;
         if (child.endList || child.vod) return { ok: false, reason: 'vod', manifest: child };
         return { ok: true, manifest: child };
     }
 
-    function currentWindow(manifest, channel) {
-        if (!manifest) return !channel.segmentClock;
+    function manifestClock(manifest, channel) {
+        if (!manifest) return null;
         // 浙江卫视新版清单在分片名中给出毫秒时间戳。其他台的数字文件名可能只是序号。
         let edge = manifest.liveEdge;
         if (channel.segmentClock && edge === null) {
             const stamp = manifest.lastSegment?.match(/(?:^|\/)(\d{13})\.ts(?:[?#]|$)/);
-            if (!stamp) return false;
+            if (!stamp) return null;
             edge = Number(stamp[1]) + manifest.targetDuration * 1000;
         }
-        return edge === null || Math.abs(Date.now() - edge) <= 10 * 60 * 1000;
+        return edge;
     }
 
-    async function verifyManifestAdvances(info, id, channel) {
-        if (!info?.manifest || typeof fetch !== 'function') return null;
-        const delay = Math.min(35000, Math.max(4000, (info.manifest.targetDuration || 4) * 1500));
-        await new Promise(resolve => setTimeout(resolve, delay));
-        if (id !== generation) return null;
-        const next = await readLiveManifest(info.manifest.url);
-        if (!next) return null;
-        if (next.endList || next.vod || !currentWindow(next, channel)) return false;
-        const sequenceChanged = next.mediaSequence !== null && info.manifest.mediaSequence !== null &&
-            next.mediaSequence > info.manifest.mediaSequence;
-        const segmentChanged = next.lastSegment && info.manifest.lastSegment &&
-            next.lastSegment !== info.manifest.lastSegment;
-        if (next.mediaSequence !== null && info.manifest.mediaSequence !== null) {
-            if (next.mediaSequence<info.manifest.mediaSequence) return false;
-            // 追加式清单可以保持相同的起始序号，节目时间仍须向前。
-            return sequenceChanged || Boolean(segmentChanged && next.liveEdge!==null &&
-                info.manifest.liveEdge!==null && next.liveEdge>info.manifest.liveEdge);
-        }
-        return Boolean(segmentChanged);
+    function currentWindow(manifest, channel) {
+        const edge=manifestClock(manifest,channel);
+        if (edge===null) return !channel.segmentClock;
+        return Math.abs(Date.now()-edge) <= (channel.segmentClock ? 120000 : 600000);
     }
+
+    function advances(before,next,channel) {
+        if (!next.lastSegment || next.endList || next.vod || !currentWindow(next,channel)) return false;
+        const oldClock=manifestClock(before,channel),newClock=manifestClock(next,channel);
+        if (oldClock!==null && newClock!==null && newClock<=oldClock) return false;
+        if (next.mediaSequence!==null && before.mediaSequence!==null) {
+            if (next.mediaSequence!==before.mediaSequence) return next.mediaSequence>before.mediaSequence;
+            // 追加式清单必须有独立的节目时间佐证，仅变更签名不能算更新。
+            return next.liveEdge!==null && before.liveEdge!==null && next.liveEdge>before.liveEdge;
+        }
+        return next.lastSegment.split('?')[0]!==before.lastSegment?.split('?')[0] ||
+            (oldClock!==null && newClock!==null && newClock>oldClock);
+    }
+
+    function watchManifest(first,id,channel,url,reconnect) {
+        let previous=first,failures=0;
+        const interval=Math.min(35000,Math.max(4000,first.targetDuration*1500));
+        async function check() {
+            if (id!==generation) return;
+            if (document.hidden) {
+                monitor=setTimeout(check,interval);
+                return;
+            }
+            let next=await readLiveManifest(previous.url,5000,request?.signal);
+            // 子清单的临时地址可能过期，重新读取主清单确认后再判定失效。
+            if (!next && id===generation && previous.url!==url) {
+                const refreshed=await inspectLiveManifest(url,request?.signal);
+                next=refreshed?.manifest;
+            }
+            if (id!==generation) return;
+            if (next?.endList || next?.vod) {
+                stop();
+                channel.liveState='vod';
+                render(true);
+                notice('该频道的直播已结束。',true,channel);
+                return;
+            }
+            const ok=next && advances(previous,next,channel);
+            if (ok) {
+                previous=next;
+                failures=0;
+                edgeTime=manifestClock(next,channel);
+            } else {
+                failures++;
+                edgeTime=null;
+            }
+            channel.liveState=ok?'live':next?'stale':'unknown';
+            // 复查请求偶发超时不能打断仍在正常播放的画面。
+            if (next && !video.paused && !video.seeking && failures>=2) return reconnect();
+            paintState();
+            render(true);
+            monitor=setTimeout(check,ok?Math.max(20000,interval):interval);
+        }
+        monitor=setTimeout(check,interval);
+    }
+
+    function liveEnd() {
+        const ranges=video.seekable;
+        return ranges?.length ? ranges.end(ranges.length-1) : null;
+    }
+    function paintState() {
+        const end=liveEnd();
+        const lag=end===null?0:Math.max(0,end-video.currentTime);
+        const sync=instance?.liveSyncPosition;
+        const behind=Number.isFinite(sync) ? sync-video.currentTime>4 : lag>22;
+        catchUp.hidden=!(end!==null && (behind || video.paused));
+        const current=selected?.liveState;
+        const label=video.paused?'已暂停':current==='live' ?
+            (edgeTime!==null?'直播信号已核时':'信号持续更新') :
+            current==='checking'?'正在核对直播':current==='stale'?'信号未更新':'时间待确认';
+        const text=label+(end!==null?' · 距直播端约 '+Math.round(lag)+' 秒':'');
+        if (text!==state.textContent) state.textContent=text;
+    }
+    catchUp.onclick=()=>{
+        const end=liveEnd();
+        if (end===null || !selected?.url) return;
+        const start=video.seekable.start(video.seekable.length-1);
+        const sync=instance?.liveSyncPosition;
+        video.currentTime=Math.max(start,Number.isFinite(sync) && sync<=end && sync>video.currentTime ? sync : end - 2);
+        video.play().catch(()=>{});
+    };
 
     function stop() {
         generation++;
         clearTimeout(timeout);
+        clearTimeout(monitor);
+        clearTimeout(stallTimer);
+        request?.abort();
+        request=null;
+        edgeTime=null;
+        state.textContent='';
+        catchUp.hidden=true;
+        if (['checking','live'].includes(selected?.liveState)) selected.liveState='unknown';
+        video.onplaying=video.onerror=video.onwaiting=video.onended=null;
+        video.ontimeupdate=video.onpause=video.onseeked=video.onseeking=null;
         disposeQuality?.();
         disposeQuality = null;
         if (flvPlayer) {
@@ -354,7 +436,6 @@
         }
         instance?.destroy();
         instance = null;
-        video.onplaying = video.onerror = null;
         video.pause();
         video.removeAttribute('src');
         video.load();
@@ -372,9 +453,11 @@
         byId('liveRetry').hidden = !retry;
     }
 
-    async function play(channel) {
+    async function play(channel,retry=false) {
+        if (!channel) return;
         stop();
         const id = generation;
+        request=typeof AbortController==='function'?new AbortController():null;
         const old = selected;
         selected = channel;
         extra?.change(old, selected);
@@ -386,14 +469,18 @@
             notice('此频道在官方直播页播放', false, channel);
             return;
         }
-        notice('正在连接直播…');
-        const mediaType = detectMediaType(channel.url, channel.contentType || '');
+        const backup=channel.fallback && (retry || globalThis.navigator?.connection?.saveData);
+        const url=backup ? channel.fallback : channel.url;
+        notice(backup?'正在连接兼容线路…':retry?'信号中断，正在重新连接…':'正在连接直播…');
+        const mediaType = detectMediaType(url, channel.contentType || '');
         channel.liveState = channel.flv || mediaType === 'flv' ? 'unknown' : 'checking';
         render(true);
         let manifestInfo = null;
         if (!channel.flv && mediaType !== 'flv') {
-            manifestInfo = await inspectLiveManifest(channel.url);
+            manifestInfo = await inspectLiveManifest(url,request?.signal);
             if (id !== generation) return;
+            if (channel.fallback && !backup && (!manifestInfo?.ok || !currentWindow(manifestInfo.manifest,channel)))
+                return play(channel,true);
             if (manifestInfo?.ok === false) {
                 channel.liveState = 'vod';
                 render(true);
@@ -409,28 +496,48 @@
         }
         const fail = () => {
             if (id !== generation) return;
+            if (!retry && !document.hidden && globalThis.navigator?.onLine!==false) return play(channel,true);
             stop();
             channel.liveState = 'offline';
             render(true);
             notice('频道暂时无法播放，可能受网络、地区或设备编码限制。请重试或切换频道。', true, channel);
         };
-        timeout = setTimeout(fail, 22000);
+        timeout = setTimeout(fail, 15000);
+        let watching=false,lastTime=0,stalled=false;
+        const cancelStall=()=>{ clearTimeout(stallTimer);stalled=false; };
+        video.onpause=video.onseeking=()=>{ cancelStall();if(watching) paintState(); };
+        video.onseeked=()=>{ lastTime=video.currentTime;paintState(); };
+        video.onwaiting=()=>{
+            if (!watching || stalled || video.paused || video.seeking) return;
+            stalled=true;
+            state.textContent='信号缓冲中…';
+            stallTimer=setTimeout(()=>{
+                stalled=false;
+                if (id===generation && !video.paused && !video.seeking && !document.hidden && video.readyState<3) fail();
+            },Math.max(10000,(manifestInfo?.manifest?.targetDuration||4)*2200));
+        };
+        video.ontimeupdate=()=>{
+            if (id!==generation || !watching) return;
+            if (video.currentTime>lastTime && video.readyState>=3) cancelStall();
+            lastTime=video.currentTime;
+            if (!stalled) paintState();
+        };
+        video.onended=fail;
         video.onplaying = () => {
             if (id !== generation) return;
-            video.onplaying = null;
+            cancelStall();
             clearTimeout(timeout);
             notice('');
+            paintState();
+            if (watching) return;
+            watching=true;
             // 清单复检只更新频道列表，不能遮挡已开始播放的画面。
             if (!manifestInfo?.manifest || typeof fetch !== 'function') {
                 channel.liveState = 'unknown';
                 render(true);
                 return;
             }
-            verifyManifestAdvances(manifestInfo, id, channel).then(advanced => {
-                if (id !== generation) return;
-                channel.liveState = advanced === null ? 'unknown' : advanced ? 'live' : 'stale';
-                render(true);
-            });
+            watchManifest(manifestInfo.manifest,id,channel,url,fail);
         };
         video.onerror = fail;
         const start = () => {
@@ -444,11 +551,11 @@
             });
         };
         try {
-            if (channel.flv) {
+            if (channel.flv || mediaType==='flv') {
                 if (!window.mpegts) await Library.loadScript('libs/mpegts.js?v=1.8.2');
                 if (id !== generation) return;
                 if (!window.mpegts?.isSupported()) return fail();
-                flvPlayer = window.mpegts.createPlayer({ type:'flv', isLive:true, url:channel.url }, {enableStashBuffer:false});
+                flvPlayer = window.mpegts.createPlayer({ type:'flv', isLive:true, url }, {enableStashBuffer:false});
                 flvPlayer.on(window.mpegts.Events.ERROR, fail);
                 disposeQuality = bindVideoQuality(video, null, 'live', 'liveQualityHeight');
                 flvPlayer.attachMediaElement(video);
@@ -463,12 +570,19 @@
                 instance = hls;
                 disposeQuality = bindVideoQuality(video, hls, 'live', 'liveQualityHeight');
                 hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail(); });
+                hls.on(Hls.Events.LEVEL_LOADED,(_,data)=>{
+                    if (generation!==id || data.details?.live!==false) return;
+                    stop();
+                    channel.liveState='vod';
+                    render(true);
+                    notice('该线路是点播或直播已结束。',true,channel);
+                });
                 hls.on(Hls.Events.MANIFEST_PARSED, start);
-                hls.loadSource(channel.url);
+                hls.loadSource(url);
                 hls.attachMedia(video);
             } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
                 disposeQuality = bindVideoQuality(video, null, 'live', 'liveQualityHeight');
-                video.src = channel.url;
+                video.src = url;
                 start();
             } else fail();
         } catch { fail(); }
@@ -527,7 +641,7 @@
                 row.target = '_blank';
                 row.rel = 'noopener noreferrer';
             }
-            row.onclick = () => play(channel);
+            if (!external) row.onclick = () => play(channel);
             const number = document.createElement('span');
             number.className = 'number';
             number.textContent = String(firstRow + list.childElementCount + 1).padStart(2, '0');
@@ -536,7 +650,7 @@
             else if (channel.liveState === 'vod') badge.textContent = '点播清单';
             else if (channel.liveState === 'stale') badge.textContent = '未更新';
             else if (channel.liveState === 'offline') badge.textContent = '源不可用';
-            else if (channel.liveState === 'live') badge.textContent = '直播中';
+            else if (channel.liveState === 'live') badge.textContent = edgeTime!==null?'直播中':'持续更新';
             else if (channel.liveState === 'checking') badge.textContent = '检查中';
             else if (channel.uhd) badge.textContent = '4K · 待验证';
             else badge.textContent = channel.group === '卫视' ? '待验证' : channel.group;

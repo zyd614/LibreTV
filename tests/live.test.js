@@ -124,6 +124,7 @@ test('海外直播支持分类和 4K 筛选，频道不会在全部列表中重�
         assert.ok(world.includes(name) && select(group).some(row => row.dataset.name === name));
     }
     assert.ok(select('4K').some(row => row.dataset.name === '贵州卫视'));
+    assert.ok(select('4K').some(row => row.dataset.name === '河北卫视'));
     assert.equal(new Set(all).size, all.length);
 });
 
@@ -171,12 +172,12 @@ test('浙江卫视拒绝过期节目时间、过期分片和无法确认时间�
 
 test('浙江卫视分片时间有效，清单序号向前更新才显示直播中', async () => {
     for (const step of [1,0,-1]) {
-        let resume, sequence=100;
+        let resume, sequence=100,clock=Date.now()-16000;
         const {ids,select}=channelList(undefined,{
             detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},clearTimeout(){},
             setTimeout(fn,ms){ if(ms===12000) resume=fn; },
             fetch:async()=>({ok:true,text:async()=> '#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:'+
-                (sequence+=step)+'\nvideo/'+Date.now()+'.ts'})
+                (sequence+=step)+'\nvideo/'+(clock+=8000)+'.ts'})
         });
         const video=ids.liveVideo;
         Object.assign(video,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{}});
@@ -189,4 +190,101 @@ test('浙江卫视分片时间有效，清单序号向前更新才显示直播�
         assert.equal(row.channel.liveState,step>0?'live':'stale');
         assert.equal(ids.liveNotice.hidden,true);
     }
+});
+
+function liveSession(manifests) {
+    let requests=0;
+    const timers=new Map();
+    const {ids,select}=channelList(undefined,{
+        detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},
+        clearTimeout(id){timers.delete(id);},
+        setTimeout(fn,ms){timers.set(ms,fn);return ms;},
+        fetch:async()=>({ok:true,text:async()=>manifests[requests++]})
+    });
+    const video=ids.liveVideo;
+    Object.assign(video,{pause(){this.paused=true;},load(){},canPlayType:()=> 'maybe',
+        play:async()=>{video.paused=false;},currentTime:2,readyState:3,seekable:{length:1,start:()=>0,end:()=>50}});
+    const station=select('卫视').find(r=>r.dataset.name==='浙江卫视');
+    return {ids,select,station,video,timers,readCount:()=>requests,async tick(ms){
+        const fn=timers.get(ms);
+        assert.equal(typeof fn,'function','缺少计时器 '+ms);
+        timers.delete(ms);
+        await fn();
+    }};
+}
+
+function timedSegment(seq,clock) {
+    return '#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\nvideo/'+clock+'.ts';
+}
+
+test('直播中持续复查，时间停滞时撤销标记，恢复后不遮挡画面',async()=>{
+    const start=Date.now()-24000;
+    const t=liveSession([timedSegment(100,start),timedSegment(101,start+8000),
+        timedSegment(102,start+8000),timedSegment(103,start+16000)]);
+    await t.station.onclick();
+    t.video.onplaying();
+    await t.tick(12000);
+    assert.equal(t.station.channel.liveState,'live');
+    await t.tick(20000);
+    assert.equal(t.station.channel.liveState,'stale');
+    assert.equal(t.ids.liveNotice.hidden,true);
+    await t.tick(12000);
+    assert.equal(t.station.channel.liveState,'live');
+    assert.equal(t.ids.liveNotice.hidden,true);
+    assert.equal(t.ids.liveCatchUp.hidden,false);
+    t.ids.liveCatchUp.onclick();
+    assert.equal(t.video.currentTime,48);
+});
+
+test('切台清除旧直播标记及计时器，外链不打断当前画面',async()=>{
+    const t=liveSession([timedSegment(100,Date.now()-16000),timedSegment(101,Date.now()-8000),
+        '#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\nmovie.ts']);
+    await t.station.onclick();
+    t.video.onplaying();
+    await t.tick(12000);
+    t.ids.liveDirectOnly.checked=false;
+    const stations=t.select('卫视');
+    assert.equal(stations.find(row=>row.dataset.name==='湖南卫视').onclick,undefined);
+    await stations.find(row=>row.dataset.name==='广东卫视').onclick();
+    assert.equal(t.timers.has(20000),false);
+    assert.equal(t.station.channel.liveState,'unknown');
+    assert.equal(t.ids.liveNotice.hidden,false);
+    assert.match(t.ids.liveMessage.textContent,/点播清单/);
+});
+
+test('河北卫视优先 4K，失败切回原站内线路，失败后不循环',async()=>{
+    const t=liveSession([timedSegment(1,Date.now()),timedSegment(2,Date.now())]);
+    const row=t.select('卫视').find(r=>r.dataset.name==='河北卫视');
+    await row.onclick();
+    assert.equal(t.video.src,row.channel.url);
+    await t.video.onerror();
+    assert.equal(t.video.src,row.channel.fallback);
+    await t.video.onerror();
+    assert.equal(t.readCount(),2);
+    assert.equal(row.channel.liveState,'offline');
+});
+
+test('持续断流仅重连一次，暂停不触发重连，结束清单直接停止',async()=>{
+    const timed=timedSegment(100,Date.now()-8000);
+    const t=liveSession([timed,timed]);
+    await t.station.onclick();
+    t.video.onplaying();
+    t.video.paused=true;
+    t.video.onwaiting();
+    assert.equal(t.timers.has(17600),false);
+    t.video.paused=false;
+    t.video.readyState=2;
+    t.video.onwaiting();
+    await t.tick(17600);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(t.readCount(),2);
+    t.video.onerror();
+    assert.equal(t.readCount(),2);
+    assert.equal(t.station.channel.liveState,'offline');
+    const ended=liveSession([timed,timed+'\n#EXT-X-ENDLIST']);
+    await ended.station.onclick();
+    ended.video.onplaying();
+    await ended.tick(12000);
+    assert.equal(ended.station.channel.liveState,'vod');
+    assert.equal(ended.video.paused,true);
 });
