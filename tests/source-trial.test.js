@@ -115,6 +115,72 @@ test('优选兼顾实际像素、首帧延迟与缓冲，未试播的清单不�
     assert.equal(trial.score({...sample,playing:false}),-Infinity);
 });
 
+test('实测 4K 优先于先就绪的 1080p，保留手动档位、省流量和关闭偏好',()=>{
+    const {trial,tab,storage}=page();
+    const slow={...sample,width:3840,height:2160,ms:7600};
+    assert.ok(trial.compare(slow,sample)<0);
+    assert.ok(trial.compare({...slow,playing:false},sample)>0);
+    assert.ok(trial.compare({...slow,width:1920},sample)>0);
+    assert.equal(tab.preferredUHDLevel([sample,{width:7680,height:4320},slow]),2);
+    storage.set('preferredQualityHeight','1080');
+    assert.ok(trial.compare(slow,sample)>0);
+    storage.set('preferredQualityHeight','auto');
+    assert.ok(trial.compare(slow,sample)<0);
+    storage.set('prefer4K','false');
+    assert.ok(trial.compare(slow,sample)>0);
+    storage.set('prefer4K','true');
+    tab.navigator={connection:{saveData:true}};
+    assert.ok(trial.compare(slow,sample)>0);
+});
+
+test('同站可用的普通线路可先作保底，随后验证通过的 4K 替换首选',async()=>{
+    const {trial,tab,storage}=page();
+    tab.fetch=async()=>reply({episodes:['https://media.example/base'],videoInfo:{title,year:2025},
+        extraLines:[{sourceIndex:1,episodes:['https://media.example/uhd']} ]});
+    const results=[];
+    tab.probeDecodedResolution=async (url,timeout,signal,opts)=>{
+        assert.equal(opts.prefer4K,storage.get('prefer4K')!=='false');
+        return url.endsWith('uhd') ? {...sample,width:3840,height:2160,ms:6800} : sample;
+    };
+    const play=()=>trial.testFilm({...hit,source_code:'bfzy'},new AbortController().signal,undefined,
+        result=>results.push(result.height));
+    assert.equal((await play()).height,2160);
+    assert.deepEqual(results,[1080,2160]);
+    storage.set('prefer4K','false');
+    assert.equal((await play()).height,1080);
+    assert.deepEqual(results,[1080,2160,1080]);
+});
+
+test('标注 4K 的清单被拒绝时重试自动档，按实际解码结果报告 1080p',async()=>{
+    const {tab}=page();
+    const starts=[];
+    tab.document.createElement=()=>{
+        const events={};
+        return {addEventListener(k,fn){events[k]=fn;},removeEventListener(){},pause(){},load(){},
+            play(){return Promise.resolve();},removeAttribute(){},emit(k){events[k]();}};
+    };
+    tab.window.Hls=class {
+        static isSupported(){return true;}
+        static Events={ERROR:'error',MANIFEST_PARSED:'parsed'};
+        levels=[{width:1920,height:1080},{width:3840,height:2160}];
+        on(name,fn){this[name]=fn;}
+        attachMedia(video){this.video=video;}
+        loadSource(){this.parsed();}
+        startLoad(){
+            starts.push(this.startLevel);
+            if (this.startLevel===1) return this.error(null,{fatal:true});
+            Object.assign(this.video,{videoWidth:1920,videoHeight:1080,readyState:4,duration:3600});
+            this.video.emit('loadeddata');
+        }
+        destroy(){}
+    };
+    const result=await tab.probeDecodedResolution('https://media.example/master.m3u8',500,undefined,
+        {prefer4K:true,verify:true,directOnly:true});
+    assert.deepEqual(starts,[1,undefined]);
+    assert.equal(result.height,1080);
+    assert.equal(result.decoded,true);
+});
+
 test('真实播放遇到持续卡顿会调整同档优先级，拖动进度和暂停不计入',()=>{
     const {tab,trial,storage}=page();
     const video=new EventTarget();

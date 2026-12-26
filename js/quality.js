@@ -12,6 +12,25 @@ function formatVideoResolution(width, height) {
     return (label ? label + ' · ' : '') + width + '×' + height;
 }
 
+function isUHD(level) {
+    return level?.width>=3840 && level.height>=2160;
+}
+
+// 手动锁定的画质始终优先。省流量模式下不额外下载高码率分片。
+function prefer4K() {
+    if (globalThis.navigator?.connection?.saveData) return false;
+    try {
+        const height=Number(localStorage.getItem('preferredQualityHeight'));
+        return !(height>0 && height<2160) && localStorage.getItem('prefer4K')!=='false';
+    } catch { return true; }
+}
+
+function preferredUHDLevel(levels) {
+    // 优先 2160p，若只有更高规格则取其中最接近的档位。
+    return levels.map((level,index)=>({...level,index})).filter(isUHD)
+        .sort((a,b)=>a.height-b.height || b.bitrate-a.bitrate)[0]?.index;
+}
+
 // 根据 URL 和服务器声明的 MIME 类型判断媒体格式。URL 可能带查询参数，
 // 也可能没有扩展名，因此先看 MIME，再回退到路径后缀。
 function detectMediaType(url = '', contentType = '') {
@@ -45,7 +64,9 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
     update();
 
     function setup() {
-        select.replaceChildren(new Option('自动', '-1'));
+        const uhd=prefix==='quality' && requestedSize!=='auto' && prefer4K()
+            ? preferredUHDLevel(hls.levels) : undefined;
+        select.replaceChildren(new Option(uhd!=null?'自动 · 优先 4K':'自动', '-1'));
         select.onchange = null;
         control.style.display = 'none';
         const levels = hls.levels.map((level, index) => ({
@@ -72,6 +93,9 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
             select.value = String(saved.index);
             hls.startLevel = saved.index;
             hls.loadLevel = saved.index;
+        } else if (uhd!=null) {
+            // 只设置首档，后续允许 HLS 根据实际下载速度降档。
+            hls.startLevel=uhd;
         } else if (prefix==='live' && !preference && levels[0].width >= 3840 && levels[0].height >= 2160) {
             hls.startLevel = levels[0].index;
         }
@@ -111,9 +135,9 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         if (options.crossOrigin) video.crossOrigin = 'anonymous';
         const events = ['loadedmetadata', 'loadeddata', 'resize'];
         if (options.sample) events.push('timeupdate','playing','waiting');
-        const started = options.sample ? performance.now() : 0;
+        const started = options.sample || options.prefer4K ? performance.now() : 0;
         let firstFrame, firstTime, stalls = 0;
-        let hls;
+        let hls,tryingUHD=false;
         let finished = false;
         const finish = dimensions => {
             if (finished) return;
@@ -128,7 +152,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
             video.load();
             resolve(dimensions);
         };
-        const cancel = () => finish(null);
+        const cancel = () => finish(tryingUHD ? {retryAuto:true} : null);
         const check = event => {
             if (options.sample && event?.type === 'waiting' && firstFrame != null) stalls++;
             if (video.videoWidth && video.videoHeight && (!options.verify || video.readyState >= 2)) {
@@ -143,7 +167,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                 finish(dimensions);
             }
         };
-        const timer = setTimeout(cancel, timeoutMs);
+        let timer = setTimeout(cancel, timeoutMs);
         signal?.addEventListener('abort', cancel, { once: true });
         for (const event of events) video.addEventListener(event, check);
         video.onerror = cancel;
@@ -174,6 +198,16 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                         if (index < 0) return cancel();
                         hls.startLevel = index;
                         hls.loadLevel = index;
+                    } else if (!target && options.prefer4K && hls.levels.length>1) {
+                        const index=preferredUHDLevel(hls.levels);
+                        if (index!=null) {
+                            // 试播时锁定目标档，最终只认可解码出来的宽高。失败则留出自动档的重试时间。
+                            tryingUHD=true;
+                            clearTimeout(timer);
+                            timer=setTimeout(cancel,Math.max(1,timeoutMs*0.65-(performance.now()-started)));
+                            hls.startLevel=index;
+                            hls.loadLevel=index;
+                        }
                     }
                     hls.startLoad();
                     video.play().catch(() => {});
@@ -199,7 +233,13 @@ async function probeDecodedResolution(url, timeoutMs = 8500, signal, options = {
     const canRetry = hls && !options.directOnly && window.ProxyAuth?.proxifyUrl;
     const started = performance.now();
     if (signal?.aborted) return unknown;
-    const direct = await probeDecodedResolutionOnce(url, canRetry ? timeoutMs * 0.65 : timeoutMs, hls, signal, false, options);
+    const budget=canRetry ? timeoutMs*0.65 : timeoutMs;
+    let direct = await probeDecodedResolutionOnce(url,budget,hls,signal,false,options);
+    if (direct?.retryAuto) {
+        const left=budget-(performance.now()-started);
+        if (signal?.aborted || left<=0) return unknown;
+        direct=await probeDecodedResolutionOnce(url,left,hls,signal,false,{...options,prefer4K:false});
+    }
     if (direct || signal?.aborted || !canRetry) return direct || unknown;
     try {
         const proxied = await window.ProxyAuth.proxifyUrl(url);

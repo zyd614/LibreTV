@@ -12,7 +12,7 @@ const SEARCH_RANK = { EXACT: 0, PREFIX: 1, CONTAINS: 2, ALIAS: 3 };
 
 function getQualityTags(item = {}) {
     if (API_SITES[item.source_code]?.qualitySource) return item.qualityTags || [];
-    const text = [item.vod_name, item.vod_remarks, item.vod_play_from, item.vod_play_note].filter(Boolean).join(' ');
+    const text = [item.vod_name, item.type_name, item.vod_remarks, item.vod_play_from, item.vod_play_note].filter(Boolean).join(' ');
     const tags = [];
     const add = (label, pattern) => { if (pattern.test(text) && !tags.includes(label)) tags.push(label); };
     add('BD', /(?:blu[- ]?ray|bdrip|bdmv|蓝光)/i);

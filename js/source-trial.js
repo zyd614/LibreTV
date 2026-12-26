@@ -46,8 +46,16 @@ const SourceTrial = (() => {
         return Math.log2(row.width*row.height/(640*360))*2 - cost(row);
     }
     function order(a,b) { return cost(a)-cost(b); }
+    function compare(a,b) {
+        if (prefer4K()) {
+            const priority=row=>Number(!!row?.playing && isUHD(row));
+            const difference=priority(b)-priority(a);
+            if (difference) return difference;
+        }
+        return score(b)-score(a);
+    }
 
-    async function testFilm(hit, signal, candidate) {
+    async function testFilm(hit, signal, candidate, onPlayable) {
         const key=hit.source_code;
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const film={title:hit.vod_name,year:hit.vod_year,matches:[hit],preview:true};
@@ -57,17 +65,27 @@ const SourceTrial = (() => {
             if (!candidate) TVSettings.playback(key,hit.vod_id,null);
             return;
         }
-        // 先测默认线路，失败后换备用。多集片只预览首集，用户仍自行选集。
+        // 先返回能播的线路。开启优先 4K 时继续试同站的其他线路。
+        const prefer=prefer4K();
+        let best;
         for (const entry of lines.slice(0,3)) {
             if (signal.aborted) return;
             if (candidate && !Library.web(entry.url)) continue;
-            const actual=await probeDecodedResolution(entry.url,8500,signal,{
-                directOnly:true,verify:true,sample:true,crossOrigin:true
+            const actual=await probeDecodedResolution(entry.url,best ? 4500 : 8500,signal,{
+                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer
             });
             if (signal.aborted) return;
             if (!actual.playing || !Number.isFinite(actual.duration) || actual.duration<60) continue;
-            if (!candidate) TVSettings.playback(key,hit.vod_id,actual);
-            return {...entry,...actual};
+            const result={...entry,...actual};
+            if (!best || compare(result,best)<0) {
+                best=result;
+                onPlayable?.(result);
+            }
+            if (!prefer || isUHD(best)) break;
+        }
+        if (best) {
+            if (!candidate) TVSettings.playback(key,hit.vod_id,best);
+            return best;
         }
         if (!candidate && !signal.aborted) TVSettings.playback(key,hit.vod_id,null);
     }
@@ -84,8 +102,9 @@ const SourceTrial = (() => {
             throw error;
         }
         if (!signal.aborted && key!=='candidate') TVSettings.record(key,true,Date.now()-start);
-        const match=result.list.find(hit=>SourceQuality.matches({title},hit) &&
+        const matches=result.list.filter(hit=>SourceQuality.matches({title},hit) &&
             !/预告|花絮|解说/.test(hit.vod_remarks || ''));
+        const match=(prefer4K() && matches.find(hit=>getQualityTags(hit).includes('4K'))) || matches[0];
         if (!match) return {reason:'未匹配片名'};
         const trial=await testFilm({...match,source_code:key},signal,key==='candidate'?site:undefined);
         if (!trial?.playing) return {reason:'未能试播'};
@@ -121,5 +140,5 @@ const SourceTrial = (() => {
         return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
-    return {observe, order, score, testFilm, check, candidates};
+    return {observe, order, score, compare, testFilm, check, candidates};
 })();

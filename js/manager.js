@@ -9,7 +9,7 @@ function showSourceChoices(film) {
     const controller = new AbortController();
     const {signal}=controller;
     modal.addEventListener('close', () => controller.abort(), {once:true});
-    let best, running, ready;
+    let best, running, ready, uhdReady;
     const rows = film.alternatives.map(item => {
         const row = element('div',undefined,'choice-row');
         const site = API_SITES[item.source_code];
@@ -26,6 +26,10 @@ function showSourceChoices(film) {
         return Object.assign(state,{probe});
     });
     const direct=rows.filter(r=>!r.external);
+    const ordered=batch=>batch.slice().sort((a,b)=>{
+        const hint=r=>Number(prefer4K() && getQualityTags(r.item).includes('4K'));
+        return hint(b)-hint(a) || SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0});
+    });
     const all=button('全部检测',()=>scan(rows));
     const smart=button('智能播放',async()=>{
         smart.disabled=true;
@@ -34,13 +38,22 @@ function showSourceChoices(film) {
             if (running && !best?.result) await Promise.race([running,ready]);
             if (!best && modal.open) {
                 const pending=direct.filter(r=>!r.checked);
-                const finished=scan(pending.length ? pending : direct);
+                const finished=scan(ordered(pending.length ? pending : direct));
                 await Promise.race([finished,ready]);
+            }
+            if (best && modal.open && prefer4K() && !isUHD(best.result)) {
+                // 有可播保底后，给更高规格的线路一个短窗口。不要让慢源一直阻塞起播。
+                smart.textContent='寻找 4K…';
+                let timer;
+                const deadline=new Promise(resolve=>{timer=setTimeout(resolve,2500);});
+                if (!running) scan(ordered(direct.filter(r=>!r.checked)).slice(0,3));
+                if (running) await Promise.race([running,uhdReady,deadline]);
+                clearTimeout(timer);
             }
             if (best && modal.open) choose(best,true);
         } finally {
             smart.disabled=false;
-            smart.textContent=best?.result.data.episodes.length>1?'智能选集':'智能播放';
+            smart.textContent=best?.result?.data.episodes.length>1?'智能选集':'智能播放';
         }
     });
     smart.className='action-primary';
@@ -62,7 +75,7 @@ function showSourceChoices(film) {
         }
     }
 
-    async function check(state) {
+    async function check(state,onPlayable) {
         const {item,probe}=state;
         probe.textContent='试播中…';
         state.result=undefined;
@@ -73,7 +86,11 @@ function showSourceChoices(film) {
                 probe.textContent=actual.height ? SourceQuality.size(actual) : '未测出尺寸';
                 return;
             }
-            state.result=await SourceTrial.testFilm(item,signal);
+            state.result=await SourceTrial.testFilm(item,signal,undefined,result=>{
+                state.result=result;
+                probe.textContent=qualityProbeLabel(result);
+                onPlayable(state);
+            });
             if (!state.result) throw new Error('未能试播');
             probe.textContent=qualityProbeLabel(state.result);
             probe.title='实际解码尺寸和首帧耗时，点击重新试播';
@@ -83,8 +100,9 @@ function showSourceChoices(film) {
     function scan(batch) {
         if (running || signal.aborted || !batch.length) return running;
         all.disabled=true;
-        let notify;
+        let notify,notifyUHD;
         ready=new Promise(resolve=>{notify=resolve;});
+        uhdReady=new Promise(resolve=>{notifyUHD=resolve;});
         if (batch.includes(best)) best=undefined;
         for (const r of rows) r.probe.disabled=true;
         let done=0;
@@ -93,19 +111,24 @@ function showSourceChoices(film) {
             status.textContent=prefix+done+' / '+batch.length+'，可直接点片源手动选择';
         };
         progress();
-        running=Library.pool(batch,3,async state=>{
-            await check(state);
+        function consider(state) {
             if (signal.aborted) return;
-            done++;
-            if (state.result && SourceTrial.score(state.result)>SourceTrial.score(best?.result)) {
+            if (!best || SourceTrial.compare(state.result,best.result)<0) {
                 best=state;
-                smart.textContent=best.result.data.episodes.length>1?'智能选集':'智能播放';
+                if (!smart.disabled) smart.textContent=best.result.data.episodes.length>1?'智能选集':'智能播放';
                 notify();
             }
+            if (isUHD(state.result)) notifyUHD();
+            progress();
+        }
+        running=Library.pool(batch,3,async state=>{
+            await check(state,consider);
+            if (signal.aborted) return;
+            done++;
             progress();
         },signal).then(()=>{
             if (signal.aborted) return;
-            const ranked=rows.filter(r=>r.result).sort((a,b)=>SourceTrial.score(b.result)-SourceTrial.score(a.result));
+            const ranked=rows.filter(r=>r.result).sort((a,b)=>SourceTrial.compare(a.result,b.result));
             best=ranked[0];
             for (const r of rows) {
                 r.row.classList.toggle('source-best',r===best);
@@ -122,7 +145,7 @@ function showSourceChoices(film) {
     }
 
     if (direct.length && localStorage.getItem('autoTestSources')!=='false' && !navigator.connection?.saveData) {
-        const initial=direct.slice().sort((a,b)=>SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0}));
+        const initial=ordered(direct);
         scan(initial.slice(0,3));
     } else {
         status.textContent='可手动选择片源或检测画质';
@@ -136,9 +159,10 @@ function showSourceChoices(film) {
         const line = element('label',label,'setting-line');
         const input = element('input');
         input.type = 'checkbox';
-        input.checked = (localStorage.getItem(key) ?? String(initial))==='true';
+        input.checked = key==='prefer4K' ? prefer4K() : (localStorage.getItem(key) ?? String(initial))==='true';
         input.onchange = () => {
             localStorage.setItem(key,String(input.checked));
+            if (key==='prefer4K' && input.checked) localStorage.removeItem('preferredQualityHeight');
             if (key==='pauseBadSources') updateSelectedApiCount();
         };
         line.append(input);
@@ -147,6 +171,8 @@ function showSourceChoices(film) {
     function configure(box) {
         const list = element('div');
         preference(list,'autoTestSources','打开同片列表时自动试播优选（最多 3 个源）',true);
+        preference(list,'prefer4K','智能播放优先 4K，缓冲时允许自动降档',true);
+        list.append(element('p','手动选择的画质优先。省流量模式下不主动试播 4K。','feature-help'));
         preference(list,'mergeTitles','合并同名同年份影片',true);
         preference(list,'pauseBadSources','连续失败时暂时停用数据源',true);
         list.append(element('p','接口连续失败或不同影片连续试播失败 3、5、8 次，分别暂停 30 分钟、24 小时、7 天。搜不到片名不计失败。到期后重新参与搜索，也可手动恢复。','feature-help'));
