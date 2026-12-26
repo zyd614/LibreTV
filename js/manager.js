@@ -1,6 +1,6 @@
 // 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
-function showSourceChoices(film) {
-    const { modal, content } = featureDialog(film.vod_name);
+function showSourceChoices(film, catalog) {
+    const { modal, content } = featureDialog(film.vod_name, catalog ? '返回片库' : '关闭');
     const {element, button} = Library;
     const bar = element('div',undefined,'feature-bar');
     const status = element('p',undefined,'feature-help');
@@ -66,6 +66,7 @@ function showSourceChoices(film) {
         const info={...item,alternatives:film.alternatives};
         controller.abort();
         modal.close();
+        catalog?.close();
         if (play && result?.data.episodes.length===1) {
             FilmInfo.save(item.source_code,item.vod_id,result.data.videoInfo,info);
             currentEpisodes=result.data.episodes;

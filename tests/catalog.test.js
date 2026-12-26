@@ -198,3 +198,11 @@ test('视频直链保留临时签名，拦截普通分享页、站内代理、�
         'data:video/mp4,a','javascript:alert(1)','https://user:pass@example.org/a','https://127.0.0.1/video',
         'https://192.168.0.2/','https://thing.local/']) assert.equal(mediaUrl(raw),'');
 });
+
+test('网盘行显示集数和画质说明，不把年份当集数',()=>{
+    const {lib}=setup();
+    assert.equal(lib.shareFacts('片名 (2026) 4K更新至06集'),'更新至06集 · 4K');
+    assert.equal(lib.shareFacts('片名 (2026) S01E01 - E22 1080P'),'S01E01 - E22 · 1080P');
+    assert.equal(lib.shareFacts('【更09】片名 (2024丨4K丨内封中字)'),'更09 · 4K');
+    assert.equal(lib.shareFacts('片名 (2026)'),'');
+});

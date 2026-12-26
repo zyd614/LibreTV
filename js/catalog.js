@@ -204,6 +204,14 @@ const OpenCatalog = (() => {
         return tags.includes(mark);
     }
 
+    function shareFacts(name) {
+        const text=name.normalize('NFKC');
+        const episode=text.match(/(?:更新(?:至)?|更至?|全|第)\s*(?:EP)?\s*\d{1,4}(?!\d)(?:集|期|话)?|S\d{1,2}E\d{1,4}(?:\s*-\s*E?\d{1,4})?|\d{8}期/i)?.[0];
+        const tags=getQualityTags({vod_name:text});
+        if (!tags.includes('4K') && /1080p/i.test(text)) tags.unshift('1080P');
+        return [episode,...tags].filter(Boolean).join(' · ');
+    }
+
     function open(initial) {
         window.ensurePasswordProtection();
         const {modal,content}=featureDialog('影视资源库');
@@ -233,7 +241,8 @@ const OpenCatalog = (() => {
         const info=element('p',undefined,'feature-help');
         const toolbar=element('div',undefined,'catalog-status');
         const playFile=button('播放文件或直链',()=>DrivePlayback.open());
-        toolbar.append(info,playFile);
+        const back=button('返回网盘',()=>switchTo('网盘'));
+        toolbar.append(info,back,playFile);
         info.setAttribute('role','status');
         const list=element('div',undefined,'catalog-list');
         const more=button('加载更多',()=>{
@@ -264,7 +273,9 @@ const OpenCatalog = (() => {
                 a.rel='noopener noreferrer nofollow';
                 return a;
             };
-            const open=item.url ? link(item.name,item.url) : button(item.name,async()=>{
+            const term=shareQuery(item.name);
+            const label=term || item.name;
+            const open=item.url ? link(label,item.url) : button(label,async()=>{
                 open.disabled=true;
                 detail.textContent='正在读取原帖…';
                 try {
@@ -277,9 +288,11 @@ const OpenCatalog = (() => {
                 }
             });
             const detail=element('small',[(item.url?'打开':'获取')+item.drive+(item.url?' ↗':'链接'),item.date].filter(Boolean).join(' · '));
+            open.title=item.name;
+            const facts=shareFacts(item.name);
+            if (facts) open.append(element('small',facts,'share-facts'));
             open.append(detail);
             const actions=element('div',undefined,'share-actions');
-            const term=shareQuery(item.name);
             if (term) actions.append(button('搜同名',()=>switchTo('全部',term)));
             actions.append(link('原帖 ↗',item.original));
             row.append(open,actions);
@@ -287,10 +300,8 @@ const OpenCatalog = (() => {
         }
         function filmRow(item) {
             const row=element('div',undefined,'catalog-entry');
-            const view=button(item.vod_name,()=>{
-                modal.close();
-                showSourceChoices(item);
-            });
+            // 选源弹窗叠在片库上方，取消后保留原列表、焦点和滚动位置。
+            const view=button(item.vod_name,()=>showSourceChoices(item,modal));
             const meta=[item.vod_year,item.kind,genreOf(item),regionOf(item),item.vod_remarks];
             view.append(element('small',[...new Set(meta.filter(Boolean))].join(' · ')));
             const sources=item.alternatives.map(v=>v.source_name);
@@ -314,6 +325,16 @@ const OpenCatalog = (() => {
             list.append(...page.map(external?shareRow:filmRow));
             used+=page.length;
             more.hidden=used>=visible.length && !(external && channel.value==='live' && [...cursors.values()].some(Boolean));
+            if (!visible.length) {
+                const filtered=external ? drive.value || quality.value : year.value || type.value || region.value;
+                const empty=element('div',undefined,'catalog-empty');
+                empty.append(element('p',filtered?'没有符合筛选条件的结果':external?'未找到相关分享':'片库中暂无匹配结果'));
+                if (filtered) empty.append(button('清除筛选',()=>{
+                    year.value=type.value=region.value=drive.value=quality.value='';
+                    render();
+                }));
+                list.replaceChildren(empty);
+            }
             if (external) info.textContent=visible.length+' 个分享'+shareStatus;
             else info.textContent=visible.length+' 部 · 已展示 '+used+' 部'+status;
         }
@@ -368,7 +389,7 @@ const OpenCatalog = (() => {
                 }
                 const {items,stamp,stale}=dailyShares(daily,input.value.trim());
                 entries=items;
-                shareStatus=' · 北京时间 '+stamp+' 更新'+(stale?' · '+stale+' 个社区未更新':'');
+                shareStatus=' · '+stamp.slice(5)+(stale?' · '+stale+' 个社区未更新':'');
                 render();
             } catch {
                 if (request!==job) return;
@@ -412,10 +433,12 @@ const OpenCatalog = (() => {
             list.replaceChildren();
             year.hidden=type.hidden=region.hidden=external;
             playFile.hidden=quality.hidden=drive.hidden=channel.hidden=!external;
+            back.hidden=external || !previousShares;
+            modal.querySelector('h2').textContent=external?'网盘与社区':'影视资源库';
             more.hidden=true;
             submit.textContent=external?'查找':'全站搜';
             input.placeholder=external?'搜索分享片名':'片名或别名，可加年份';
-            note.textContent=external?'每天 06:17（北京时间）更新。画质为原帖标注，提取码见原帖。':'';
+            note.textContent=external?'北京时间 06:17 开始更新。画质和提取码见原帖。':'';
             if (external && previousShares) {
                 request=new AbortController();
                 input.value=previousShares.text;
@@ -440,7 +463,7 @@ const OpenCatalog = (() => {
             resetFilters();
             render();
             if (term && term===input.value && mode==='全部') {
-                note.textContent='按片名查找站内片源，画质以试播为准。点“网盘”返回原列表。';
+                note.textContent='已按片名查找站内片源，画质以实际播放为准。';
                 if (!visible.length) querySites();
             }
         }
@@ -513,5 +536,5 @@ const OpenCatalog = (() => {
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,shareLink,parseShares,dailyShares,shareQuery,shareQuality,mergeFilms,sample};
+    return {lookup,open,group,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();

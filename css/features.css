@@ -101,7 +101,17 @@ body .action-primary, .feature-dialog button.action-primary {
 .catalog-dialog .catalog-query button { color:white; }
 html[data-theme=dark] .catalog-dialog .catalog-query button { color:#102824; }
 .catalog-status, .drive-status { display:flex; gap:8px; align-items:center; justify-content:space-between; }
-.catalog-status .feature-help { min-width:0; }
+.catalog-status .feature-help { min-width:0; font-variant-numeric:tabular-nums; }
+.catalog-dialog .share-facts { color:var(--ink); font-weight:500; }
+.catalog-dialog .catalog-entry small { margin:2px 0 0; line-height:1.45; }
+.catalog-empty { text-align:center; color:var(--subtle); font-size:14px; padding:32px 0; }
+.feature-dialog header h2 { overflow-wrap:anywhere; }
+.feature-dialog header button { margin-left:12px; }
+@media (max-width:550px) {
+    .catalog-status .feature-help { font-size:12px; }
+    .catalog-status button { font-size:13px; }
+    .catalog-dialog .catalog-entry { padding-block:8px; }
+}
 .share-actions { display:flex; align-items:center; flex-direction:column; gap:4px; }
 .catalog-entry .share-actions button { font-size:13px; padding:4px 0; }
 .share-actions a { padding:4px 0; color:var(--subtle); }
