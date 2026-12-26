@@ -176,7 +176,7 @@ const OpenCatalog = (() => {
         });
         const note=element('p',undefined,'feature-help');
         content.append(tabs,form,filters,info,list,more,note);
-        const enabled=selectedAPIs.filter(key=>!TVSettings.paused(key));
+        const enabled=TVSettings.active(selectedAPIs);
         const active=new Set(enabled);
         let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
         let daily,shareStatus='',status='',timer,online=[],loaded=false;
@@ -358,7 +358,7 @@ const OpenCatalog = (() => {
             markTabs();
             resetFilters();
             online=[];
-            const sources=enabled.filter(k=>!API_SITES[k]?.adult && !API_SITES[k]?.qualitySource &&
+            const sources=enabled.filter(k=>!API_SITES[k]?.adult && !API_SITES[k]?.qualitySource && !API_SITES[k]?.indexOnly &&
                 (!k.startsWith('custom_') || !getCustomApiInfo(k.slice(7))?.isAdult));
             const job=request=new AbortController();
             let done=0,answered=0,redraw;
@@ -411,5 +411,11 @@ const OpenCatalog = (() => {
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
-    return {lookup,open,group,shareLink,parseShares,dailyShares,mergeFilms};
+    async function sample(source,title) {
+        const rows=(await load()).filter(row=>row.source_code===source);
+        const term=normalizeSearchTitle(title);
+        return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
+            rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
+    }
+    return {lookup,open,group,shareLink,parseShares,dailyShares,mergeFilms,sample};
 })();

@@ -35,14 +35,14 @@ function page(start = '/') {
     el('resultsArea').classList.remove = el('doubanArea').classList.remove = Set.prototype.delete;
     const saved = [], calls = [];
     const ctx = vm.createContext({
-        URLSearchParams, location, history, AbortController, setTimeout, clearTimeout,
+        URL, URLSearchParams, location, history, AbortController, setTimeout, clearTimeout,
         window:{addEventListener(name,fn){events[name]=fn;}, scrollTo(){},
             isPasswordVerified:()=>true, isPasswordRequired:()=>false},
         document:{addEventListener(){}, getElementById:el, querySelector:()=>null, querySelectorAll:()=>[]},
         localStorage:{getItem:key=>({hasSeenDisclaimer:'true',selectedAPIs:'["bfzy"]'})[key]},
         closeModal(){}, hideLoading(){}, saveSearchHistory:q=>saved.push(q)
     });
-    for (const file of ['search','app']) {
+    for (const file of ['config','library','search','app']) {
         vm.runInContext(readFileSync(new URL('../js/'+file+'.js',import.meta.url),'utf8'),ctx);
     }
     ctx.createSearchCard = hit=>({name:hit.vod_name, querySelector:()=>({})});

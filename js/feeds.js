@@ -4,7 +4,7 @@ const Feeds = (() => {
     const feeds = Array.isArray(cached) ? cached.filter(f => f?.id && Array.isArray(f.vod) && (!f.url || web(f.url))) : [];
     const live = [];
     const added = new Set();
-    const builtins = new Set(Object.values(API_SITES).map(s => s.api.replace(/\/+$/, '')));
+    const builtins = new Set(Object.values(API_SITES).flatMap(cmsAddresses));
     const keyFor = text => {
         let n = 2166136261;
         for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
@@ -47,12 +47,12 @@ const Feeds = (() => {
     function parseJson(input) {
         const data = Array.isArray(input) ? { sources: input } : input;
         const vod = [], lists = [], seen = new Set();
-        const entries = data.sources || data.sites || Object.values(data.api_site || {});
+        const entries = data.sources || data.sites || data.apis || Object.values(data.api_site || {});
         for (const entry of entries) {
             const url = web(entry?.url || entry?.api).replace(/\/+$/, "");
-            if (!url || seen.has(url) || entry.isAdult || entry.adult || /🔞|成人|18\+/.test(entry.name)) continue;
+            if (!url || seen.has(cmsAddress(url)) || entry.isAdult || entry.is_adult || entry.adult || /🔞|成人|18\+/.test(entry.name)) continue;
             if (data.sites && ![0, 1].includes(Number(entry.type)) && !/\/provide\/vod/i.test(url)) continue;
-            seen.add(url);
+            seen.add(cmsAddress(url));
             vod.push({ name: plain(entry.name, 45) || new URL(url).hostname, url: url.replace(/\/+$/, ''),
                 detail: web(entry.detail) || undefined });
         }
@@ -75,7 +75,6 @@ const Feeds = (() => {
         }
         return rows.join('\n') + '\n';
     }
-    function signature(source) { return source.api.replace(/\/+$/, ''); }
     function sync() {
         const previous = new Set(added);
         for (const key of added) delete API_SITES[key];
@@ -84,8 +83,8 @@ const Feeds = (() => {
         for (const feed of feeds.filter(f => f.enabled)) {
             for (const entry of feed.vod || []) {
                 const api = web(entry.url);
-                if (!api || used.has(signature({ api }))) continue;
-                used.add(signature({ api }));
+                if (!api || used.has(cmsAddress(api))) continue;
+                used.add(cmsAddress(api));
                 const id = keyFor(api);
                 API_SITES[id] = { name: plain(entry.name), api, detail: web(entry.detail) || undefined };
                 added.add(id);

@@ -71,6 +71,8 @@ test('源故障分级可选，恢复成功会清零',()=>{
     const {run}=page();
     const health=run('TVSettings');
     for (let i=0;i<3;i++) health.record('bad',false,1000);
+    assert.equal(health.paused('bad'),true);
+    run("localStorage.setItem('pauseBadSources','false')");
     assert.equal(health.paused('bad'),false);
     run("localStorage.setItem('pauseBadSources','true')");
     assert.equal(health.paused('bad'),true);
@@ -78,6 +80,47 @@ test('源故障分级可选，恢复成功会清零',()=>{
     health.record('bad',true,10);
     assert.equal(health.paused('bad'),false);
     assert.equal(health.health.bad.fail,0);
+});
+
+test('相同影片失败不累加，不同影片连续失败暂停，搜索连通不重置试播记录',()=>{
+    const {run}=page();
+    const h=run('TVSettings');
+    for (const id of [1,1,1,2]) h.playback('bfzy',id,null);
+    assert.equal(h.paused('bfzy'),false);
+    h.playback('bfzy',3,null);
+    h.record('bfzy',true,40);
+    assert.equal(h.paused('bfzy'),true);
+    assert.equal(h.active(['bfzy','ruyi']).join(','),'ruyi');
+    h.playback('bfzy',2,{playing:true,width:1920,height:1080});
+    assert.equal(h.paused('bfzy'),false);
+    assert.equal(h.health.bfzy.play.width,1920);
+    h.record('custom_1',false,1);
+    h.removeCustom(0,1);
+    assert.equal(h.health.custom_0.fail,1);
+    assert.equal(h.health.custom_1,undefined);
+});
+
+test('离线不计失败，目录检索不继承已经停用的关键词接口故障',()=>{
+    const {run,tab}=page();
+    const h=run('TVSettings');
+    tab.navigator={onLine:false};
+    h.playback('suoni',1,null);
+    h.record('suoni',false,500);
+    assert.equal(h.health.suoni,undefined);
+    tab.navigator.onLine=true;
+    for (let i=0;i<3;i++) h.record('maotai',false,500);
+    assert.equal(h.paused('maotai'),false);
+    for (let i=1;i<=3;i++) h.playback('maotai',i,null);
+    assert.equal(h.paused('maotai'),true);
+    h.restore('maotai');
+    assert.equal(h.paused('maotai'),false);
+});
+
+test('跨订阅和自定义接口按主站与镜像地址去重，保留不同接口参数',()=>{
+    const {run}=page();
+    run('API_SITES.extra={api:API_SITES.ruyi.mirror+"/#fragment"}');
+    run('API_SITES.param={api:API_SITES.ruyi.api+"?v=2"}');
+    assert.equal(run("TVSettings.active(['ruyi','extra','param','ruyi']).join(',')"),'ruyi,param');
 });
 
 test('同剧片尾从本集总时长倒算，超长标记不跳过',()=>{

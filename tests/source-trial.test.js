@@ -37,6 +37,25 @@ test('批量接入支持纯文本、LunaTV、TVBox 与 LibreTV，过滤重复、
     }
 });
 
+test('批量接入识别 apis 格式，主站镜像和重复地址均不能重复入库',()=>{
+    const {trial}=page();
+    const mirror='https://mirror.example/vod';
+    const data={apis:[site,{api:mirror+'/'},{api:site.url+'/#a'},{api:'https://b.example/vod',is_adult:true}]};
+    assert.equal(trial.candidates(JSON.stringify(data),[{...site,mirror}]).length,0);
+});
+
+test('按编号请求详情时忽略接口夹带的其他条目，缺少目标时不播放',async()=>{
+    const {tab}=page();
+    const item=(vod_id)=>({vod_id,vod_name:'电影'+vod_id,vod_play_url:'正片$https://example.org/'+vod_id+'.m3u8'});
+    const list=[item(2),item(1)];
+    tab.fetch=async()=>reply({list});
+    tab.console={error(){}};
+    const get=async()=>JSON.parse(await tab.handleApiRequest(new URL('https://test.example/api/detail?id=1&source=suoni')));
+    assert.deepEqual((await get()).episodes,['https://example.org/1.m3u8']);
+    list.pop();
+    assert.deepEqual((await get()).episodes,[]);
+});
+
 test('空列表和无关结果不会进入详情和试播阶段',async()=>{
     const {tab,trial}=page();
     for(const list of [[],[{...hit,vod_name:title+'2'}],[{...hit,type_name:'电影解说'}]]) {

@@ -162,15 +162,44 @@ const API_SITES = {
     },
     wsy: {
         api: 'https://api.wsyzy.net/api.php/provide/vod',
+        indexOnly: true,
         name: 'WSY 资源'
     },
     maotai: {
         api: 'https://caiji.maotaizy.cc/api.php/provide/vod',
+        indexOnly: true,
         name: '茅台资源'
     },
     dazhong: {
         api: 'https://cdn.dzzyapi.com/api.php/provide/vod',
         name: '大众资源'
+    },
+    // 这些站点通过公开分类目录建立本地片名索引，详情和播放仍由原站提供。
+    yaya: {
+        api: 'https://cj.yayazy.net/api.php/provide/vod',
+        name: '鸭鸭资源',
+        indexOnly: true
+    },
+    diyi: {
+        api: 'https://caiji.diyizy.net/api.php/provide/vod',
+        name: '第一资源',
+        indexOnly: true
+    },
+    shandian: {
+        api: 'https://xsd.sdzyapi.com/api.php/provide/vod',
+        name: '闪电资源',
+        indexOnly: true
+    },
+    kuaiche: {
+        api: 'https://kuaichezy.com/api.php/provide/vod',
+        mirror: 'https://caiji.kuaichezy.org/api.php/provide/vod',
+        name: '快车资源',
+        indexOnly: true
+    },
+    suoni: {
+        api: 'https://suoniapi.com/api.php/provide/vod',
+        name: '索尼资源',
+        indexOnly: true
     },
     archive: {
         api: 'https://archive.org/advancedsearch.php',
@@ -252,15 +281,34 @@ async function readCmsResponse(response) {
     return response.text ? parseCmsJson(await response.text()) : response.json();
 }
 
+// 地址大小写只按 URL 的域名规则处理，保留采集路径、密钥及其他参数的区别。
+function cmsAddress(raw) {
+    try {
+        const url=new URL(raw);
+        if (!/^https?:$/.test(url.protocol)) return '';
+        url.hash='';
+        url.pathname=url.pathname.replace(/\/+$/,'');
+        return url.href;
+    } catch { return ''; }
+}
+
+function cmsAddresses(site) {
+    return [site?.api || site?.url,site?.mirror].map(cmsAddress).filter(Boolean);
+}
+
 // 镜像与主站共用影片编号，只有主站异常时才请求，避免重复搜索和重复计数。
 async function requestCms(base, path, headers, signal, mirror) {
     async function read(endpoint, scoped) {
-        const proxy = PROXY_URL + encodeURIComponent(endpoint + path);
+        const target=endpoint.split('#')[0];
+        const proxy = PROXY_URL + encodeURIComponent(target+(target.includes('?') ? path.replace(/^\?/,'&') : path));
         const url = window.ProxyAuth?.addAuthToProxyUrl ? await window.ProxyAuth.addAuthToProxyUrl(proxy) : proxy;
         const response = await fetch(url, {headers,signal:scoped});
         if (!response.ok) throw new Error('接口请求失败 ' + response.status);
         const data = await readCmsResponse(response);
-        if (!Array.isArray(data?.list)) throw new Error('接口未返回影片列表');
+        if (!Array.isArray(data?.list) || (data.list.length && !data.list.some(item =>
+            item?.vod_id!=null && typeof item.vod_name==='string' && item.vod_name.trim()))) {
+            throw new Error('接口未返回影片列表');
+        }
         return data;
     }
     if (!mirror) return read(base,signal);

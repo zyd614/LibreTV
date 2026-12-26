@@ -121,22 +121,72 @@ const Library = (() => {
 const TVSettings = (() => {
     const health = Library.read('sourceHealth', {});
     const clamp = (key, low, high, fallback) => Math.min(high, Math.max(low, Number(localStorage.getItem(key)) || fallback));
-    function record(id, ok, elapsed) {
-        const fail = ok ? 0 : (health[id]?.fail || 0) + 1;
-        const delay = fail >= 8 ? 7 * 86400 : fail >= 5 ? 86400 : fail >= 3 ? 1800 : 0;
-        const at = Date.now();
-        health[id] = { fail, at, ms: elapsed, until: at + delay * 1000 };
+    const cooldown = fail => (fail >= 8 ? 7 * 86400 : fail >= 5 ? 86400 : fail >= 3 ? 1800 : 0) * 1000;
+    let refresh;
+    function save() {
         try { Library.save('sourceHealth', health); } catch {}
+        if (typeof updateSelectedApiCount==='function' && !refresh) {
+            refresh=setTimeout(()=>{refresh=null;updateSelectedApiCount();},120);
+        }
+    }
+    function record(id, ok, elapsed) {
+        if (!ok && globalThis.navigator?.onLine===false) return;
+        const fail = ok ? 0 : (health[id]?.fail || 0) + 1;
+        const at = Date.now();
+        health[id] = { ...health[id], fail, at, ms: elapsed, until: fail>=3 ? at+cooldown(fail) : 0 };
+        save();
+    }
+    // 搜索接口恢复不能代表播放器恢复。同一部影片重复失败只计一次。
+    function playback(id, filmId, result) {
+        if (!filmId || id==='candidate' || globalThis.navigator?.onLine===false) return;
+        const info=health[id] ||= {};
+        const at=Date.now();
+        if (result?.playing) {
+            info.play={at,width:result.width,height:result.height,failed:[],until:0};
+            info.fail=info.until=0;
+        } else {
+            const previous=info.play;
+            const failed=at-(previous?.at||0)>8*86400000 ? [] : previous.failed;
+            if (failed.includes(String(filmId))) return;
+            const ids=[String(filmId),...failed].slice(0,8);
+            info.play={at,failed:ids,until:ids.length>=3 ? at+cooldown(ids.length) : 0};
+        }
+        save();
+    }
+    function until(id) {
+        // 目录源不使用关键词接口，忽略旧版本累计的关键词接口错误。
+        return Math.max(API_SITES[id]?.indexOnly ? 0 : health[id]?.until || 0,health[id]?.play?.until || 0);
     }
     function paused(id) {
-        return localStorage.getItem('pauseBadSources') === 'true' && health[id]?.until > Date.now();
+        return localStorage.getItem('pauseBadSources') !== 'false' && until(id)>Date.now();
+    }
+    function active(ids) {
+        const used=new Set(),result=[];
+        for (const id of ids) {
+            if (paused(id)) continue;
+            const site=API_SITES[id] || (/^custom_\d+$/.test(id) && getCustomApiInfo(id.slice(7)));
+            if (!site) continue;
+            const urls=cmsAddresses(site);
+            if (urls.some(url=>used.has(url))) continue;
+            for (const url of urls) used.add(url);
+            result.push(id);
+        }
+        return result;
     }
     function restore(id) {
         if (id) delete health[id];
         else for (const key of Object.keys(health)) delete health[key];
-        Library.save('sourceHealth', health);
+        save();
     }
-    return { record, paused, restore, health, timeout: () => clamp('sourceSeconds', 3, 60, 10) * 1000,
+    function removeCustom(index,last) {
+        for (let i=index;i<=last;i++) {
+            const next=health['custom_'+(i+1)];
+            if (i<last && next) health['custom_'+i]=next;
+            else delete health['custom_'+i];
+        }
+        save();
+    }
+    return { record, playback, active, paused, until, restore, removeCustom, health, timeout: () => clamp('sourceSeconds', 3, 60, 10) * 1000,
         pages: () => clamp('sourcePages', 1, 50, 5) };
 })();
 window.TVSettings = TVSettings;

@@ -197,8 +197,9 @@ async function handleApiRequest(url, signal) {
                     throw new Error('获取到的详情内容无效');
                 }
                 
-                // 获取第一个匹配的视频详情
-                const videoDetail = data.list[0];
+                // 部分接口忽略 ids 并返回最新内容，不能播放无关影片。
+                const videoDetail = data.list.find(item=>String(item?.vod_id)===String(id));
+                if (!videoDetail) throw new Error('资源站返回的影片编号不匹配');
                 
                 // 提取播放地址，优先选择明确标注 4K / 2160P / UHD 的线路
                 const selectedPlaySource = pickBestPlaySource(videoDetail);

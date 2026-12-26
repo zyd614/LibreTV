@@ -66,7 +66,8 @@ test('new public-library sources migrate existing defaults while preserving cust
     const v2 = settings('all-builtins-v2');
     const current = Array.from(v2.context.getDefaultSelectedAPIs());
     const newSources = ['muji','lovedan','yzzy'];
-    const v8Sources = current.filter(id => id!=='dazhong');
+    const v9Sources = current.filter(id => !['yaya','diyi','shandian','kuaiche','suoni'].includes(id));
+    const v8Sources = v9Sources.filter(id => id!=='dazhong');
     const v7Sources = v8Sources.filter(id => !['wsy','maotai'].includes(id));
     const v6Sources = v7Sources.filter(id => id !== 'xigua');
     const v5Sources = v6Sources.filter(id => !newSources.includes(id));
@@ -80,7 +81,7 @@ test('new public-library sources migrate existing defaults while preserving cust
     v3.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => !['nasa'].includes(id))));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v3.context);
     assert.deepEqual(JSON.parse(v3.store.get('selectedAPIs')), current);
-    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v9');
+    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v10');
 
     const v4 = settings('all-builtins-v4');
     v4.store.set('selectedAPIs', JSON.stringify(v5Sources));
@@ -109,6 +110,11 @@ test('new public-library sources migrate existing defaults while preserving cust
     v8.store.set('selectedAPIs', JSON.stringify([...v8Sources,'youtube']));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v8.context);
     assert.deepEqual(JSON.parse(v8.store.get('selectedAPIs')), current);
+    const v9 = settings('all-builtins-v9');
+    assert.equal(current.length-v9Sources.length,5);
+    v9.store.set('selectedAPIs', JSON.stringify(v9Sources));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v9.context);
+    assert.deepEqual(JSON.parse(v9.store.get('selectedAPIs')), current);
     const customized = settings('all-builtins-v7');
     const chosen = ['bfzy', 'custom_0'];
     customized.store.set('selectedAPIs', JSON.stringify(chosen));

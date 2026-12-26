@@ -1614,7 +1614,7 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
     const list = Library.element('div', undefined, 'switch-list');
     const stale = () => signal.aborted || modal.classList.contains('hidden') ||
         film.url !== currentVideoUrl || film.index !== currentEpisodeIndex;
-    const sources = selectedAPIs.filter(key => (key !== source || meta.multipleLines) && !TVSettings.paused(key) &&
+    const sources = TVSettings.active(selectedAPIs).filter(key => (key !== source || meta.multipleLines) &&
         (API_SITES[key] || /^custom_\d+$/.test(key)));
     const known = new Set(film.matches?.map(item => item.source_code));
     sources.sort((a,b) => Number(known.has(b)) - Number(known.has(a)));

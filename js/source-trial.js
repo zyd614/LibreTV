@@ -52,7 +52,11 @@ const SourceTrial = (() => {
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const film={title:hit.vod_name,year:hit.vod_year,matches:[hit],preview:true};
         const lines=await SourceQuality.discover(key,film,signal,candidate);
-        if (!lines?.length || signal.aborted) return;
+        if (signal.aborted) return;
+        if (!lines?.length) {
+            if (!candidate) TVSettings.playback(key,hit.vod_id,null);
+            return;
+        }
         // 先测默认线路，失败后换备用。多集片只预览首集，用户仍自行选集。
         for (const entry of lines.slice(0,3)) {
             if (signal.aborted) return;
@@ -62,14 +66,24 @@ const SourceTrial = (() => {
             });
             if (signal.aborted) return;
             if (!actual.playing || !Number.isFinite(actual.duration) || actual.duration<60) continue;
+            if (!candidate) TVSettings.playback(key,hit.vod_id,actual);
             return {...entry,...actual};
         }
+        if (!candidate && !signal.aborted) TVSettings.playback(key,hit.vod_id,null);
     }
 
     async function testSite(site, title, signal, key='candidate') {
         const api=site.api || site.url;
         const path=API_CONFIG.search.path+encodeURIComponent(title);
-        const result=await requestCms(api,path,API_CONFIG.search.headers,signal,site.mirror);
+        let result;
+        const start=Date.now();
+        try {
+            result=await requestCms(api,path,API_CONFIG.search.headers,signal,site.mirror);
+        } catch (error) {
+            if (!signal.aborted && key!=='candidate') TVSettings.record(key,false,Date.now()-start);
+            throw error;
+        }
+        if (!signal.aborted && key!=='candidate') TVSettings.record(key,true,Date.now()-start);
         const match=result.list.find(hit=>SourceQuality.matches({title},hit) &&
             !/预告|花絮|解说/.test(hit.vod_remarks || ''));
         if (!match) return {reason:'未匹配片名'};
@@ -103,9 +117,8 @@ const SourceTrial = (() => {
             return fields ? {name:fields[1],url:fields[2]} : {};
         });
         const {vod}=Feeds.parseJson(data);
-        const known=new Set(existing.flatMap(site=>[site.api || site.url,site.mirror])
-            .map(url=>Library.web(url).replace(/\/+$/,'')));
-        return vod.filter(site=>!known.has(site.url));
+        const known=new Set(existing.flatMap(cmsAddresses));
+        return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
     return {observe, order, score, testFilm, check, candidates};

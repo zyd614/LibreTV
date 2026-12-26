@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v9';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v10';
 const V6_SOURCES = ['muji','lovedan','yzzy'];
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
@@ -64,12 +64,14 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const v8Defaults = getDefaultSelectedAPIs().filter(id => id !== 'dazhong');
+        const v9Defaults = getDefaultSelectedAPIs().filter(id => !['yaya','diyi','shandian','kuaiche','suoni'].includes(id));
+        const v8Defaults = v9Defaults.filter(id => id !== 'dazhong');
         const v7Defaults = v8Defaults.filter(id => !['wsy','maotai'].includes(id));
         const v6Defaults = v7Defaults.filter(id => id !== 'xigua');
         const currentDefaults = v6Defaults.filter(id => !V6_SOURCES.includes(id));
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
+            'all-builtins-v9': v9Defaults,
             'all-builtins-v8': v8Defaults,
             'all-builtins-v7': v7Defaults,
             'all-builtins-v6': v6Defaults,
@@ -157,6 +159,7 @@ function initAPICheckboxes() {
 
         const checkbox = document.createElement('div');
         checkbox.className = 'flex items-center';
+        checkbox.title = api.name+(api.indexOnly?' · 通过本站片库检索':'');
         checkbox.innerHTML = `
             <input type="checkbox" id="api_${apiKey}" 
                    class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
@@ -364,7 +367,8 @@ function updateCustomApi(index) {
         return;
     }
     if (url.endsWith('/')) url = url.slice(0, -1);
-    // 保存 detail 字段
+    if (duplicateSite(url,index)) return;
+    if (cmsAddress(customAPIs[index].url)!==cmsAddress(url)) TVSettings.restore('custom_'+index);
     customAPIs[index] = { name, url, detail, isAdult };
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
     renderCustomAPIsList();
@@ -431,6 +435,12 @@ function updateSelectedApiCount() {
     const countEl = document.getElementById('selectedApiCount');
     if (countEl) {
         countEl.textContent = selectedAPIs.length;
+        const status=document.getElementById('siteStatus');
+        if (status) {
+            const paused=selectedAPIs.filter(k=>TVSettings.paused(k)).length;
+            const active=TVSettings.active(selectedAPIs).length;
+            status.textContent='参与搜索 '+active+(paused?' · 暂停 '+paused:'');
+        }
     }
 }
 
@@ -474,6 +484,18 @@ function cancelAddCustomApi() {
     }
 }
 
+function duplicateSite(url,except=-1) {
+    const address=cmsAddress(url);
+    if (!address) {
+        showToast('请输入有效的接口地址','warning');
+        return true;
+    }
+    const match=[...Object.values(API_SITES),...customAPIs.filter((_,i)=>i!==except)]
+        .find(site=>cmsAddresses(site).includes(address));
+    if (match) showToast('已收录该地址或其备用接口 · '+match.name,'warning');
+    return !!match;
+}
+
 // 添加自定义API
 function addCustomApi() {
     const nameInput = document.getElementById('customApiName');
@@ -495,7 +517,7 @@ function addCustomApi() {
     if (url.endsWith('/')) {
         url = url.slice(0, -1);
     }
-    // 保存 detail 字段
+    if (duplicateSite(url)) return;
     customAPIs.push({ name, url, detail, isAdult });
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
     const newApiIndex = customAPIs.length - 1;
@@ -522,6 +544,8 @@ function removeCustomApi(index) {
 
     // 从列表中移除API
     customAPIs.splice(index, 1);
+    // 自定义源按顺序编号，删除一项时检测记录也要跟随原站点移动。
+    TVSettings.removeCustom(index,customAPIs.length);
     localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
 
     // 从选中列表中移除此API
@@ -730,7 +754,7 @@ async function search({restoring = false} = {}) {
     activeSearch?.abort();
     const request = new AbortController();
     activeSearch = request;
-    const sources = selectedAPIs.filter(id => !window.TVSettings?.paused(id));
+    const sources = TVSettings.active(selectedAPIs);
     const groups = new Map();
     const merge = localStorage.getItem('mergeTitles') !== 'false';
     const filter = localStorage.getItem('yellowFilterEnabled') === 'true';
@@ -838,13 +862,18 @@ async function search({restoring = false} = {}) {
     }
     if (!cached) {
         recentResults.delete(key);
-        const online = sources.map(async id => {
+        // 目录源共享下方的片库查询，不向不支持搜索的接口发送关键词。
+        const online = sources.filter(id=>!API_SITES[id]?.indexOnly).map(async id => {
             await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
             completed++;
             if (!request.signal.aborted) scheduleRender();
         });
         if (typeof OpenCatalog !== 'undefined') {
-            online.push(OpenCatalog.lookup(sources,query).then(onPage).catch(()=>{}));
+            const indexed=sources.length-online.length;
+            online.push(OpenCatalog.lookup(sources,query).then(onPage).catch(()=>{}).finally(()=>{
+                completed+=indexed;
+                if (!request.signal.aborted) scheduleRender();
+            }));
         }
         await Promise.all(online);
         if (request.signal.aborted) return;

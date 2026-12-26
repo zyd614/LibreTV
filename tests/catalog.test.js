@@ -93,6 +93,20 @@ test('日更目录只接受可信的社区编号，去重后仅生成原帖链�
     assert.equal(lib.dailyShares(data,'另一部').items.length,0);
 });
 
+test('每个目录源均有可检索的样片，指定片名优先且不混入其他站点',async()=>{
+    const {lib,sites}=setup();
+    for (const [key,site] of Object.entries(sites)) {
+        if (!site.indexOnly) continue;
+        assert.ok(catalog[key]?.length);
+        const sample=await lib.sample(key,'没有这部电影');
+        assert.equal(sample.source_code,key);
+        const hits=await lib.lookup([key],sample.vod_name);
+        assert.ok(hits.some(row=>row.vod_id===sample.vod_id));
+        assert.ok(hits.every(row=>row.source_code===key));
+        assert.equal((await lib.sample(key,sample.vod_name)).vod_name,sample.vod_name);
+    }
+});
+
 test('首页索引按片名匹配和启用源过滤，同名同年线路合并，电影与剧集分开',async()=>{
     const movie=['9','示例片','2024','电影','动作片','德国','HD'];
     const {lib}=setup({

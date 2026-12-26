@@ -33,6 +33,12 @@ test('主接口异常才请求同站镜像，正常空结果不重复查询', as
     assert.equal(empty.requests.length,1);
 });
 
+test('目录源不发送远端关键词查询或计入接口故障',async()=>{
+    const {search,requests}=mockSearch([]);
+    assert.equal((await search('yaya','样片')).length,0);
+    assert.equal(requests.length,0);
+});
+
 test('忽略关键词返回的全站目录不会触发大量翻页', async () => {
     const { search, requests } = mockSearch([{
         pagecount: 6384,

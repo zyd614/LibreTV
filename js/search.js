@@ -60,6 +60,13 @@ function compareSearchResults(a, b) {
 
 async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } = {}) {
     if (signal?.aborted) return [];
+    if (API_SITES[apiId]?.indexOnly) {
+        if (typeof OpenCatalog==='undefined') return [];
+        const hits=await OpenCatalog.lookup([apiId],query).catch(()=>[]);
+        if (signal?.aborted) return [];
+        onPage?.(hits);
+        return hits;
+    }
     const results = [];
     const seenIds = new Set();
     const controller = new AbortController();

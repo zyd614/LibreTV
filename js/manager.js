@@ -137,7 +137,10 @@ function showSourceChoices(film) {
         const input = element('input');
         input.type = 'checkbox';
         input.checked = (localStorage.getItem(key) ?? String(initial))==='true';
-        input.onchange = () => localStorage.setItem(key,String(input.checked));
+        input.onchange = () => {
+            localStorage.setItem(key,String(input.checked));
+            if (key==='pauseBadSources') updateSelectedApiCount();
+        };
         line.append(input);
         box.append(line);
     }
@@ -145,8 +148,8 @@ function showSourceChoices(film) {
         const list = element('div');
         preference(list,'autoTestSources','打开同片列表时自动试播优选（最多 3 个源）',true);
         preference(list,'mergeTitles','合并同名同年份影片',true);
-        preference(list,'pauseBadSources','连续失败时暂时停用数据源',false);
-        list.append(element('p','连续失败 3、5、8 次时，分别暂停 30 分钟、24 小时、7 天。搜不到片名不会计入失败。','feature-help'));
+        preference(list,'pauseBadSources','连续失败时暂时停用数据源',true);
+        list.append(element('p','接口连续失败或不同影片连续试播失败 3、5、8 次，分别暂停 30 分钟、24 小时、7 天。搜不到片名不计失败。到期后重新参与搜索，也可手动恢复。','feature-help'));
         for (const [key,title,min,max,value] of [
             ['sourcePages','每个源最多搜索页数',1,50,TVSettings.pages()],
             ['sourceSeconds','单个源超时（秒）',3,60,TVSettings.timeout()/1000]
@@ -174,7 +177,7 @@ function showSourceChoices(film) {
         const sample=element('label','试播片名','setting-line trial-sample');
         sample.append(title);
         const status=element('p',adding?'支持 LibreTV、TVBox 和 LunaTV 的 JSON 列表。勾选试播通过的源即可接入。':
-            '按完整片名检查搜索、详情和画面。未匹配不算故障，馆藏使用各自样片。','feature-help');
+            '按片名检查搜索、详情和实际播放。目录源未匹配时改用该站收录样片，未匹配不计失败。','feature-help');
         status.setAttribute('role','status');
         const body=element('div');
         const filter=element('input');
@@ -209,8 +212,14 @@ function showSourceChoices(film) {
         }
         function health(key) {
             const info=TVSettings.health[key];
-            if (TVSettings.paused(key)) return '暂停至 '+new Date(info.until).toLocaleString('zh-CN');
-            return info?.fail ? '接口失败 '+info.fail+' 次' : info ? '接口连通 · '+info.ms+'ms' : '未检测';
+            const parts=[];
+            if (API_SITES[key]?.indexOnly) parts.push('片库检索');
+            else if (info?.fail) parts.push('接口失败 '+info.fail+' 次');
+            else if (info?.ms!=null) parts.push('接口连通 '+info.ms+'ms');
+            if (info?.play?.failed?.length) parts.push('试播失败 '+info.play.failed.length+' 部');
+            else if (info?.play?.width) parts.push('上次试播 '+info.play.width+'×'+info.play.height);
+            if (TVSettings.paused(key)) parts.push('暂停至 '+new Date(TVSettings.until(key)).toLocaleString('zh-CN'));
+            return parts.join(' · ') || '未检测';
         }
         function append(site,key) {
             const line=element('div',undefined,'setting-line');
@@ -240,6 +249,14 @@ function showSourceChoices(film) {
         }
         async function probe(row,signal) {
             const {site,key}=row;
+            if (site.indexOnly) {
+                try {
+                    const hit=await OpenCatalog.sample(key,title.value.trim());
+                    if (!hit) return {reason:'暂无收录样片'};
+                    const result=await SourceTrial.testFilm(hit,signal);
+                    return {...result,sampleName:hit.vod_name,reason:'样片未能试播'};
+                } catch { return {reason:'目录或详情暂不可用'}; }
+            }
             if (!site.qualitySource) return SourceTrial.check(site,title.value.trim(),signal,key);
             const samples={loc:'2023600647',nasa:'20220-2'};
             try {
@@ -288,9 +305,11 @@ function showSourceChoices(film) {
                     if (adding) {
                         row.check.disabled=!row.passed;
                         row.check.checked=row.passed;
-                    } else if (row.passed) TVSettings.record(row.key,true,result.ms);
+                    } else if (row.passed && row.site.qualitySource) TVSettings.record(row.key,true,result.ms);
                     if (row.passed) passed++;
                     row.message.textContent=row.passed?'已试播 · '+qualityProbeLabel(result):result.reason || '未能试播';
+                    if (result.sampleName) row.message.textContent+=' · '+result.sampleName;
+                    if (!adding && !row.passed) row.message.textContent+=' · '+health(row.key);
                     done++;
                     progress();
                 },signal);
