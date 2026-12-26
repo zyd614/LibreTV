@@ -186,3 +186,21 @@ test('并发试播排除重复地址，第一条合格即取消另一条，取�
     job.abort();
     assert.equal(await api.find(['a'],film,job.signal,()=>true),undefined);
 });
+
+test('仅首次致命媒体错误尝试兼容档，普通网络重试不改编码',async()=>{
+    const logs=[];
+    let attempts=0;
+    const t=setup({compatible:()=>{attempts++;return true;},status:text=>logs.push(text)});
+    t.play();
+    t.error('network');
+    t.error('media','buffer',false);
+    assert.equal(attempts,0);
+    t.error('media');
+    assert.equal(attempts,1);
+    assert.ok(logs.some(text=>text.includes('H.264')));
+    assert.ok(t.calls.some(call=>call[0]==='recover'));
+    t.error('media');
+    await t.tick(1);
+    assert.equal(attempts,1);
+    t.watch.destroy();
+});

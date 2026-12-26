@@ -82,6 +82,7 @@ let currentVideoTitle = '';
 let currentEpisodeIndex = 0;
 let art = null; // 用于 ArtPlayer 实例
 let currentHls = null; // 跟踪当前HLS实例
+let releaseTracks;
 let currentFlv = null; // 跟踪当前 FLV 实例
 let currentEpisodes = [];
 let episodesReversed = false;
@@ -509,7 +510,10 @@ function initPlayer(videoUrl) {
     // Create new ArtPlayer instance
     art = new Artplayer({
         container: '#player',
-        controls: episodeControls,
+        controls: [...episodeControls, {
+            name:'languages',position:'right',index:2,html:'音轨与字幕',
+            click:()=>document.getElementById('openTracks').click()
+        }],
         url: videoUrl,
         // 只有 HLS 和 FLV 需要自定义解码器，MP4/WebM 交给浏览器原生播放。
         type: ['m3u8', 'flv', 'disc'].includes(mediaType) ? mediaType : '',
@@ -555,11 +559,14 @@ function initPlayer(videoUrl) {
                 recovery?.destroy();
                 recovery=null;
                 releaseQuality?.();
+                releaseTracks?.();
+                releaseTracks=null;
                 currentHls?.destroy();
                 currentHls = null;
                 if (!Hls.isSupported()) {
                     if (video.canPlayType('application/vnd.apple.mpegurl')) {
                         releaseQuality = bindVideoQuality(video, null, 'quality', 'preferredQualityHeight');
+                        releaseTracks=PlayerTracks.mount(video,null);
                         video.src = url;
                         video.play().catch(() => {});
                     } else {
@@ -569,6 +576,7 @@ function initPlayer(videoUrl) {
                 }
                 const hls = new Hls(hlsConfig);
                 currentHls = hls;
+                releaseTracks=PlayerTracks.mount(video,hls);
                 releaseQuality = bindVideoQuality(video, hls, 'quality', 'preferredQualityHeight',
                     new URLSearchParams(location.search).get('quality'));
 
@@ -642,6 +650,7 @@ function initPlayer(videoUrl) {
 
     const observations = new AbortController();
     const sourceKey = params.get('source_code') || params.get('source');
+    if (mediaType!=='m3u8') releaseTracks=PlayerTracks.mount(art.video,null);
     SourceTrial.observe(art.video, sourceKey, observations.signal);
     art.on('destroy', () => observations.abort());
 
@@ -705,6 +714,8 @@ function initPlayer(videoUrl) {
         recovery?.destroy();
         recovery=null;
         stopDisc?.();
+        releaseTracks?.();
+        releaseTracks=null;
         clearTimeout(hideTimer);
         document.removeEventListener('mouseout', handleMouseOut);
         releaseQuality?.();
@@ -810,7 +821,9 @@ function initPlayer(videoUrl) {
             if (el) el.style.display = 'none';
         });
 
-        showError('视频播放失败: ' + (error.message || '未知错误'));
+        const code=art.video.error?.code;
+        showError(code===3 || code===4 ? '当前设备无法解码或打开此视频，请切换到 H.264 或其他片源。' :
+            '视频播放失败，'+(error.message || '请重试或切换资源'));
     });
 
     // 添加移动端长按三倍速播放功能
@@ -1009,6 +1022,7 @@ function playEpisode(index) {
     const url = currentEpisodes[index];
 
     // 更新当前剧集索引
+    const oldType=detectMediaType(currentVideoUrl);
     currentEpisodeIndex = index;
     currentVideoUrl = url;
     videoHasEnded = false; // 重置视频结束标志
@@ -1024,9 +1038,13 @@ function playEpisode(index) {
     currentUrl.searchParams.delete('autoFrom');
     window.history.replaceState({}, '', currentUrl.toString());
 
-    if (isWebkit) {
+    if (isWebkit || oldType!==detectMediaType(url)) {
         initPlayer(url);
     } else {
+        if (oldType!=='m3u8') {
+            releaseTracks?.();
+            releaseTracks=PlayerTracks.mount(art.video,null);
+        }
         art.switch = url;
     }
 
@@ -1599,6 +1617,14 @@ function monitorPlayback(video,hls,url) {
     };
     return PlaybackRecovery.watch({
         video,hls,url,status,
+        compatible:()=>{
+            const current=hls.levels[hls.currentLevel] || hls.levels[hls.loadLevel];
+            const next=compatibleLevel(hls.levels);
+            if (!hls.autoLevelEnabled || next<0 || !needsCompatibility(current)) return false;
+            hls.loadLevel=next;
+            document.getElementById('qualitySelect').value=String(next);
+            return true;
+        },
         enabled:()=>autoSwitch.checked,
         busy:()=>hls!==currentHls || url!==currentVideoUrl || Boolean(sourceSearch && !sourceSearch.signal.aborted),
         failure:message=>{

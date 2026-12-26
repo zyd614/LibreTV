@@ -1,6 +1,6 @@
 // 点播 HLS 的恢复逻辑。每条播放地址独立计时，切集、手动换源和恢复播放都会取消待选线路。
 const PlaybackRecovery = (() => {
-    function watch({video, hls, url, enabled, busy, status, failure, find, switchTo}) {
+    function watch({video, hls, url, enabled, busy, status, failure, find, switchTo, compatible}) {
         const lifetime = new AbortController();
         const {signal} = lifetime;
         let timer, search, started=false, blocked=false, failed=false, retried=false;
@@ -82,7 +82,7 @@ const PlaybackRecovery = (() => {
                 if (!hls.levels.length || /^manifest/i.test(data.details)) hls.loadSource(url);
                 else hls.startLoad(started ? position : -1);
             } else if (data.type===Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++===0) {
-                status('正在恢复解码…');
+                status(compatible?.()?'正在换用 H.264 兼容档…':'正在恢复解码…');
                 hls.recoverMediaError();
             } else {
                 replace('当前线路播放中断，请重试或切换资源');

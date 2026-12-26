@@ -25,10 +25,44 @@ function prefer4K() {
     } catch { return true; }
 }
 
+// 只显示轨道或清单实际给出的格式，不从影片标题推断 HDR。
+function videoFormat(level,codec='') {
+    const raw=String(level?.videoCodec || level?.attrs?.CODECS || codec);
+    const encoding=/\b(?:hvc1|hev1|dvhe|dvh1|hevc)\b/i.test(raw)?'HEVC':
+        /\b(?:avc1|avc3|avc)\b/i.test(raw)?'H.264':/\bav01\b/i.test(raw)?'AV1':
+        /\bvp0?9\b/i.test(raw)?'VP9':'';
+    const range=level?.attrs?.['VIDEO-RANGE'] || level?.videoRange;
+    const hdr=range==='PQ' || range==='HLG';
+    return {encoding,hdr,range:hdr?'HDR '+range:level?.attrs?.['VIDEO-RANGE']==='SDR'?'SDR':''};
+}
+function streamFormat(level,codec) {
+    const {encoding,range}=videoFormat(level,codec);
+    return [encoding,range].filter(Boolean).join(' · ');
+}
+function needsCompatibility(level,codec) {
+    const {encoding,hdr}=videoFormat(level,codec);
+    return hdr || ['HEVC','AV1','VP9'].includes(encoding);
+}
+function compatibleLevel(levels) {
+    let best=-1;
+    for (const [index,level] of levels.entries()) {
+        const {encoding,hdr}=videoFormat(level);
+        if (hdr || encoding!=='H.264') continue;
+        // 优先 1080p 以内的最高档，降低发生解码错误后再次超载的概率。
+        const score=v=>v.height>1080 ? -v.height : v.height||0;
+        if (best<0 || score(level)>score(levels[best])) best=index;
+    }
+    return best;
+}
+
 function preferredUHDLevel(levels) {
     // 优先 2160p，若只有更高规格则取其中最接近的档位。
-    return levels.map((level,index)=>({...level,index})).filter(isUHD)
-        .sort((a,b)=>a.height-b.height || b.bitrate-a.bitrate)[0]?.index;
+    const sdrDisplay=globalThis.matchMedia?.('(dynamic-range: standard)').matches &&
+        !globalThis.matchMedia?.('(dynamic-range: high)').matches;
+    const preferSDR=sdrDisplay && levels.some(level=>!videoFormat(level).hdr);
+    return levels.map((level,index)=>({level,index}))
+        .filter(({level})=>isUHD(level) && (!preferSDR || !videoFormat(level).hdr))
+        .sort((a,b)=>a.level.height-b.level.height || b.level.bitrate-a.level.bitrate)[0]?.index;
 }
 
 // 根据 URL 和服务器声明的 MIME 类型判断媒体格式。URL 可能带查询参数，
@@ -80,6 +114,8 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize) {
             const { index, width, height, bitrate } = level;
             const rate = bitrate ? (bitrate / 1e6).toFixed(1) + ' Mbps' : '';
             let label = formatVideoResolution(width,height) || (height ? height+'P' : '');
+            const format=streamFormat(hls.levels[index]);
+            if (format) label=[label,format].filter(Boolean).join(' · ');
             if (label && levels.some(other => other !== level && other.width===width && other.height === height)) {
                 label += ' · ' + (rate || '#' + (index + 1));
             }

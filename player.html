@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/utilities.css?v=ec27fdc793">
     <script src="js/version-check.js?v=ef689ba20f"></script>
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
-    <link rel="stylesheet" href="css/player.css?v=701d0b9b7a">
+    <link rel="stylesheet" href="css/player.css?v=c220f9735e">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -81,8 +81,12 @@
                     画质 <span id="qualityResolution" title="实际播放分辨率"></span>
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
+                <button type="button" id="openTracks" aria-haspopup="dialog">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 11h2m4 0h6M6 15h6m4 0h2"/></svg>
+                    音轨与字幕
+                </button>
                 <div class="tool-spacer"></div>
-                <button type="button" id="copyVideo" onclick="copyLinks()" title="复制播放链接">
+                <button type="button" id="copyVideo" aria-label="复制播放链接" onclick="copyLinks()" title="复制播放链接">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M9 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM15 2H5a2 2 0 0 0-2 2v12"/>
                     </svg>
@@ -246,6 +250,35 @@
     </div>
 
     <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
+    <template id="trackOptions">
+        <label>音轨<select data-track="audio"></select></label>
+        <label>字幕<select data-track="subtitles"></select></label>
+        <label data-track="sizes" hidden>字幕大小
+            <select data-track="size">
+                <option value="small">小</option>
+                <option value="normal">标准</option>
+                <option value="large">大</option>
+            </select>
+        </label>
+        <div class="track-sync" data-track="sync" hidden>
+            <span>字幕时间</span>
+            <button data-shift="-500" type="button" aria-label="字幕提前半秒">−0.5 秒</button>
+            <output data-track="offset">同步</output>
+            <button data-shift="500" type="button" aria-label="字幕延后半秒">+0.5 秒</button>
+            <button data-shift="reset" type="button">重置</button>
+        </div>
+        <input data-track="file" type="file" accept=".srt,.vtt" hidden>
+        <div class="track-import">
+            <button data-track="import" type="button">导入本地字幕</button>
+            <small>SRT / VTT · 仅在本机读取</small>
+        </div>
+        <div data-track="message" role="status"></div>
+        <div class="track-formats">
+            <div><span>当前视频</span><strong data-track="source"></strong></div>
+            <div><span>设备能力</span><small data-track="device"></small></div>
+            <button data-track="compatible" type="button" hidden>切到 H.264 兼容档</button>
+        </div>
+    </template>
     <script src="libs/sha256.min.js"></script>
     <script>
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
@@ -266,15 +299,16 @@
     <script src="js/api.js?v=8fe932e6dc"></script>
     <script src="js/search.js?v=ad2eb50eeb"></script>
     <script src="js/film-dialog.js?v=0a2e5d9977"></script>
-    <script src="js/quality.js?v=b34bbd295b"></script>
+    <script src="js/quality.js?v=ec67efec73"></script>
     <script src="js/film-info.js?v=b70361a4d5"></script>
     <script src="js/watch-tools.js?v=bbc105c3ef"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
     <script src="js/disc.js?v=2cf62fde12"></script>
     <script src="js/source-quality.js?v=4674cb4f29"></script>
     <script src="js/source-trial.js?v=a3ae5b2a92"></script>
-    <script src="js/playback-recovery.js?v=eccf86649e"></script>
-    <script src="js/player.js?v=554b607ec3"></script>
+    <script src="js/playback-recovery.js?v=add4ee9ec8"></script>
+    <script src="js/player-tracks.js?v=126aab4f43"></script>
+    <script src="js/player.js?v=4264d48601"></script>
 
     <script>
         // 创建全局环境变量对象
