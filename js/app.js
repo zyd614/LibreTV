@@ -1,5 +1,5 @@
 // 全局变量
-const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v8';
+const DEFAULT_SELECTED_API_VERSION = 'all-builtins-v9';
 const V6_SOURCES = ['muji','lovedan','yzzy'];
 const LEGACY_DEFAULT_SELECTED_APIS = ["tyyszy", "bfzy", "dyttzy", "ruyi"];
 
@@ -28,7 +28,7 @@ function readSelectedAPIs() {
 
     try {
         const parsedValue = JSON.parse(storedValue);
-        return Array.isArray(parsedValue) ? parsedValue : getDefaultSelectedAPIs();
+        return Array.isArray(parsedValue) ? parsedValue.filter(key => key !== 'youtube') : getDefaultSelectedAPIs();
     } catch (error) {
         console.warn('Invalid selectedAPIs storage:', error);
         return getDefaultSelectedAPIs();
@@ -64,16 +64,18 @@ function initializeDefaultSettings() {
 
     if (!shouldUseAllBuiltInAPIs && defaultsVersion !== DEFAULT_SELECTED_API_VERSION) {
         // 只迁移之前的默认选项，保留用户手动勾选的子集和自定义源。
-        const v7Defaults = getDefaultSelectedAPIs().filter(id => !['wsy','maotai'].includes(id));
+        const v8Defaults = getDefaultSelectedAPIs().filter(id => id !== 'dazhong');
+        const v7Defaults = v8Defaults.filter(id => !['wsy','maotai'].includes(id));
         const v6Defaults = v7Defaults.filter(id => id !== 'xigua');
         const currentDefaults = v6Defaults.filter(id => !V6_SOURCES.includes(id));
         const v2Defaults = currentDefaults.filter(id => !API_SITES[id].qualitySource && id !== 'changzhang');
         const previousDefaults = ({
+            'all-builtins-v8': v8Defaults,
             'all-builtins-v7': v7Defaults,
             'all-builtins-v6': v6Defaults,
             'all-builtins-v5': currentDefaults,
-            'all-builtins-v4': currentDefaults.filter(id => id !== 'youtube'),
-            'all-builtins-v3': currentDefaults.filter(id => !['nasa','youtube'].includes(id)),
+            'all-builtins-v4': currentDefaults,
+            'all-builtins-v3': currentDefaults.filter(id => id !== 'nasa'),
             'all-builtins-v2': v2Defaults,
             'all-builtins-v1': v2Defaults.filter(id => !['hongniu', 'jinying', 'huya'].includes(id))
         })[defaultsVersion] || LEGACY_DEFAULT_SELECTED_APIS;
@@ -81,10 +83,11 @@ function initializeDefaultSettings() {
             (defaultsVersion === 'all-builtins-v2' && hasSameApiSet(selectedAPIs, [...v2Defaults, 'archive']));
     }
 
-    if (shouldUseAllBuiltInAPIs) {
-        selectedAPIs = getDefaultSelectedAPIs();
+    if (shouldUseAllBuiltInAPIs) selectedAPIs = getDefaultSelectedAPIs();
+    if (shouldUseAllBuiltInAPIs || storedSelectedAPIs?.includes('"youtube"')) {
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
     }
+    localStorage.removeItem('cinemaVerified');
 
     if (!hasInitializedDefaults) {
         localStorage.setItem('yellowFilterEnabled', 'true');
@@ -862,7 +865,9 @@ function createSearchCard(item) {
     const safeName = escapeSearchHtmlAttribute(item.vod_name);
     const hasCover = typeof item.vod_pic === 'string' && /^https?:\/\//i.test(item.vod_pic);
     const sourceInfo = escapeSearchHtmlAttribute(item.source_name);
-    const type = escapeSearchHtmlAttribute(item.type_name);
+    const kind = mediaKind(item);
+    const type = escapeSearchHtmlAttribute(kind==='短剧' || (kind==='剧集' && !/剧$/.test(item.type_name))
+        ? kind : item.type_name);
     const year = item.vod_year === '0' ? '' : escapeSearchHtmlAttribute(item.vod_year);
     const remarks = escapeSearchHtmlAttribute(item.vod_remarks || '暂无介绍');
     const quality = getQualityTags(item);
@@ -962,14 +967,6 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
         showToast('视频ID无效', 'error');
         return;
     }
-    if (sourceCode === 'youtube') {
-        window.ensurePasswordProtection();
-        const film = QualitySources.youtubeFilm(id);
-        if (film) showYouTubeFilm(film);
-        else showToast('该影片已移出片库', 'error');
-        return;
-    }
-
     const originatingSearch = activeSearch;
     showLoading();
     try {
@@ -1067,39 +1064,12 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
 
             if (API_SITES[sourceCode]?.qualitySource && currentEpisodes.length === 1) {
                 modalContent.innerHTML = detailInfoHtml;
-                const disc = QualitySources.discFile(id, data.originals?.[0]?.url);
-                const special = disc ? {label:disc.hevc ? '播放 4K 蓝光 · 无损音轨' : '播放蓝光 · 无损音轨', url:disc.url} : data.alternate;
                 const actions = Library.element('div', undefined, 'version-actions');
-                const play = Library.button(special ? '兼容版' : data.playLabel || '站内播放',
+                const play = Library.button(data.playLabel || '站内播放',
                     () => playVideo(data.episodes[0], vod_name, sourceCode, 0, id));
-                if (special) {
-                    const main = Library.button(special.label, () => playVideo(special.url, vod_name, sourceCode, 0, id));
-                    main.className = 'action-primary';
-                    actions.append(main);
-                } else play.className = 'action-primary';
+                play.className = 'action-primary';
                 actions.append(play);
                 modalContent.append(actions);
-                if (disc) {
-                    const mbps = Math.round(disc.size * 8 / disc.duration / 1e6);
-                    modalContent.append(Library.element('p',
-                        (disc.hevc ? '需要设备支持 HEVC 10 位解码。' : '') +
-                        '原文件平均码率约 ' + mbps + ' Mbps，按需加载。网络较慢或浏览器不支持时可选兼容版。','feature-help'));
-                }
-                if (data.originals?.length) {
-                    const files = Library.element('section', undefined, 'original-files');
-                    files.append(Library.element('h3', '原始文件'),
-                        Library.element('p', '以下为独立文件。ISO 镜像和压缩包需下载后打开。'));
-                    for (const file of data.originals) {
-                        const url = new URL(file.url);
-                        if (url.protocol !== 'https:' || !['download.blender.org', 'archive.org'].includes(url.hostname)) continue;
-                        const link = Library.element('a', file.label + ' ↗');
-                        link.href = url.href;
-                        link.target = '_blank';
-                        link.rel = 'noopener noreferrer';
-                        files.append(link);
-                    }
-                    modalContent.append(files);
-                }
             } else modalContent.innerHTML = `
                 ${detailInfoHtml}
                 <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
@@ -1141,7 +1111,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
 }
 
 // 直接进入播放页，保留当前搜索地址。
-function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '', requestedSize) {
+function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -1161,7 +1131,6 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '', requ
         title: vod_name || '',
         returnUrl: encodeURIComponent(currentPath)
     });
-    if (requestedSize) params.set('quality', requestedSize);
 
     // 保存当前状态到localStorage
     try {

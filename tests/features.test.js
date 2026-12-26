@@ -12,7 +12,7 @@ function page() {
         localStorage: { getItem:key=>store.get(key)??null, setItem:(key,v)=>store.set(key,v) },
         Hls:{ DefaultConfig:{ loader:class {} } }
     });
-    for (const name of ['config','film-catalog','quality-sources','library','feeds','live-tools','search','watch-tools','offline','quality','manager']) {
+    for (const name of ['config','quality-sources','library','feeds','live-tools','search','watch-tools','offline','quality','manager']) {
         const file = new URL('../js/'+name+'.js',import.meta.url);
         vm.runInContext(readFileSync(file,'utf8'),tab,{filename:name});
     }
@@ -157,99 +157,35 @@ test('Internet Archive 搜索会补查授权并过滤没有浏览器可播文件
     assert.equal(items[0].vod_id,'metadata-public-film');
 });
 
-test('蓝光 M2TS 与在线播放版分开，原文件消失时不展示失效入口',async()=>{
+test('首页和播放器均不再载入已移除的专题和静态电影目录',async()=>{
+    for (const page of ['index','player']) {
+        const html=readFileSync(new URL('../'+page+'.html',import.meta.url),'utf8');
+        assert.doesNotMatch(html,/openCinema|openOriginals|js\/(?:cinema|film-catalog)\.js/);
+    }
     const {tab,run}=page();
-    const files=[{name:'NightOfTheLivingDead.m2ts',size:'17487126528',source:'original'},
-        {name:'film.mp4',size:'50000'}];
-    tab.fetch=async()=>({ok:true,json:async()=>({metadata:{title:'Night of the Living Dead', rights:'Public Domain'},files})});
-    const items=await run("searchByAPIAndKeyWord('archive','活死人之夜')");
-    assert.equal(items[0].vod_id,'Night.Of.The.Living.Dead_1080p');
-    const get=()=>run("QualitySources.detail('archive','Night.Of.The.Living.Dead_1080p')");
-    const detail=await get();
-    assert.match(detail.episodes[0],/film\.mp4$/);
-    assert.match(detail.originals[0].url,/\.m2ts$/);
-    const {discFile} = tab.window.QualitySources;
-    const original = detail.originals[0].url;
-    assert.equal(discFile(items[0].vod_id, original).resolution,'1920×1080');
-    assert.equal(discFile('other', original),null);
-    assert.equal(discFile(items[0].vod_id, original+'?redirect=elsewhere'),null);
-    assert.equal(discFile(items[0].vod_id, detail.episodes[0]),null);
-    files[0].size = '2';
-    assert.equal((await get()).originals.length,0);
-    files[0].size = '17487126528';
-    files[0].private=true;
-    assert.equal((await get()).originals.length,0);
+    assert.equal(run('API_SITES.youtube'),undefined);
+    assert.equal(run('QualitySources.originals'),undefined);
+    tab.fetch=async()=>({ok:true,json:async()=>({response:{docs:[]}})});
+    assert.equal((await tab.window.QualitySources.search('archive','4K电影')).length,0);
+    assert.equal((await tab.window.QualitySources.search('youtube','4K')).length,0);
 });
 
-test('电影片库按片名和年份合并各版本，4K 与无损音轨检索只返回对应长片',async()=>{
-    const {tab,run}=page();
-    const catalog=tab.window.QualitySources.originals();
-    const all=catalog.filter(f=>f.group==='全部');
-    const blu=catalog.filter(f=>f.group==='蓝光');
-    const versions=rows=>rows.flatMap(f=>[f,...f.variants]);
-    const ids=rows=>new Set(versions(rows).map(v=>v.id));
-    assert.equal(all.length,104);
-    assert.equal(new Set(all.map(f=>f.name+f.year)).size,all.length);
-    assert.equal(ids(all).size,112);
-    assert.ok(versions(all).every(f=>['archive','youtube'].includes(f.source) && Number(f.files.match(/(\d+) 分钟/)[1])>=60));
-    assert.equal(blu.length,35);
-    assert.equal(blu.filter(f=>versions([f]).some(v=>v.lossless)).length,22);
-    const lossless=await run("searchByAPIAndKeyWord('archive','蓝光无损')");
-    assert.deepEqual(new Set(lossless.map(f=>f.vod_id)),new Set(versions(blu).filter(v=>v.lossless).map(v=>v.id)));
-    const narrow=catalog.filter(f=>f.group==='2160p');
-    assert.equal(narrow.length,36);
-    assert.ok(narrow.every(f=>parseInt(f.files,10)<3840 && f.files.includes('×2160')));
-    const uhd=catalog.filter(f=>f.group==='4K');
-    assert.equal(uhd.length,45);
-    assert.ok(versions(uhd).every(f=>parseInt(f.files,10)>=3840));
-    assert.equal(versions(uhd).filter(f=>f.lossless && f.files.startsWith('3840×2160')).length,8);
-    const found=[...await run("searchByAPIAndKeyWord('archive','4K电影')"),
-        ...await run("searchByAPIAndKeyWord('youtube','4K电影')")];
-    assert.deepEqual(ids(uhd),new Set(found.map(f=>f.vod_id)));
-    assert.equal(catalog.filter(f=>f.group==='短片').length,5);
-    assert.equal(catalog.filter(f=>f.group==='原始文件').length,2);
-    assert.ok(!catalog.some(f=>f.source==='nasa'));
-    for (const source of ['nasa','blender']) {
-        for (const term of ['4K','4K电影','4k超高清','蓝光无损']) {
-            assert.equal((await run("searchByAPIAndKeyWord('"+source+"','"+term+"')")).length,0);
-        }
-    }
-});
-
-test('精选电影可离线按片名搜索，备用线路不重复计数，嵌入页不充当直链或蓝光',async()=>{
-    const {tab,run}=page();
-    const sources=tab.window.QualitySources;
-    const all=sources.originals().filter(v=>v.group==='全部');
-    const titles=['抓娃娃','好东西','飞驰人生2','火锅艺术家','龙骨遗冢','生还','洛桑的家事','缉毒使命','时间旅馆','梁祝传说','黑金村传说','冰雪猴',
-        '战无不胜','斩毒行动','断魂剑','八面埋伏','雷霆营救','一起过家家','绝命狙击','狙击精英之纳米危机','铁血女枪手','关中诡事之雾隐藏棺','除恶：飞车党',
-        '蛛仙','紧箍咒之不法山','猎魔行动','破毒行动','千鹤先生','双塔英雄','血战到底','狼蛇行动','碟仙怪谈','楚幽秘境','夺命狙击3破晓','狙击英雄','奇门暗刃','蓬莱龙棺之徐福宝藏','重装机甲4巨兽来袭','狄仁杰之飞头罗刹','楼兰传说：幽灵军队','狄仁杰之迷雾神都','狄仁杰：长安变','有匪·破雪斩','白发魔女传','九叔归来2','伏虎武松','狄仁杰之夺魂梦魇'];
-    assert.deepEqual(Array.from(all.slice(0,titles.length),v=>v.name),titles);
-    const ids=new Set();
-    for (const name of titles) {
-        const hits=await tab.searchByAPIAndKeyWord('youtube',name);
-        assert.equal(hits.length,1);
-        const [hit]=hits;
-        assert.equal(hit.searchRank,0);
-        assert.equal(hit.source_code,'youtube');
-        const detail=await sources.detail('youtube',hit.vod_id);
-        assert.equal(detail.episodes.length,0);
-        assert.equal(detail.embed.name,name);
-        assert.equal(detail.embed.resolution,hit.qualityTags[0]);
-        for (const v of [detail.embed,detail.embed.backup].filter(Boolean)) {
-            assert.match(v.id,/^[\w-]{11}$/);
-            ids.add(v.id);
-        }
-    }
-    assert.equal(ids.size,titles.length+1);
-    for (const word of ['蓝光','蓝光无损','奥特曼','飞驰人生3']) {
-        assert.equal((await sources.search('youtube',word)).length,0);
-    }
-    assert.equal((await sources.search('youtube','2160p'))[0].vod_name,'抓娃娃');
-    assert.equal((await sources.search('youtube','4K')).length,30);
-    for (const id of ['https://example.org','qE6wok22soI?url=x','unknown']) {
-        assert.equal(sources.youtubeFilm(id),undefined);
-        await assert.rejects(sources.detail('youtube',id),/片库/);
-    }
+test('历史播放链接需对应同一个公开馆藏的原文件，不能伪造地址或复用私有文件',async()=>{
+    const {tab}=page();
+    const {discFile,discMetadata}=tab.window.QualitySources;
+    const url='https://archive.org/download/public-film/Film%20A.mkv';
+    assert.equal(discFile('other',url),null);
+    assert.equal(discFile('public-film',url+'?redirect=elsewhere'),null);
+    assert.equal(discFile('public-film',url.replace('Film','%2Ffilm')),null);
+    const disc=discFile('public-film',url);
+    const data={metadata:{rights:'Public domain'},files:[{name:'Film A.mkv',source:'original',size:'12345678',length:'4526'}]};
+    tab.fetch=async()=>({ok:true,json:async()=>data});
+    assert.equal((await discMetadata(disc)).duration,4526);
+    data.files[0].private=true;
+    await assert.rejects(discMetadata(disc));
+    data.files[0].private=false;
+    data.metadata.rights='All rights reserved';
+    await assert.rejects(discMetadata(disc));
 });
 
 test('科普影像和动画短片仍可按来源和片名查找',async()=>{
@@ -258,8 +194,6 @@ test('科普影像和动画短片仍可按来源和片名查找',async()=>{
     assert.equal(space.length,11);
     assert.equal((await run("searchByAPIAndKeyWord('nasa','奥特曼')")).length,0);
     assert.equal((await run("searchByAPIAndKeyWord('nasa','月球之旅')")).length,1);
-    const bunny=(await run("searchByAPIAndKeyWord('blender','4K短片')")).find(f=>f.vod_name.includes('大雄兔'));
-    assert.ok(bunny);
     const urls=new Set();
     for (const item of space) {
         const detail=await tab.window.QualitySources.detail('nasa', item.vod_id);
@@ -269,68 +203,14 @@ test('科普影像和动画短片仍可按来源和片名查找',async()=>{
     }
     assert.equal(urls.size,space.length);
     await assert.rejects(tab.window.QualitySources.detail('nasa','unknown'));
-    tab.fetch=async()=>({ok:true,json:async()=>({
-        uuid:bunny.vod_id,channel:{name:'blender_open_movies'},
-        files:[{height:1080,fileUrl:'https://video.blender.org/object-storage/web_videos/bunny.mp4'}]
-    })});
-    const film=await tab.window.QualitySources.detail('blender',bunny.vod_id);
-    assert.match(film.alternate.url,/BigBuckBunny4k60fps\.mp4$/);
-    assert.notEqual(film.alternate.url,film.episodes[0]);
-});
-
-test('电影详情核对原文件和授权，兼容版必须是同名同片长的副本',async()=>{
-    const {tab,run}=page();
-    const film=run('FilmCatalog.features[0]');
-    const original={name:film.file,source:'original',size:String(film.size)};
-    const copy={name:film.file.replace(/\.mp4$/,'.ia.mp4'),height:720,length:film.duration};
-    const data={metadata:{rights:'Public Domain'},server:'ia801009.us.archive.org',dir:'/25/items/'+film.id,
-        files:[{name:'trailer.mp4'},original,copy]};
-    tab.fetch=async()=>({ok:true,json:async()=>data});
-    const get=()=>tab.window.QualitySources.detail('archive',film.id);
-    const detail=await get();
-    assert.equal(detail.alternate.url,'https://'+data.server+data.dir+'/'+encodeURIComponent(film.file));
-    assert.match(detail.episodes[0],/\.ia\.mp4$/);
-    copy.length=60;
-    data.server='unknown.example.org';
-    const changed=await get();
-    assert.equal(changed.alternate,undefined);
-    assert.equal(changed.episodes[0],'https://archive.org/download/'+film.id+'/'+encodeURIComponent(film.file));
-    original.private=true;
-    await assert.rejects(get(),/文件已变更/);
-    original.private=false;
-    original.size='1';
-    await assert.rejects(get(),/文件已变更/);
-    data.metadata.rights='';
-    await assert.rejects(get(),/授权/);
-});
-
-test('4K 蓝光原文件保留 HEVC 编码信息，兼容版走普通播放',async()=>{
-    const {tab,run}=page();
-    const film=run('FilmCatalog.discs.find(f=>f.hevc)');
-    const files=[{name:film.file,source:'original',size:film.size},{name:'film.mp4'}];
-    tab.fetch=async()=>({ok:true,json:async()=>({metadata:{rights:'Public domain'},files})});
-    const {detail,discFile}=tab.window.QualitySources;
-    const movie=await detail('archive',film.id);
-    assert.equal(discFile(film.id,movie.originals[0].url).hevc,true);
-    assert.equal(discFile(film.id,movie.episodes[0]),null);
-    assert.match(movie.videoInfo.remarks,/3840×2160/);
-});
-
-test('Blender 用中文片名找到原盘，不把 ISO 和 FLAC 当成剧集',async()=>{
-    const {tab,run}=page();
-    const [film]=await run("searchByAPIAndKeyWord('blender','辛特尔')");
-    assert.equal(film.source_code,'blender');
-    assert.equal((await run("searchByAPIAndKeyWord('blender','奥特曼')")).length,0);
-    tab.fetch=async()=>({ok:true,json:async()=>({
-        uuid:film.vod_id,channel:{name:'blender_open_movies'},
-        files:[{height:720,fileUrl:'https://video.blender.org/object-storage/web_videos/sintel.mp4'},
-            {height:2160,fileUrl:'https://external.example.org/fake.mp4'}]
-    })});
-    const detail=await tab.window.QualitySources.detail('blender', film.vod_id);
-    assert.equal(detail.episodes.length,1);
-    assert.match(detail.episodes[0],/sintel\.mp4$/);
-    assert.ok(detail.originals.some(f=>f.url.endsWith('.iso')));
-    assert.ok(detail.originals.some(f=>f.url.endsWith('.flac')));
+    const doc={uuid:'aaaaaaaa-1111-1111-2222-000000000000',name:'Example Film',channel:{name:'blender_open_movies'},
+        files:[{height:1080,fileUrl:'https://video.blender.org/object-storage/web_videos/example.mp4'}]};
+    tab.fetch=async url=>({ok:true,json:async()=>url.includes('video-channels')?{data:[doc]}:doc});
+    const items=await tab.window.QualitySources.search('blender','Example Film');
+    assert.equal(items.length,1);
+    const film=await tab.window.QualitySources.detail('blender',items[0].vod_id);
+    assert.equal(film.episodes[0],doc.files[0].fileUrl);
+    assert.equal(film.originals,undefined);
 });
 
 test('国会图书馆公开馆藏可返回站内可播的 MP4 直链',async()=>{

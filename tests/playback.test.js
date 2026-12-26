@@ -56,7 +56,7 @@ function settings(version = 'all-builtins-v1') {
     const store = new Map([['hasInitializedDefaults', 'true'], ['selectedApiDefaultsVersion', version]]);
     const context = vm.createContext({
         window: {}, document: { addEventListener() {} },
-        localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+        localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem:k=>store.delete(k) }
     });
     vm.runInContext(['config', 'customer_site', 'app'].map(js).join('\n'), context);
     return { context, store };
@@ -66,23 +66,24 @@ test('new public-library sources migrate existing defaults while preserving cust
     const v2 = settings('all-builtins-v2');
     const current = Array.from(v2.context.getDefaultSelectedAPIs());
     const newSources = ['muji','lovedan','yzzy'];
-    const v7Sources = current.filter(id => !['wsy','maotai'].includes(id));
+    const v8Sources = current.filter(id => id!=='dazhong');
+    const v7Sources = v8Sources.filter(id => !['wsy','maotai'].includes(id));
     const v6Sources = v7Sources.filter(id => id !== 'xigua');
     const v5Sources = v6Sources.filter(id => !newSources.includes(id));
-    const oldV2 = v5Sources.filter(id => !['archive','loc','blender','changzhang','nasa','youtube'].includes(id));
-    assert.ok(['archive','loc','blender','changzhang','nasa','youtube'].every(id => current.includes(id)));
+    const oldV2 = v5Sources.filter(id => !['archive','loc','blender','changzhang','nasa'].includes(id));
+    assert.ok(['archive','loc','blender','changzhang','nasa'].every(id => current.includes(id)));
     v2.store.set('selectedAPIs', JSON.stringify(oldV2));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v2.context);
     assert.deepEqual(JSON.parse(v2.store.get('selectedAPIs')), current);
 
     const v3 = settings('all-builtins-v3');
-    v3.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => !['nasa','youtube'].includes(id))));
+    v3.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => !['nasa'].includes(id))));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v3.context);
     assert.deepEqual(JSON.parse(v3.store.get('selectedAPIs')), current);
-    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v8');
+    assert.equal(v3.store.get('selectedApiDefaultsVersion'), 'all-builtins-v9');
 
     const v4 = settings('all-builtins-v4');
-    v4.store.set('selectedAPIs', JSON.stringify(v5Sources.filter(id => id !== 'youtube')));
+    v4.store.set('selectedAPIs', JSON.stringify(v5Sources));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v4.context);
     assert.deepEqual(JSON.parse(v4.store.get('selectedAPIs')), current);
 
@@ -99,15 +100,32 @@ test('new public-library sources migrate existing defaults while preserving cust
     assert.deepEqual(JSON.parse(v6.store.get('selectedAPIs')), current);
 
     const v7 = settings('all-builtins-v7');
-    assert.equal(current.length-v7Sources.length, 2);
+    assert.equal(v8Sources.length-v7Sources.length, 2);
     v7.store.set('selectedAPIs', JSON.stringify(v7Sources));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v7.context);
     assert.deepEqual(JSON.parse(v7.store.get('selectedAPIs')), current);
+    const v8 = settings('all-builtins-v8');
+    assert.ok(current.includes('dazhong'));
+    v8.store.set('selectedAPIs', JSON.stringify([...v8Sources,'youtube']));
+    vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', v8.context);
+    assert.deepEqual(JSON.parse(v8.store.get('selectedAPIs')), current);
     const customized = settings('all-builtins-v7');
     const chosen = ['bfzy', 'custom_0'];
     customized.store.set('selectedAPIs', JSON.stringify(chosen));
     vm.runInContext('selectedAPIs = readSelectedAPIs(); initializeDefaultSettings()', customized.context);
     assert.deepEqual(JSON.parse(customized.store.get('selectedAPIs')), chosen);
+});
+
+test('下线的专区不再参与搜索，旧的自选来源与观看记录保留',()=>{
+    const {context,store}=settings('all-builtins-v8');
+    store.set('selectedAPIs',JSON.stringify(['maotai','youtube','custom_0']));
+    store.set('cinemaVerified','[{}]');
+    store.set('viewingHistory','[1]');
+    vm.runInContext('selectedAPIs=readSelectedAPIs();initializeDefaultSettings()',context);
+    assert.deepEqual(JSON.parse(store.get('selectedAPIs')),['maotai','custom_0']);
+    assert.equal(store.has('cinemaVerified'),false);
+    assert.equal(store.get('viewingHistory'),'[1]');
+    assert.ok(!context.getDefaultSelectedAPIs().includes('youtube'));
 });
 
 test('the player password prompt works without home-only elements', () => {

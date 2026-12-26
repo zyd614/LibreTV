@@ -17,12 +17,13 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = (ROOT / 'js/config.js').read_text(encoding='utf8')
 SITES = dict(re.findall(r"^    (\w+): \{\s+api: '(https://[^']+)'", CONFIG, re.M))
-DEFAULTS = 'bfzy iqiyi mdzy zy360 zuid wujin jisu xigua yzzy ruyi muji ikun wsy maotai huya yinghua hongniu jinying changzhang'
+DEFAULTS = 'bfzy iqiyi mdzy zy360 zuid wujin jisu xigua yzzy ruyi muji ikun wsy maotai huya yinghua hongniu jinying changzhang dazhong lzi lovedan'
 CATEGORIES = {
     '电影': '动作 喜剧 爱情 科幻 剧情 奇幻 悬疑 惊悚 恐怖 战争 冒险 犯罪 武侠 动画电影 动漫电影',
     '剧集': '国产剧 大陆剧 内地剧 香港剧 台湾剧 港台剧 欧美剧 美国剧 日本剧 日剧 韩剧 韩国剧 海外剧 泰国剧 泰剧 日韩剧',
-    '动漫': '国产动漫 日韩动漫 欧美动漫 海外动漫 日本动漫 中国动漫',
+    '动漫': '国产动漫 日韩动漫 欧美动漫 海外动漫 日本动漫 中国动漫 港台动漫 动画片',
     '纪录': '纪录片 记录片',
+    '短剧': '短剧 短剧大全',
 }
 TYPES = {t: kind for kind, words in CATEGORIES.items() for t in words.split()}
 TYPES.update({t+'片': '电影' for t in CATEGORIES['电影'].split() if not t.endswith('电影')})
@@ -33,7 +34,17 @@ def clean(value, limit):
     return ' '.join(str(value or '').split())[:limit]
 
 
-def extract(item):
+def classify(site, category, remarks):
+    kind = TYPES[category]
+    # 优质把无“片”后缀的题材放在短剧目录下，例如“剧情”与电影“剧情片”分属不同父类。
+    if site == 'yzzy' and category in CATEGORIES['电影'].split() and not category.endswith('电影'):
+        return '短剧'
+    if kind == '电影' and re.search(r'(?:第|全|更新至)?\s*\d+\s*集|全集完结', remarks):
+        return '动漫' if category in ('动漫电影', '动画电影') else '剧集'
+    return kind
+
+
+def extract(item, site):
     category = clean(item.get('type_name'), 16)
     title = clean(item.get('vod_name'), 96)
     year = clean(item.get('vod_year'), 8)
@@ -41,9 +52,9 @@ def extract(item):
     remarks = clean(item.get('vod_remarks'), 30)
     if not title or category not in TYPES or SKIP.search(title + remarks):
         return
-    if not re.fullmatch(r'[\w-]{1,45}', key, re.ASCII) or not re.fullmatch(r'20\d\d', year):
+    if not re.fullmatch(r'[\w-]{1,45}', key, re.ASCII) or not re.fullmatch(r'(?:19|20)\d\d', year):
         return
-    if not 2020 <= int(year) <= time.gmtime().tm_year:
+    if int(year) > time.gmtime().tm_year:
         return
     stream = item.get('vod_play_url') or ''
     if not re.search(r'\$https://[^#\s$]+?\.m3u8(?:[?#$]|$)', stream, re.I):
@@ -51,7 +62,7 @@ def extract(item):
     area = clean(item.get('vod_area'), 28).split('/')[0].split(',')[0].strip()
     if SKIP.search(area):
         return
-    return [key, title, year, TYPES[category], category, area, remarks]
+    return [key, title, year, classify(site, category, remarks), category, area, remarks]
 
 
 def collect(job):
@@ -82,7 +93,7 @@ def collect(job):
                 try:
                     data = get(ac='videolist', t=c['type_id'], pg=page)
                     for item in data['list']:
-                        row = extract(item)
+                        row = extract(item, key)
                         if row:
                             result[row[0]] = row
                     failure = 0
@@ -116,6 +127,10 @@ def main():
             old[site] = list(by_id.values())
     if not any(data.values()):
         raise SystemExit('没有可更新的片目，保留原有索引')
+    for site, rows in old.items():
+        for row in rows:
+            if row[4] in TYPES:
+                row[3] = classify(site, row[4], row[6])
     temp = args.output.with_suffix('.tmp')
     temp.write_text(json.dumps(old, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
     temp.replace(args.output)

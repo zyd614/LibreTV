@@ -12,7 +12,7 @@ function setup(data=catalog) {
         fetch:async()=>({ok:true,json:async()=>data}),localStorage:{getItem:key=>key==='viewingHistory'?'[]':null}
     });
     for (const script of ['config','library','search','catalog']) vm.runInContext(read(script+'.js'),context);
-    return {lib:vm.runInContext('OpenCatalog',context),sites:context.window.API_SITES};
+    return {lib:vm.runInContext('OpenCatalog',context),sites:context.window.API_SITES,kind:context.mediaKind};
 }
 
 test('批量片库只保存影片资料和有效来源编号，所有片目均可按来源回查',()=>{
@@ -25,13 +25,72 @@ test('批量片库只保存影片资料和有效来源编号，所有片目均�
             assert.equal(row.length,7);
             assert.match(row[0],/^[\w-]+$/);
             assert.ok(row[1].length>0);
-            assert.match(row[2],/^20\d\d$/);
+            assert.match(row[2],/^(?:19|20)\d\d$/);
             assert.doesNotMatch(row.join(' '),/https?:|\.m3u8|[<>]/i);
             types.add(row[3]);
         }
     }
-    assert.deepEqual(types,new Set(['剧集','动漫','纪录','电影']));
-    assert.ok(catalog.wsy.length && catalog.maotai.length);
+    assert.deepEqual(types,new Set(['剧集','动漫','纪录','电影','短剧']));
+    assert.ok(catalog.wsy.length && catalog.maotai.length && catalog.dazhong.length);
+});
+
+test('片库分类与实时搜索一致，保留短剧和动画电影，不再把连续剧当电影',async()=>{
+    const {lib,kind}=setup();
+    assert.equal(kind({source_code:'yzzy',type_name:'剧情',vod_remarks:'全40集'}),'短剧');
+    assert.equal(kind({source_code:'muji',type_name:'剧情',vod_remarks:'HD'}),'电影');
+    assert.equal(kind({type_name:'动画电影',vod_remarks:'正片'}),'电影');
+    assert.equal(kind({type_name:'科幻片',vod_remarks:'更新第04集'}),'剧集');
+    for (const [source_code,rows] of Object.entries(catalog)) {
+        for (const [,name,,expected,type_name,,vod_remarks] of rows) {
+            assert.equal(kind({type_name,source_code,vod_remarks}),expected,source_code+' '+name);
+        }
+    }
+    const all=await lib.lookup(['yzzy'],'油站风波');
+    assert.equal(lib.group(all,'电影','','','').length,0);
+    assert.equal(lib.group(all,'全部','','','')[0].kind,'短剧');
+});
+
+test('公开快照不写入直链、口令或多余的文本字段',()=>{
+    const raw=read('shares.json');
+    assert.doesNotMatch(raw,/https?:|提取码|口令|密码|pwd=/i);
+    const {lib}=setup();
+    const data=JSON.parse(raw);
+    for (const feed of Object.values(data)) {
+        assert.ok(Date.parse(feed.updated));
+        assert.ok(feed.items.length<=400);
+        for (const row of feed.items) {
+            assert.deepEqual(Object.keys(row).sort(),['date','drive','id','key','name']);
+        }
+    }
+    const {items}=lib.dailyShares(data,'');
+    assert.ok(items.length>0);
+    assert.equal(items.length,new Set(Object.values(data).flatMap(f=>f.items.map(v=>v.key))).size);
+});
+
+test('跨分类搜索按片名相关性排序，实时结果替换同站编号，保留同名电影和剧集',()=>{
+    const {lib}=setup();
+    const film={source_code:'bfzy',vod_id:'1',kind:'电影',vod_name:'海边',vod_year:'2021'};
+    const series={...film,kind:'剧集',vod_id:'2'};
+    const other={...film,source_code:'wsy',vod_name:'在海边',vod_year:'2025'};
+    const merged=lib.mergeFilms([film,series,other],[{...film,vod_id:1,vod_remarks:'HD'}]);
+    const results=lib.group(merged,'全部','海边','','');
+    assert.equal(results.length,3);
+    assert.equal(results[0].vod_remarks,'HD');
+    assert.equal(results[1].kind,'剧集');
+    assert.equal(results[2].vod_name,'在海边');
+});
+
+test('日更目录只接受可信的社区编号，去重后仅生成原帖链接',()=>{
+    const {lib}=setup();
+    const entry={id:'25',name:'测试电影',drive:'夸克',date:'2026-12-01',key:'a'.repeat(24),url:'https://invalid.example/'};
+    const source={updated:'2026-12-01T22:17:00Z',items:[entry,{...entry,id:'25/../x',key:'b'.repeat(24)}]};
+    const data={Quark_Movies:source,bdwpzhpd:source,untrusted:source};
+    const {items,stamp}=lib.dailyShares(data,'电影');
+    assert.equal(stamp,'2026-12-02 06:17');
+    assert.equal(items.length,1);
+    assert.equal(items[0].url,undefined);
+    assert.equal(items[0].original,'https://t.me/Quark_Movies/25');
+    assert.equal(lib.dailyShares(data,'另一部').items.length,0);
 });
 
 test('首页索引按片名匹配和启用源过滤，同名同年线路合并，电影与剧集分开',async()=>{

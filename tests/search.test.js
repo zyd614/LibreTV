@@ -74,6 +74,15 @@ test('优先完整片名，其次前缀和包含，别名只保留完整匹配',
     assert.deepEqual(Array.from(hits, item => item.vod_id), [3, 2, 1, 4]);
 });
 
+test('数字片名不匹配年份的一部分，忽略不可见字符',async()=>{
+    const {search}=mockSearch([{list:[
+        {vod_id:1,vod_name:'重生之飞驰人生2004'},
+        {vod_id:2,vod_name:'飞驰\u200b人生２ 国语'},
+        {vod_id:3,vod_name:'飞驰人生2'}
+    ]}]);
+    assert.deepEqual(Array.from(await search('bfzy','飞驰人生2'),v=>v.vod_id),[2,3]);
+});
+
 test('自定义源兼容全角及大小写，分页失败保留前页', async () => {
     const { search, requests } = mockSearch([
         { pagecount: 2, list: [{ vod_id: 1, vod_name: 'Ｍｒ. Robot' }] },

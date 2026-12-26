@@ -145,6 +145,7 @@ const DiscPlayer = (() => {
 
     function mount(video, file, onError) {
         let media, objectUrl, buffer, session, timer, origin, stopped = false;
+        const metadata = new AbortController();
         const fail = error => {
             if (stopped) return;
             console.warn('蓝光播放中断', error.message);
@@ -164,6 +165,7 @@ const DiscPlayer = (() => {
 
         function stop() {
             stopped = true;
+            metadata.abort();
             clearTimeout(timer);
             cancel();
             video.removeEventListener('seeking', seek);
@@ -217,7 +219,7 @@ const DiscPlayer = (() => {
                 const M = await loadCodecs();
                 if (stopped || session !== job) return;
                 // M2TS 没有 MKV 的索引。先按码率定位，再依据实际时间戳校准至目标前的完整 GOP。
-                const ts = file.file.endsWith('.m2ts');
+                const ts = /\.m2ts$/i.test(file.file);
                 const rate = file.size / file.duration;
                 let estimate = ts ? (position - 2.5) * rate : 0;
                 let input, track, audio;
@@ -227,8 +229,8 @@ const DiscPlayer = (() => {
                     track = await input.getPrimaryVideoTrack();
                     audio = await input.getPrimaryAudioTrack();
                     if (session !== job) return;
-                    if (!track || !audio || await track.getCodec() !== (file.hevc ? 'hevc' : 'avc')) {
-                        throw new Error('源文件与片库记录的编码不符');
+                    if (!track || !audio || !['hevc','avc'].includes(await track.getCodec())) {
+                        throw new Error('不支持该文件的音视频编码');
                     }
                     const timestamp = await input.getFirstTimestamp([track, audio]);
                     origin ??= timestamp;
@@ -308,6 +310,9 @@ const DiscPlayer = (() => {
 
         async function attach() {
             if (!window.MediaSource) throw new Error('不支持 MediaSource');
+            timer = setTimeout(() => fail(new Error('原盘信息加载超时')), 15000);
+            Object.assign(file, await QualitySources.discMetadata(file, metadata.signal));
+            if (stopped) return;
             media = new MediaSource();
             objectUrl = URL.createObjectURL(media);
             video.addEventListener('loadeddata', ready, {once:true});

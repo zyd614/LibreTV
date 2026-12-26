@@ -2,12 +2,12 @@
 const OpenCatalog = (() => {
     const {element,button}=Library;
     const nav=document.querySelector('.catalog-links');
-    const feeds=['Quark_Movies','Aliyun_4K_Movies','bdwpzhpd','ucwpzy'];
+    const feeds=['Quark_Movies','Aliyun_4K_Movies','bdwpzhpd','yunpanuc','ucwpzy'];
     const drives=new Map([
         ['pan.quark.cn','夸克'],['pan.baidu.com','百度网盘'],['www.alipan.com','阿里云盘'],
         ['www.aliyundrive.com','阿里云盘'],['drive.uc.cn','UC 网盘']
     ]);
-    const kinds=['电影','剧集','动漫','纪录'];
+    const kinds=['电影','剧集','动漫','纪录','短剧'];
     let pending;
     async function load() {
         if (!pending) pending=fetch('/'+nav.dataset.catalog,{signal:AbortSignal.timeout(8000)})
@@ -40,15 +40,61 @@ const OpenCatalog = (() => {
         }
         return hits;
     }
+    function mergeFilms(index,online) {
+        const key=v=>JSON.stringify([v.source_code,String(v.vod_id)]);
+        const fresh=new Map(online.map(v=>[key(v),v]));
+        return [...fresh.values(),...index.filter(v=>!fresh.has(key(v)))];
+    }
+
     function group(items,kind,term,year,type) {
         const map=new Map(),results=[];
         const query=normalizeSearchTitle(term);
         for (const v of items) {
-            if (v.kind!==kind || (year && v.vod_year!==year) || (type && v.type_name!==type)) continue;
-            if (query && getSearchMatchRank(v,query)<0) continue;
-            addSearchHit(map,results,v,true);
+            if ((kind!=='全部' && v.kind!==kind) || (year && v.vod_year!==year) || (type && v.type_name!==type)) continue;
+            const rank=query ? getSearchMatchRank(v,query) : 0;
+            if (rank<0) continue;
+            const row=addSearchHit(map,results,v,true);
+            row.searchRank=Math.min(row.searchRank??rank,rank);
         }
-        return results.sort((a,b)=>b.vod_year-a.vod_year || b.alternatives.length-a.alternatives.length);
+        return results.sort((a,b)=>a.searchRank-b.searchRank || b.vod_year-a.vod_year || b.alternatives.length-a.alternatives.length);
+    }
+
+    function dailyShares(data,query) {
+        const term=normalizeSearchTitle(query);
+        const allowed=new Set(drives.values());
+        const seen=new Map();
+        let updated=0,stale=0;
+        for (const feed of feeds) {
+            const source=data?.[feed];
+            const time=Date.parse(source?.updated);
+            if (!time || !Array.isArray(source.items)) { stale++;continue; }
+            updated=Math.max(updated,time);
+            if (Date.now()-time>36*3600000) stale++;
+            for (const {id,name,date,drive,key} of source.items) {
+                if (!/^[1-9]\d{0,12}$/.test(id) || !/^[a-f0-9]{24}$/.test(key) || !allowed.has(drive) ||
+                    !/^\d{4}-\d\d-\d\d$/.test(date) || typeof name!=='string' || !name || name.length>130 ||
+                    !normalizeSearchTitle(name).includes(term)) continue;
+                if (!seen.has(key) || date>seen.get(key).date)
+                    seen.set(key,{name,drive,date,key,feed,id,original:'https://t.me/'+feed+'/'+id});
+            }
+        }
+        if (!updated) throw Error('暂无每日收录');
+        const stamp=new Date(updated+8*3600000).toISOString().slice(0,16).replace('T',' ');
+        const items=[...seen.values()].sort((a,b)=>b.date.localeCompare(a.date) || b.id-a.id);
+        return {items,stamp,stale};
+    }
+
+    // 只在点开时请求原帖。相同帖子可能同时含多条同网盘的分享。
+    async function resolveShare(item,signal) {
+        const page=await readFeed(item.feed,'',Number(item.id)+1,signal);
+        const matches=page.items.filter(v=>v.original===item.original && v.drive===item.drive);
+        for (const candidate of matches) {
+            const bytes=new TextEncoder().encode(candidate.key);
+            const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+            const key=Array.from(digest.slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
+            if (key===item.key) return candidate;
+        }
+        throw Error('原帖链接已变更');
     }
 
     // 只保留受支持的公开分享路径，不加载帖子中的图片、脚本或其他站点。
@@ -104,44 +150,69 @@ const OpenCatalog = (() => {
         const {modal,content}=featureDialog('影视资源库');
         modal.classList.add('catalog-dialog');
         const tabs=element('nav',undefined,'feature-tabs');
-        const form=element('form',undefined,'cinema-query');
+        const form=element('form',undefined,'catalog-query');
         const input=element('input');
         input.type='search';
         input.placeholder='输入片名';
         input.setAttribute('aria-label','片库搜索');
         if (initial==='网盘') input.value=document.getElementById('searchInput').value.trim();
-        const submit=element('button','查找');
+        const submit=element('button','全站搜');
         submit.type='submit';
         form.append(input,submit);
         const filters=element('div',undefined,'catalog-filters');
-        const year=element('select'),type=element('select'),drive=element('select');
-        for (const [select,label] of [[year,'年份'],[type,'类型'],[drive,'网盘']]) {
+        const year=element('select'),type=element('select'),drive=element('select'),channel=element('select');
+        for (const [select,label] of [[year,'年份'],[type,'类型'],[channel,'分享范围'],[drive,'网盘']]) {
             select.setAttribute('aria-label',label);
             filters.append(select);
         }
         drive.append(new Option('所有网盘',''),...[...new Set(drives.values())].map(v=>new Option(v,v)));
+        channel.append(new Option('每日收录','daily'),new Option('实时查询','live'));
         const info=element('p',undefined,'feature-help');
         info.setAttribute('role','status');
         const list=element('div',undefined,'catalog-list');
-        const more=button('加载更多',()=>mode==='网盘'?queryShares(false):render(false));
+        const more=button('加载更多',()=>{
+            if (mode==='网盘' && channel.value==='live' && used>=visible.length) queryLive(false);
+            else render(false);
+        });
         const note=element('p',undefined,'feature-help');
         content.append(tabs,form,filters,info,list,more,note);
-        let mode,items=[],films=[],entries=[],used=0,request,query='',cursors=new Map();
-        modal.addEventListener('close',()=>{
+        const enabled=selectedAPIs.filter(key=>!TVSettings.paused(key));
+        const active=new Set(enabled);
+        let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
+        let daily,shareStatus='',status='',timer,online=[],loaded=false;
+        function cancel() {
+            clearTimeout(timer);
             request?.abort();
+            request=null;
+        }
+        modal.addEventListener('close',()=>{
+            cancel();
             if (['#library','#shares'].includes(location.hash)) history.replaceState(history.state,'',location.pathname+location.search);
         },{once:true});
         function shareRow(item) {
             const row=element('div',undefined,'catalog-entry');
-            const open=element('a',item.name);
-            const original=element('a','原帖 ↗');
-            for (const [a,url] of [[open,item.url],[original,item.original]]) {
+            const link=(label,url)=>{
+                const a=element('a',label);
                 a.href=url;
                 a.target='_blank';
                 a.rel='noopener noreferrer nofollow';
-            }
-            open.append(element('small',[item.drive+' ↗',item.date].filter(Boolean).join(' · ')));
-            row.append(open,original);
+                return a;
+            };
+            const open=item.url ? link(item.name,item.url) : button(item.name,async()=>{
+                open.disabled=true;
+                detail.textContent='正在读取原帖…';
+                try {
+                    const result=await resolveShare(item,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]));
+                    Object.assign(item,result);
+                    row.replaceWith(shareRow(item));
+                } catch {
+                    open.disabled=false;
+                    detail.textContent='暂时无法获取，点此重试或查看原帖';
+                }
+            });
+            const detail=element('small',[(item.url?'打开':'获取')+item.drive+(item.url?' ↗':'链接'),item.date].filter(Boolean).join(' · '));
+            open.append(detail);
+            row.append(open,link('原帖 ↗',item.original));
             return row;
         }
         function filmRow(item) {
@@ -150,31 +221,35 @@ const OpenCatalog = (() => {
                 modal.close();
                 showSourceChoices(item);
             });
-            view.append(element('small',[item.vod_year,item.type_name,item.vod_area,item.vod_remarks].filter(Boolean).join(' · ')));
-            row.append(view,element('span',item.alternatives.length+' 条线路 ›'));
+            const genre=item.kind==='剧集' && /片$/.test(item.type_name)?'':item.type_name;
+            const meta=[item.vod_year,item.kind,genre,item.vod_area,item.vod_remarks];
+            view.append(element('small',[...new Set(meta.filter(Boolean))].join(' · ')));
+            const sources=item.alternatives.map(v=>v.source_name);
+            const count=element('span',(sources.length===1?sources[0]:sources.length+' 条线路')+' ›');
+            count.title=sources.join('、');
+            row.append(view,count);
             return row;
         }
         function render(reset=true) {
+            const external=mode==='网盘';
             if (reset) {
                 list.replaceChildren();
                 list.scrollTop=used=0;
+                if (external) visible=entries.filter(x=>!drive.value || x.drive===drive.value);
+                else {
+                    const combined=online.length ? mergeFilms(items,online) : items;
+                    visible=group(combined,mode,input.value,year.value,type.value);
+                }
             }
-            if (mode==='网盘') {
-                const visible=entries.filter(x=>!drive.value || x.drive===drive.value);
-                list.append(...visible.map(shareRow));
-                info.textContent=visible.length+' 个公开分享'+(query?' · '+query:' · 近期发布');
-                more.hidden=![...cursors.values()].some(Boolean);
-            } else {
-                if (reset) films=group(items,mode,input.value,year.value,type.value);
-                const page=films.slice(used,used+45);
-                list.append(...page.map(filmRow));
-                used+=page.length;
-                more.hidden=used>=films.length;
-                info.textContent=films.length+' 部 · 已展示 '+used+' 部';
-            }
+            const page=visible.slice(used,used+45);
+            list.append(...page.map(external?shareRow:filmRow));
+            used+=page.length;
+            more.hidden=used>=visible.length && !(external && channel.value==='live' && [...cursors.values()].some(Boolean));
+            if (external) info.textContent=visible.length+' 个分享'+shareStatus;
+            else info.textContent=visible.length+' 部 · 已展示 '+used+' 部'+status;
         }
-        async function queryShares(reset) {
-            request?.abort();
+        async function queryLive(reset) {
+            cancel();
             const job=request=new AbortController();
             if (reset) {
                 query=input.value.trim();
@@ -183,12 +258,12 @@ const OpenCatalog = (() => {
                 list.replaceChildren();
             }
             const targets=[...cursors].filter(([,v])=>v!==null);
-            const timer=setTimeout(()=>job.abort(),15000);
+            const timeout=setTimeout(()=>job.abort(),15000);
             more.hidden=true;
             info.textContent='正在查询公开社区…';
             const results=await Promise.allSettled(targets.map(([feed,before])=>readFeed(feed,query,before,job.signal)));
-            clearTimeout(timer);
-            if (request!==job || !modal.open || mode!=='网盘') return;
+            clearTimeout(timeout);
+            if (request!==job || !modal.open) return;
             const seen=new Set(entries.map(x=>x.key));
             let failed=0;
             results.forEach((result,i)=>{
@@ -201,43 +276,140 @@ const OpenCatalog = (() => {
                     seen.add(item.key);
                 }
             });
+            shareStatus=' · 实时查询'+(failed?' · '+failed+' 个社区暂未响应':'');
             entries.sort((a,b)=>b.date.localeCompare(a.date));
-            const scroll=reset?0:list.scrollTop;
+            const scroll=reset?0:list.scrollTop,limit=reset?45:used+45;
             render();
+            while (used<Math.min(limit,visible.length)) render(false);
             list.scrollTop=scroll;
-            if (failed) info.textContent+=' · '+failed+' 个社区暂未响应';
+        }
+        async function queryShares(reload=false) {
+            if (channel.value==='live') return queryLive(true);
+            cancel();
+            const job=request=new AbortController();
+            info.textContent='正在读取每日收录…';
+            more.hidden=true;
+            try {
+                if (reload || !daily) {
+                    const signal=AbortSignal.any([job.signal,AbortSignal.timeout(8000)]);
+                    const response=await fetch('/js/shares.json',{signal,cache:'no-store'});
+                    const data=JSON.parse(await Library.readText(response,2*1024*1024));
+                    if (request!==job) return;
+                    daily=data;
+                }
+                const {items,stamp,stale}=dailyShares(daily,input.value.trim());
+                entries=items;
+                shareStatus=' · 北京时间 '+stamp+' 更新'+(stale?' · '+stale+' 个社区未更新':'');
+                render();
+            } catch {
+                if (request!==job) return;
+                channel.value='live';
+                return queryLive(true);
+            }
+        }
+        function markTabs() {
+            for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.dataset.kind===mode));
+        }
+        function resetFilters(preserve=false) {
+            const oldYear=year.value,oldType=type.value;
+            const all=online.length ? items.concat(online) : items;
+            const scoped=mode==='全部'?all:all.filter(x=>x.kind===mode);
+            const years=[...new Set(scoped.map(x=>x.vod_year).filter(Boolean))].sort().reverse();
+            const types=[...new Set(scoped.map(x=>x.type_name).filter(v=>typeof v==='string' && v))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+            year.replaceChildren(new Option('全部年份',''),...years.map(v=>new Option(v,v)));
+            type.replaceChildren(new Option('全部类型',''),...types.map(v=>new Option(v,v)));
+            if (preserve && years.includes(oldYear)) year.value=oldYear;
+            if (preserve && types.includes(oldType)) type.value=oldType;
         }
         async function switchTo(target) {
-            request?.abort();
-            if (mode && mode!==target) input.value='';
+            const changeArea=(mode==='网盘')!==(target==='网盘');
+            if (mode && changeArea) input.value='';
+            clearTimeout(timer);
+            if (changeArea) { cancel();online=[];status=''; }
             mode=target;
             const external=mode==='网盘';
-            for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.textContent===target));
+            markTabs();
             list.replaceChildren();
             year.hidden=type.hidden=external;
-            drive.hidden=!external;
+            drive.hidden=channel.hidden=!external;
             more.hidden=true;
-            note.textContent=external?'由社区发布，画质和有效期未经核实。打开网盘可能需要登录，提取码请查看原帖。':'点片名可选线路或试播。条目来自已启用的资源站，实际画质以播放检测为准。';
+            submit.textContent=external?'查找':'全站搜';
+            input.placeholder=external?'搜索分享片名':'输入片名，跨分类查找';
+            note.textContent=external?'每天北京时间 06:17 开始更新。分享由社区发布，提取码请查看原帖。':'输入片名可查全部分类，点“全站搜”可向已勾选的站点查询更多影片。点片名查看来源。';
             if (external) return queryShares(true);
-            info.textContent='正在加载片库…';
-            try {
-                const enabled=new Set(selectedAPIs.filter(key=>!TVSettings.paused(key)));
-                const all=await load();
-                if (!modal.open || target!==mode) return;
-                items=all.filter(x=>enabled.has(x.source_code) && x.kind===target);
-                const years=[...new Set(items.map(x=>x.vod_year))].sort().reverse();
-                const types=[...new Set(items.map(x=>x.type_name))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-                year.replaceChildren(new Option('全部年份',''),...years.map(v=>new Option(v,v)));
-                type.replaceChildren(new Option('全部类型',''),...types.map(v=>new Option(v,v)));
-                render();
-            } catch { if (target===mode) info.textContent='片库加载失败，请稍后重试。'; }
+            if (!loaded) {
+                info.textContent='正在加载片库…';
+                try {
+                    const all=await load();
+                    if (!modal.open || mode==='网盘' || loaded) return;
+                    items=all.filter(x=>active.has(x.source_code));
+                    loaded=true;
+                } catch { if (!request) status=' · 片库暂不可用，可使用全站搜'; }
+            }
+            if (!modal.open || mode==='网盘') return;
+            resetFilters();
+            render();
         }
-        for (const kind of [...kinds,'网盘']) tabs.append(button(kind,()=>switchTo(kind)));
-        form.onsubmit=e=>{e.preventDefault();if (mode==='网盘') queryShares(true); else render();};
-        input.oninput=()=>{if (mode!=='网盘') render();};
+        async function querySites() {
+            cancel();
+            const term=input.value.trim().replace(/^[《“]|[》”]$/g,'').trim();
+            if (!normalizeSearchTitle(term)) return;
+            mode='全部';
+            markTabs();
+            resetFilters();
+            online=[];
+            const sources=enabled.filter(k=>!API_SITES[k]?.adult && !API_SITES[k]?.qualitySource &&
+                (!k.startsWith('custom_') || !getCustomApiInfo(k.slice(7))?.isAdult));
+            const job=request=new AbortController();
+            let done=0,answered=0,redraw;
+            const update=()=>{
+                if (job.signal.aborted) return;
+                status=done===sources.length?' · '+answered+' 个站点响应':' · 查询中 '+done+'/'+sources.length;
+                const scroll=list.scrollTop,limit=used;
+                render();
+                while (used<Math.min(limit,visible.length)) render(false);
+                list.scrollTop=scroll;
+            };
+            update();
+            await Promise.all(sources.map(async key=>{
+                await searchByAPIAndKeyWord(key,term,{signal:job.signal,onStatus:ok=>{if(ok) answered++;},onPage:rows=>{
+                    if (job.signal.aborted) return;
+                    for (const row of rows) {
+                        if (/解说|预告|花絮|成人|伦理|倫理|福利|情色|色情|写真|无码|有码|网红|里番/.test(row.type_name)) continue;
+                        online.push({...row,kind:mediaKind(row),vod_year:String(row.vod_year||'')});
+                    }
+                }});
+                if (job.signal.aborted) return;
+                done++;
+                redraw??=setTimeout(()=>{redraw=null;update();},180);
+            }));
+            clearTimeout(redraw);
+            if (!job.signal.aborted) resetFilters(true);
+            update();
+        }
+        for (const kind of ['全部',...kinds,'网盘']) {
+            const tab=button(kind,()=>switchTo(kind));
+            tab.dataset.kind=kind;
+            tabs.append(tab);
+        }
+        form.onsubmit=e=>{e.preventDefault();if (mode==='网盘') queryShares(true); else querySites();};
+        input.oninput=()=>{
+            if (mode==='网盘') {
+                if (channel.value==='daily' && daily) queryShares();
+                return;
+            }
+            cancel();
+            online=[];status='';
+            mode=input.value.trim()?'全部':(initial==='网盘'?'电影':initial);
+            markTabs();
+            resetFilters();
+            render();
+            if (!visible.length && loaded && input.value.trim()) timer=setTimeout(querySites,650);
+        };
+        channel.onchange=()=>queryShares(true);
         year.onchange=type.onchange=drive.onchange=()=>render();
         switchTo(initial);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
-    return {lookup,open,group,shareLink,parseShares};
+    return {lookup,open,group,shareLink,parseShares,dailyShares,mergeFilms};
 })();

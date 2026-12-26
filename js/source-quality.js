@@ -69,11 +69,6 @@ const SourceQuality = (() => {
         const hit = candidates.find(hit=>year(hit.vod_year) && year(hit.vod_year)===year(film.year)) || candidates[0];
         if (!hit || signal.aborted) return;
         const entry = {key,hit,name:site.name,ms:Infinity};
-        if (site.embedded) {
-            const embed = QualitySources.youtubeFilm(hit.vod_id);
-            if (embed && film.count===1 && (!film.number || film.number===1) && matches(film,hit,embed)) return [{...entry,embed}];
-            return;
-        }
         const params = new URLSearchParams({id:hit.vod_id,source:key,allLines:'1'});
         if (candidate || key.startsWith('custom_')) {
             params.set('source','custom');
@@ -101,7 +96,6 @@ const SourceQuality = (() => {
     }
 
     async function measure(entry,signal) {
-        if (entry.embed) return entry;
         const started = performance.now();
         const dimensions = await probeDecodedResolution(entry.url,7500,signal,{allLevels:true,directOnly:true});
         const levels = dimensions.levels || (validSize(dimensions) ? [dimensions] : []);

@@ -447,8 +447,7 @@ function initPlayer(videoUrl) {
     const controls = document.getElementById('discControls');
     controls.hidden = !disc;
     if (disc) {
-        document.getElementById('discFormat').textContent = disc.type + ' · ' + disc.audio +
-            (disc.audio.startsWith('FLAC') ? '' : ' → FLAC');
+        document.getElementById('discFormat').textContent = disc.file.split('.').pop().toUpperCase() + ' · 原文件';
         document.getElementById('useCompatible').onclick = async () => {
             try {
                 const detail = await QualitySources.detail('archive', disc.id, AbortSignal.timeout(15000));
@@ -696,20 +695,6 @@ function initPlayer(videoUrl) {
     const observations = new AbortController();
     const sourceKey = params.get('source_code') || params.get('source');
     SourceTrial.observe(art.video, sourceKey, observations.signal);
-    if (Cinema.source(sourceKey) && currentEpisodes.length===1 && params.get('id')) {
-        const video=art.video;
-        const collect=()=>{
-            if (video.paused || video.seeking || video.currentTime<1) return;
-            const actual={width:video.videoWidth,height:video.videoHeight,duration:video.duration,playing:true};
-            if (!Cinema.quality(actual)) return;
-            const info=currentFilmInfo();
-            if (!info.type) return;
-            Cinema.remember({source_code:sourceKey,vod_id:params.get('id'),vod_name:currentVideoTitle,
-                type_name:info.type,vod_year:info.year,vod_area:info.area,vod_remarks:info.remarks},currentEpisodes.length,actual);
-            video.removeEventListener('timeupdate',collect);
-        };
-        video.addEventListener('timeupdate',collect,{signal:observations.signal});
-    }
     art.on('destroy', () => observations.abort());
 
     // 原生 MP4/WebM 不经过 customType，直接监听解码尺寸以显示实际分辨率。
@@ -1680,14 +1665,11 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
                 row(SourceQuality.label(target), hint, () => select(options, target));
             }
         } else {
-            for (const entry of entries.filter(e => !e.embed).sort(SourceTrial.order)) {
+            for (const entry of entries.slice().sort(SourceTrial.order)) {
                 const dims = entry.levels.map(SourceQuality.size).join(' / ');
                 const hint = entry.failed ? '校验失败' : dims ? dims+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
                 row(entry.name, hint, () => select([entry]), entry.failed);
             }
-        }
-        for (const {embed} of entries.filter(e => e.embed)) {
-            row('YouTube · 最高 '+embed.resolution, '在嵌入播放器内选画质', () => openEmbedded(embed));
         }
         const index = [...list.children].indexOf(document.activeElement);
         const focused = list.children[index]?.firstChild.textContent;
@@ -1696,27 +1678,10 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
         const probing = completed.size < sources.length;
         let message = probing ? '已检测 '+completed.size+' / '+sources.length+' 个片源…' :
             rows.length ? '选择后先试播，验证通过后从当前进度继续' : '没有找到同片同集的可用线路';
-        if (!probing && !groups.length && view === 'quality' && entries.some(e=>!e.embed && !e.failed)) {
+        if (!probing && !groups.length && view === 'quality' && entries.some(e=>!e.failed)) {
             message = '其他线路未测出分辨率，可在“按片源”中重试';
         }
         state.textContent = warning || message;
-    }
-
-    function openEmbedded(embed) {
-        if (stale() || checking) return;
-        const video = art?.video;
-        const position = video?.currentTime || 0;
-        if (!SourceQuality.compatibleDuration(video?.duration, embed.duration, position)) {
-            state.textContent = '影片时长差异较大，已保留当前播放';
-            return;
-        }
-        const resume = video && !video.paused;
-        video?.pause();
-        closeModal();
-        const popup = showYouTubeFilm(embed, position);
-        popup.addEventListener('close', () => {
-            if (resume && video === art?.video) video.play().catch(()=>{});
-        }, {once:true});
     }
 
     async function select(options, target) {

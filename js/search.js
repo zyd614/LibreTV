@@ -26,7 +26,7 @@ function getQualityTags(item = {}) {
 }
 
 function normalizeSearchTitle(title) {
-    return title.normalize('NFKC').toLowerCase().replace(/[\s·•:《》\-_.]+/g, '');
+    return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》\-_.]+/g, '');
 }
 
 function getSearchMatchRank(item, keyword) {
@@ -34,8 +34,14 @@ function getSearchMatchRank(item, keyword) {
 
     const title = normalizeSearchTitle(item.vod_name);
     if (title === keyword) return SEARCH_RANK.EXACT;
-    if (title.startsWith(keyword)) return SEARCH_RANK.PREFIX;
-    if (title.includes(keyword)) return SEARCH_RANK.CONTAINS;
+    // 片名中的数字要完整匹配，避免把“飞驰人生2004”当作“飞驰人生2”。
+    let pos=title.indexOf(keyword);
+    while (pos>=0 && keyword) {
+        const partialStart=/^\d/.test(keyword) && /\d/.test(title[pos-1] || '');
+        const partialEnd=/\d$/.test(keyword) && /\d/.test(title[pos+keyword.length] || '');
+        if (!partialStart && !partialEnd) return pos===0 ? SEARCH_RANK.PREFIX : SEARCH_RANK.CONTAINS;
+        pos=title.indexOf(keyword,pos+1);
+    }
 
     // 别名只接受完整匹配，避免短关键词命中无关副标题。
     for (const aliases of [item.vod_sub, item.vod_alias]) {
@@ -129,11 +135,28 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
     return results;
 }
 
-// 不合并不同年份的翻拍或不同季。保留所有来源的原始 ID。
+// 同一个题材可用于电影和短剧，原站的父分类和集数比题材更可靠。
+function mediaKind(item) {
+    const type = String(item.type_name || '').trim();
+    const remarks = String(item.vod_remarks || '');
+    if (/解说|预告|花絮/.test(type)) return '解说预告';
+    if (/短剧|爽剧|反转|古装仙侠|现代都市|言情总裁|脑洞|重生民国|穿越现代/.test(type) ||
+        (item.source_code==='yzzy' && (/^(?:动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠)$/.test(type) ||
+        (Number(item.type_id)>=96 && Number(item.type_id)<=116)))) return '短剧';
+    if (/纪[录实]|记录片/.test(type)) return '纪录';
+    if (/综艺/.test(type)) return '综艺';
+    const serial = /\d+\s*集|全集完结/.test(remarks);
+    if (/动漫|动画|漫剧/.test(type)) return !serial && /电影/.test(type) ? '电影' : '动漫';
+    if (serial || /剧$/.test(type) && type!=='喜剧') return '剧集';
+    if (/电影|片$|^(动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠)$/.test(type)) return '电影';
+    return item.kind || '其他';
+}
+
+// 不合并同年同名的电影、剧集和解说。保留各站原始编号。
 function addSearchHit(groups, results, hit, merge) {
     const title = hit.vod_name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
     const year = String(hit.vod_year || '').match(/(?:19|20)\d{2}/)?.[0] || '';
-    const key = JSON.stringify([title, year]);
+    const key = JSON.stringify([title, year, mediaKind(hit)]);
     const group = merge && groups.get(key);
     if (group) {
         group.alternatives.push(hit);

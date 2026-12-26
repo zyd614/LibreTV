@@ -29,6 +29,7 @@ const API_SITES = {
     },
     ruyi: {
         api: 'https://cj.rycjapi.com/api.php/provide/vod',
+        mirror: 'https://cj.rytvapi.com/api.php/provide/vod',
         name: '如意资源',
     },
     bfzy: {
@@ -91,7 +92,8 @@ const API_SITES = {
         name: '最大资源'
     },
     yinghua: {
-        api: 'https://m3u8.apiyhzy.com/api.php/provide/vod',
+        api: 'https://yhzy.cc/api.php/provide/vod',
+        mirror: 'https://m3u8.apiyhzy.com/api.php/provide/vod',
         name: '樱花资源'
     },
     baidu: {
@@ -116,7 +118,8 @@ const API_SITES = {
     },
     lzi: {
         api: 'https://cj.lziapi.com/api.php/provide/vod/',
-        name: '影视工厂'
+        mirror: 'https://cj.lzcaiji.com/api.php/provide/vod',
+        name: '量子资源（影视工厂）'
     },
     hongniu: {
         api: 'https://www.hongniuzy2.com/api.php/provide/vod',
@@ -141,6 +144,7 @@ const API_SITES = {
     },
     muji: {
         api: 'https://mujiziyuan00.com/api.php/provide/vod',
+        mirror: 'https://mujiziyuan01.com/api.php/provide/vod',
         name: '母鸡资源'
     },
     lovedan: {
@@ -164,11 +168,9 @@ const API_SITES = {
         api: 'https://caiji.maotaizy.cc/api.php/provide/vod',
         name: '茅台资源'
     },
-    youtube: {
-        api: 'https://www.youtube.com/embed/',
-        name: 'YouTube 精选电影',
-        qualitySource: true,
-        embedded: true
+    dazhong: {
+        api: 'https://cdn.dzzyapi.com/api.php/provide/vod',
+        name: '大众资源'
     },
     archive: {
         api: 'https://archive.org/advancedsearch.php',

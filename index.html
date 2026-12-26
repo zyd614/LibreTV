@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=e50a93b1c1">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
-    <link rel="stylesheet" href="css/features.css?v=cb173c6bde">
+    <link rel="stylesheet" href="css/features.css?v=dbe1014099">
 </head>
 <body class="page-bg text-white">
     <!-- 历史记录面板 - 标题居中 -->
@@ -56,7 +56,6 @@
             </button>
         </div>
         <button id="openManager" class="action-primary">源管理与订阅</button>
-        <button id="openOriginals" type="button">蓝光与 4K 片库 <span aria-hidden="true">›</span></button>
         <div class="space-y-5">
             <!-- 数据源设置区域 -->
             <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
@@ -194,7 +193,6 @@
                 <div id="recentSearches" aria-label="最近搜索记录"></div>
             </div>
             <nav class="site-tools" aria-label="快捷操作">
-                <button id="openCinema" type="button" aria-haspopup="dialog" aria-label="蓝光与 4K 片库">蓝光 · 4K</button>
                 <button id="openLive" type="button" aria-haspopup="dialog" aria-controls="liveDialog">
                     <span class="live-signal"></span>电视直播
                 </button>
@@ -218,7 +216,7 @@
     </header>
     <div class="home-shell container mx-auto flex flex-col">
         <div class="flex-1 flex flex-col">
-            <nav class="catalog-links" aria-label="浏览影视资源" data-catalog="js/catalog.json?v=9639f0eea7">
+            <nav class="catalog-links" aria-label="浏览影视资源" data-catalog="js/catalog.json?v=a05153162d">
                 <button type="button" data-shelf="电影">电影</button>
                 <button type="button" data-shelf="剧集">剧集</button>
                 <button type="button" data-shelf="动漫">动漫</button>
@@ -463,20 +461,19 @@
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js?v=a680555b37"></script>
+    <script src="js/config.js?v=0b2c8d34cc"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
     <script src="js/library.js?v=e88e99a6fc"></script>
-    <script src="js/film-catalog.js?v=8ef09d4193"></script>
-    <script src="js/quality-sources.js?v=a51cd49af3"></script>
+    <script src="js/quality-sources.js?v=263d564b7b"></script>
     <script src="js/feeds.js?v=936c8f1830"></script>
     <script src="js/ui.js?v=13dafea934"></script>
     <script src="js/api.js?v=662acdcb7c"></script>
     <script src="js/douban.js?v=8e69174025"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/search.js?v=eb8799505b"></script>
+    <script src="js/search.js?v=51bd8c5d05"></script>
     <script src="js/film-info.js?v=0879e8f026"></script>
-    <script src="js/app.js?v=d10e3fc18a"></script>
+    <script src="js/app.js?v=01fcac577d"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js?v=3c6a659a71"></script>
@@ -495,15 +492,14 @@
     <script src="js/version-check.js?v=ef689ba20f"></script>
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
-    <script src="js/index-page.js?v=9815696cab"></script>
-    <script src="js/film-dialog.js?v=99ad1e79af"></script>
-    <script src="js/quality.js?v=9162b0648f"></script>
-    <script src="js/source-quality.js?v=201ee06298"></script>
-    <script src="js/cinema.js?v=a878e708f6"></script>
-    <script src="js/source-trial.js?v=405ce012d0"></script>
-    <script src="js/manager.js?v=f4f200296a"></script>
+    <script src="js/index-page.js?v=7391e4380a"></script>
+    <script src="js/film-dialog.js?v=a5aa0c5a97"></script>
+    <script src="js/quality.js?v=28132805ef"></script>
+    <script src="js/source-quality.js?v=14ceca4190"></script>
+    <script src="js/source-trial.js?v=4ed6d725db"></script>
+    <script src="js/manager.js?v=28dd0808ae"></script>
     <script src="js/recommend.js?v=5ba1e83157"></script>
-    <script src="js/catalog.js?v=f740ade310"></script>
+    <script src="js/catalog.js?v=adae9e9d22"></script>
     <script src="js/live-tools.js?v=24cd6ce760"></script>
     <script src="js/live.js?v=7033b94702"></script>
 </body>
