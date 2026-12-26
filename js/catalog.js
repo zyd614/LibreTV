@@ -24,6 +24,7 @@ const OpenCatalog = (() => {
     function genreOf(item) {
         const name=String(item.type_name||'').trim();
         if (item.kind==='电影') {
+            if (name==='4K电影') return '其他电影';
             if (/动画|动漫/.test(name)) return '动画电影';
             if (/^(动作|喜剧|爱情|科幻|剧情|奇幻|悬疑|惊悚|恐怖|战争|冒险|犯罪|武侠|家庭|古装|历史|灾难|西部)$/.test(name)) return name+'片';
         }
@@ -55,9 +56,10 @@ const OpenCatalog = (() => {
                     bySource.set(source,sourceRows);
                     for (const [id,name,year,kind,type,area,remarks,alias] of rows) {
                         if (!name || !kinds.includes(kind) || !/^[\w-]+$/.test(id)) continue;
-                        const item={vod_id:id,vod_name:name,vod_year:year,kind,type_name:type,vod_sub:alias,
+                        const title=listingTitle(name,type);
+                        const item={vod_id:id,vod_name:title,vod_year:year,kind,type_name:type,vod_sub:alias,
                             vod_area:area,vod_remarks:remarks,source_code:source,source_name:site.name,indexed:true,
-                            searchTitle:normalizeSearchTitle(name),searchAliases:alias?searchAliases(alias):noAliases,
+                            searchTitle:normalizeSearchTitle(title),searchAliases:alias?searchAliases(alias):noAliases,
                             genre:'',region:''};
                         if (!regions.has(area)) regions.set(area,regionOf(item));
                         item.region=regions.get(area);

@@ -25,6 +25,12 @@ function getQualityTags(item = {}) {
     return tags.slice(0, 6);
 }
 
+// 只剥离已知电影栏目附加的清晰度尾标，保留续集数字、语言和版本信息。
+function listingTitle(name,type) {
+    if (type!=='4K电影' || typeof name!=='string') return name;
+    return name.replace(/\s*(?:【4K】|\[4K\]|（4K）|\(4K\)|4K)\s*$/i,'').trim() || name;
+}
+
 function normalizeSearchTitle(title) {
     return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》“”‘’"'!?,，。()【】\[\]\-_.]+/g, '');
 }
@@ -134,7 +140,8 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
 
             const previousCount = results.length;
             let skippedYear=false;
-            for (const item of data.list) {
+            for (const raw of data.list) {
+                const item=raw?.type_name==='4K电影' ? {...raw,vod_name:listingTitle(raw.vod_name,raw.type_name)} : raw;
                 const searchRank = getSearchMatchRank(item, keyword);
                 if (searchRank < 0) continue;
 

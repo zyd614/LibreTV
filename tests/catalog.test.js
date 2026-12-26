@@ -230,3 +230,20 @@ test('分类缓存只复用当前片库的无筛选列表，实时搜索不会�
     assert.equal(unfiltered('电影')[0].vod_remarks,'HD');
     assert.equal(lib.catalogView([])('全部','','','','',[]).length,0);
 });
+
+test('供片栏目尾标不吞掉续集数字，不合并年份、语言或正片以外的类型',async()=>{
+    const {lib}=setup({wsy:[
+        ['1','海边24K','2024','电影','4K电影','中国大陆','更新4K'],
+        ['2','海边2国语4K','2024','电影','4K电影','中国大陆','更新4K'],
+        ['3','海边24K','2004','电影','4K电影','中国大陆','更新4K'],
+        ['4','海边2','2024','电影','剧情片','中国大陆','HD'],
+        ['5','海边24K','2024','剧集','国产剧','中国大陆','完结']
+    ]});
+    const hits=await lib.lookup(['wsy'],'海边2 2024');
+    const groups=lib.group(hits,'电影','海边2','','');
+    assert.equal(groups.length,2);
+    assert.equal(groups[0].vod_name,'海边2');
+    assert.equal(groups[0].alternatives.length,2);
+    assert.equal(groups[1].vod_name,'海边2国语');
+    assert.equal((await lib.lookup(['wsy'],'海边24K'))[0].kind,'剧集');
+});

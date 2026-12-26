@@ -158,3 +158,12 @@ test('换源保留小于十秒的进度、目标集索引、指定档位和搜�
     assert.equal(q.get('index'),'2');
     assert.equal(q.get('url'),entry.url);
 });
+
+test('换源校验只允许电影栏目声明的 4K 尾标，仍检查年份和语言',()=>{
+    const {api}=setup();
+    const tagged={title:'测试片4K',type:'4K电影',year:2025};
+    assert.ok(api.matches(film,hit,tagged));
+    assert.ok(!api.matches(film,hit,{...tagged,year:2022}));
+    assert.ok(!api.matches(film,hit,{...tagged,type:'国产剧'}));
+    assert.ok(!api.matches(film,hit,{...tagged,title:'测试片粤语4K'}));
+});

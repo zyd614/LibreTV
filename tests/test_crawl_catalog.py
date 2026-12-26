@@ -26,6 +26,14 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(row[3], kind, category)
         self.assertEqual(extract(dict(movie, type_name='剧情'), 'yzzy')[3], '短剧')
 
+    def test_distributor_quality_is_not_a_separate_kind(self):
+        entry = dict(movie, type_name='4K电影', vod_name='海边24K', vod_remarks='更新4K')
+        self.assertEqual(extract(entry, 'zuid')[1:5], ['海边24K', '2001', '电影', '4K电影'])
+        for hint in ('更新第35集', '更新TC1080p', '演唱会'):
+            self.assertIsNone(extract(dict(entry, vod_remarks=hint), 'zuid'))
+        types = [{'type_name': '4K电影', 'type_id': '62'}]
+        self.assertIn(('62', 1), list(plan(types, 0, 1, 10)))
+
     def test_only_metadata_and_clean_aliases(self):
         row = extract(dict(movie, vod_sub='岸边/岸边/海边，提取码 abc/   The Shore ',
                            vod_alias='https://example.org/'), 'bfzy')

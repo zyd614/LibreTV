@@ -20,7 +20,7 @@ CONFIG = (ROOT / 'js/config.js').read_text(encoding='utf8')
 SITES = dict(re.findall(r"^    (\w+): \{\s+api: '(https://[^']+)'", CONFIG, re.M))
 DEFAULTS = 'bfzy iqiyi mdzy zy360 zuid wujin jisu xigua yzzy ruyi muji ikun wsy maotai huya yinghua hongniu jinying changzhang dazhong lzi lovedan yaya diyi shandian kuaiche suoni'
 CATEGORIES = {
-    '电影': '动作 喜剧 爱情 科幻 剧情 奇幻 悬疑 惊悚 恐怖 战争 冒险 犯罪 武侠 家庭 古装 历史 灾难 西部 动画电影 动漫电影 邵氏电影 Netflix电影 短片',
+    '电影': '动作 喜剧 爱情 科幻 剧情 奇幻 悬疑 惊悚 恐怖 战争 冒险 犯罪 武侠 家庭 古装 历史 灾难 西部 动画电影 动漫电影 邵氏电影 Netflix电影 短片 4K电影',
     '剧集': '国产剧 大陆剧 内地剧 香港剧 港剧 台湾剧 台剧 港台剧 欧美剧 美国剧 日本剧 日剧 韩剧 韩国剧 海外剧 泰国剧 泰剧 马泰剧 日韩剧 Netflix自制剧',
     '动漫': '国产动漫 日韩动漫 欧美动漫 海外动漫 日本动漫 中国动漫 港台动漫 动画片 动画 漫剧 AI漫剧',
     '纪录': '纪录片 记录片',
@@ -54,6 +54,11 @@ def classify(site, category, remarks):
     return kind
 
 
+def movie_listing(title, remarks):
+    # 个别电影栏目混有整季剧集、抢先版和非电影内容。
+    return not re.search(r'\d+\s*集|全集完结|(?:\s|更新)TC|演唱会|音乐会|巡演|纪录片|写真|AV女优', title + ' ' + remarks, re.I)
+
+
 def extract(item, site):
     if not isinstance(item, dict):
         return
@@ -64,6 +69,8 @@ def extract(item, site):
     key = str(item.get('vod_id', ''))
     remarks = clean(item.get('vod_remarks'), 30)
     if not title or category not in TYPES or SKIP.search(title + remarks):
+        return
+    if category == '4K电影' and not movie_listing(title, remarks):
         return
     if not re.fullmatch(r'[\w-]{1,45}', key, re.ASCII) or not re.fullmatch(r'(?:19|20)\d\d', year):
         return
