@@ -622,6 +622,8 @@
     }
 
     function renderWindow(scroll) {
+        const focused=document.activeElement;
+        const keep=focused && focused.parentElement===list && focused.channel;
         const large = filtered.length > 200;
         firstRow = large ? Math.max(0, Math.floor(scroll / rowHeight) - 12) : 0;
         const end = large ? Math.min(firstRow+64,filtered.length) : filtered.length;
@@ -662,6 +664,11 @@
             list.append(row);
         });
         list.scrollTop = scroll;
+        // 检测及收藏会重建列表，保留正在浏览的频道。
+        if (keep) {
+            const next=Array.from(list.children).find(row=>row.channel===keep);
+            (next || list.firstElementChild || search).focus({preventScroll:true});
+        }
     }
 
     list.onscroll = () => {

@@ -704,6 +704,7 @@ function resetSearchArea(mode = 'push') {
     if (footer) footer.style.position = '';
     if (typeof updateDoubanVisibility === 'function') updateDoubanVisibility();
     if (mode !== 'restore') window.scrollTo(0, 0);
+    if (window.SiteNavigation?.keyboard()) document.getElementById('searchInput').focus({preventScroll:true});
     document.title = 'LibreTV - 免费在线视频搜索与观看平台';
 }
 
@@ -775,6 +776,7 @@ async function search({restoring = false} = {}) {
     const count = document.getElementById('searchResultsCount');
     const progress = document.getElementById('searchProgress');
     const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
+    let focusResults=window.SiteNavigation?.keyboard() && !restoring;
     document.activeElement?.blur();
     if (!restoring) window.scrollTo(0, 0);
     document.getElementById('resultsArea').classList.remove('hidden');
@@ -791,7 +793,13 @@ async function search({restoring = false} = {}) {
         const done = completed === sources.length;
         progress.textContent = done ? '“' + query + '”' : '搜索中 · ' + completed + '/' + sources.length + ' 个源';
         if (dirty) {
+            const focused=document.activeElement;
+            const keep=focused && focused.parentElement===grid;
             results.sort(compareSearchResults);
+            if (keep && results.length>limit) {
+                const offset=results.findIndex(item=>cards.get(item)===focused);
+                if (offset>=limit) limit=Math.ceil((offset+1)/pageSize)*pageSize;
+            }
             dirty = false;
             count.textContent = results.length;
             more.hidden = results.length <= limit;
@@ -808,6 +816,12 @@ async function search({restoring = false} = {}) {
                 }
             });
             while (grid.childElementCount > limit) grid.lastElementChild.remove();
+            if (keep && focused.isConnected && document.activeElement!==focused) focused.focus({preventScroll:true});
+            if (focusResults && grid.firstElementChild) {
+                focusResults=false;
+                if (document.activeElement===document.body && window.SiteNavigation.keyboard())
+                    grid.firstElementChild.focus();
+            }
         }
         if (done && !results.length) {
             grid.innerHTML = '<div class="col-span-full text-center py-16 text-gray-400">没有找到匹配的结果，请尝试其他关键词或更换数据源</div>';
@@ -864,13 +878,14 @@ async function search({restoring = false} = {}) {
     if (!cached) {
         recentResults.delete(key);
         // 目录源共享下方的片库查询，不向不支持搜索的接口发送关键词。
-        const online = sources.filter(id=>!API_SITES[id]?.indexOnly).map(async id => {
+        const sites=sources.filter(id=>!API_SITES[id]?.indexOnly);
+        const online = [searchSites(sites,request.signal,async id => {
             await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
             completed++;
             if (!request.signal.aborted) scheduleRender();
-        });
+        })];
         if (typeof OpenCatalog !== 'undefined') {
-            const indexed=sources.length-online.length;
+            const indexed=sources.length-sites.length;
             online.push(OpenCatalog.lookup(sources,query).then(onPage).catch(()=>{}).finally(()=>{
                 completed+=indexed;
                 if (!request.signal.aborted) scheduleRender();

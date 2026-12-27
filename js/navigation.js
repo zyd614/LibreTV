@@ -1,0 +1,190 @@
+// 按屏幕中的方向和距离找下一项，优先保持行、列对齐。
+function directionCost(from, to, key) {
+    const horizontal=key==='ArrowLeft'||key==='ArrowRight';
+    const sign=key==='ArrowLeft'||key==='ArrowUp' ? -1 : 1;
+    const near=horizontal?'left':'top', far=horizontal?'right':'bottom';
+    const low=horizontal?'top':'left', high=horizontal?'bottom':'right';
+    const distance=sign*(to[near]+to[far]-from[near]-from[far])/2;
+    if (distance<2) return Infinity;
+    const across=Math.abs(to[low]+to[high]-from[low]-from[high])/2;
+    const gap=Math.max(0,to[low]-from[high],from[low]-to[high]);
+    const forward=sign===1?to[near]-from[far]:from[near]-to[far];
+    if (forward < -2 && gap>0) return Infinity;
+    return Math.max(0,forward) + distance*.08 + gap*3 + (gap>0?60:0) + across*.35;
+}
+
+if (typeof document!=='undefined') {
+    window.SiteNavigation=(()=>{
+        const byId=id=>document.getElementById(id);
+        const html=document.documentElement;
+        const tv=()=>html.dataset.tv==='on';
+        const player=!!byId('playerContainer');
+        const controls='button,a[href],input,select,textarea,summary,video[controls],[tabindex]';
+        const editable='textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]),[contenteditable]';
+        const panels=['historyPanel','settingsPanel'].map(byId).filter(Boolean);
+        const overlays=['passwordModal','disclaimerModal','messageBoxModal','modal',...panels.map(p=>p.id)];
+        const shown=el=>el && el.getClientRects().length && getComputedStyle(el).visibility==='visible';
+        function active() {
+            const dialogs=document.querySelectorAll('dialog[open]');
+            return dialogs[dialogs.length-1] || overlays.map(byId).find(el=>el && !el.inert && shown(el)) || document.body;
+        }
+        const available=el=>el.tabIndex>=0 && !el.matches(':disabled') &&
+            !el.closest('[inert],dialog:not([open]),[aria-hidden=true]') && shown(el);
+        const targets=root=>Array.from(root.querySelectorAll(controls)).filter(available);
+        let keyboard=false;
+        document.addEventListener('pointerdown',()=>{keyboard=false;},{capture:true,passive:true});
+
+        function focus(el) {
+            if (!el) return;
+            el.focus({preventScroll:true});
+            el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+        }
+        function layout(enabled) {
+            if (enabled) html.dataset.tv='on';
+            else delete html.dataset.tv;
+            if (byId('tvControls')) byId('tvControls').hidden=!enabled;
+            if (byId('tvMode')) byId('tvMode').checked=enabled;
+        }
+        layout(tv());
+        if (byId('tvMode')) byId('tvMode').onchange=e=>{
+            const enabled=e.target.checked;
+            layout(enabled);
+            try { localStorage.setItem('tvMode',String(enabled)); }
+            catch { showToast('显示设置仅本次生效','info'); }
+        };
+        if (player) {
+            byId('tvPlayback').onclick=()=>art?.toggle();
+            byId('tvFullscreen').onclick=()=>{ if (art) art.fullscreen=!art.fullscreen; };
+        }
+        window.addEventListener('storage',e=>{if (e.key==='tvMode') layout(e.newValue==='true');});
+
+        // 隐藏的侧栏不参与 Tab 和遥控器导航。关闭后回到打开它的控件。
+        for (const el of [...panels,byId('modal'),byId('disclaimerModal')].filter(Boolean)) {
+            const panel=panels.includes(el);
+            let previous,wasOpen=false;
+            function refresh() {
+                const open=panel ? el.classList.contains('show') : !!shown(el);
+                if (panel) {
+                    el.inert=!open;
+                    el.setAttribute('aria-hidden',String(!open));
+                }
+                if (wasOpen===open) return;
+                wasOpen=open;
+                if (!open) {
+                    if (keyboard && previous?.isConnected && active().contains(previous) && available(previous))
+                        previous.focus({preventScroll:true});
+                    return;
+                }
+                previous=document.activeElement;
+                if (active()!==el || el.contains(previous)) return;
+                const first=el.querySelector('#acceptDisclaimerBtn,.version-actions .action-primary,.episode-btn,#tvMode,#historySearch');
+                const start=first || targets(el)[0];
+                if (keyboard || el.id==='disclaimerModal') start?.focus({preventScroll:true});
+            }
+            new MutationObserver(refresh).observe(el,{attributes:true,attributeFilter:['class','style']});
+            refresh();
+        }
+        byId('liveDialog')?.addEventListener('focusin',function enter(){
+            if (keyboard && !this.dataset.started) {
+                this.dataset.started='1';
+                queueMicrotask(()=>{
+                    if (this.open) focus(this.querySelector('#liveList [aria-current=true]') || byId('liveList').firstElementChild);
+                });
+            }
+        });
+        byId('liveDialog')?.addEventListener('close',()=>delete byId('liveDialog').dataset.started);
+
+        function back(root) {
+            if (document.fullscreenElement || document.querySelector('.art-fullscreen-web')) return false;
+            if (root.tagName==='DIALOG') root.close();
+            else if (root.id==='modal') closeModal();
+            else if (panels.includes(root)) root.classList.remove('show');
+            else if (root.id==='messageBoxModal') byId('closeBoxModal')?.click();
+            else if (root!==document.body) return false;
+            else if (player) byId('goBack').click();
+            else if (shown(byId('searchBack'))) byId('searchBack').click();
+            else return false;
+            return true;
+        }
+        function move(root,from,key) {
+            if (!from || from===document.body || !root.contains(from) || !shown(from)) {
+                const initial=root===document.body ? byId(player?'tvPlayback':'searchInput') : null;
+                return shown(initial)?initial:targets(root)[0];
+            }
+            if (from.id==='searchInput' && key==='ArrowDown') {
+                if (shown(byId('resultsArea'))) return byId('results').querySelector('[role=button]') || byId('searchBack');
+                const next=root.querySelector('#recentSearches .search-tag') || root.querySelector('.catalog-links button');
+                if (shown(next)) return next;
+            }
+            if (tv() && player && root===document.body) {
+                if (from.id==='openQuality' && key==='ArrowUp') return byId('tvPlayback');
+                if (from.id==='tvPlayback' && key==='ArrowDown') return byId('openQuality');
+            }
+            if (from.closest('#liveList') && (key==='ArrowUp'||key==='ArrowDown')) {
+                const sibling=key==='ArrowUp'?from.previousElementSibling:from.nextElementSibling;
+                if (sibling) return sibling;
+            }
+            const rect=from.getBoundingClientRect();
+            let best,score=Infinity;
+            for (const el of targets(root)) {
+                if (el===from || el.contains(from) || from.contains(el)) continue;
+                const cost=directionCost(rect,el.getBoundingClientRect(),key);
+                if (cost<score) {best=el;score=cost;}
+            }
+            return best;
+        }
+
+        document.addEventListener('keydown',event=>{
+            if (event.defaultPrevented || event.isComposing || event.keyCode===229 ||
+                event.metaKey || event.ctrlKey || event.altKey) return;
+            keyboard=true;
+            const {key,target}=event;
+            const text=target.matches(editable);
+            if (!key?.startsWith('Arrow') && !['Escape','BrowserBack','GoBack','Backspace','/','Tab','Enter'].includes(key)
+                && ![10009,461].includes(event.keyCode)) return;
+            const root=active();
+            const consume=()=>{event.preventDefault();event.stopPropagation();};
+            if (['Escape','BrowserBack','GoBack'].includes(key) || [10009,461].includes(event.keyCode) ||
+                (key==='Backspace' && !text)) {
+                if (event.repeat || back(root)) consume();
+                return;
+            }
+            if (key==='Tab' && root!==document.body && root.tagName!=='DIALOG') {
+                const items=targets(root);
+                const first=items[0],last=items.at(-1);
+                if (!root.contains(target) || target===(event.shiftKey?first:last)) {
+                    consume();
+                    focus(event.shiftKey?last:first);
+                }
+                return;
+            }
+            if (key==='/' && !text && root===document.body && !player) {
+                consume();
+                focus(byId('searchInput'));
+                byId('searchInput').select();
+                return;
+            }
+            if (key==='Enter' && target.matches('input[type=checkbox],input[type=radio]')) {
+                consume();
+                if (!event.repeat) target.click();
+                return;
+            }
+            if (!key?.startsWith('Arrow') || event.shiftKey || target.matches('textarea,video,audio,input[type=range],[contenteditable]')) return;
+            if (text && (key==='ArrowLeft' || key==='ArrowRight') && target.value) return;
+            if (target.matches('select') && (!tv() || key==='ArrowUp' || key==='ArrowDown')) return;
+            if (root===document.body && player && (target===document.body || target.closest('.art-video-player'))) {
+                if (!tv() || key!=='ArrowDown' || document.fullscreenElement || art?.fullscreenWeb) return;
+                consume();
+                focus(byId('openQuality'));
+                return;
+            }
+            if (target.matches('select:focus') && globalThis.CSS?.supports?.('selector(select:open)') && target.matches(':open')) return;
+            const next=move(root,target,key);
+            if (next) {
+                consume();
+                focus(next);
+            }
+        },true);
+        return {keyboard:()=>keyboard};
+    })();
+}

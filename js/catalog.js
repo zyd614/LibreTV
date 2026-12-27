@@ -374,6 +374,7 @@ const OpenCatalog = (() => {
             const row=element('div',undefined,'catalog-entry');
             // 选源弹窗叠在片库上方，取消后保留原列表、焦点和滚动位置。
             const view=button(item.vod_name,()=>showSourceChoices(item,modal,paint));
+            view.dataset.film=JSON.stringify([item.vod_name,item.vod_year,item.kind]);
             const details=element('small');
             function paint() {
                 const measured=SourceTrial.measured(item);
@@ -563,12 +564,18 @@ const OpenCatalog = (() => {
                 if (job.signal.aborted) return;
                 status=done===sources.length?' · '+answered+' 个站点响应':' · 查询中 '+done+'/'+sources.length;
                 const scroll=list.scrollTop,limit=used;
+                const selected=list.contains(document.activeElement) && document.activeElement.dataset.film;
                 render();
                 while (used<Math.min(limit,visible.length)) render(false);
                 list.scrollTop=scroll;
+                if (selected) {
+                    const match=Array.from(list.querySelectorAll('[data-film]')).find(b=>b.dataset.film===selected);
+                    (match || list.querySelector('button') || input).focus({preventScroll:true});
+                    match?.scrollIntoView({block:'nearest'});
+                }
             };
             update();
-            await Promise.all(sources.map(async key=>{
+            await searchSites(sources,job.signal,async key=>{
                 await searchByAPIAndKeyWord(key,term,{signal:job.signal,onStatus:ok=>{if(ok) answered++;},onPage:rows=>{
                     if (job.signal.aborted) return;
                     for (const row of rows) {
@@ -579,7 +586,7 @@ const OpenCatalog = (() => {
                 if (job.signal.aborted) return;
                 done++;
                 redraw??=setTimeout(()=>{redraw=null;update();},180);
-            }));
+            });
             clearTimeout(redraw);
             if (!job.signal.aborted) resetFilters(true);
             update();

@@ -1,0 +1,57 @@
+/* 输入方式由浏览器的 :focus-visible 判定，点击时沿用站点原样。 */
+:root { --focus-ring:#00725c; }
+html[data-theme=dark],html:has(.theater) { --focus-ring:#74efd3; }
+body :is(button,a[href],input,select,textarea,summary,[tabindex]):focus-visible {
+    outline:3px solid var(--focus-ring) !important;
+    outline-offset:2px;
+    scroll-margin:10px;
+}
+body :is(.catalog-entry,.choice-row,#liveList,.history-item,#episodesList) :focus-visible {
+    outline-offset:-3px;
+    border-radius:5px;
+}
+body #results .film-result:focus-visible { outline-offset:4px; }
+#historyList .history-item:focus-within button { opacity:1; }
+.feature-dialog section :focus-visible { scroll-margin-block:80px 10px; }
+.tv-setting {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    padding-bottom:15px;
+    margin-bottom:14px;
+    border-bottom:1px solid var(--line);
+    color:var(--ink);
+    font-size:16px;
+    font-weight:600;
+    cursor:pointer;
+}
+.tv-setting small { display:block; font-size:12px; color:var(--subtle); font-weight:400; margin-top:3px; }
+.tv-setting input { width:20px; height:20px; accent-color:var(--accent); flex-shrink:0; }
+#tvControls:not([hidden]) { display:flex; gap:18px; }
+#tvControls button { font-size:17px; padding:8px; color:inherit; }
+html[data-tv] :is(button,a,input,select,[tabindex],summary):focus-visible {
+    outline-width:4px !important;
+    box-shadow:0 0 0 2px var(--sheet,#101b1b);
+}
+@media (min-width:850px) {
+    html[data-tv] .masthead-inner { grid-template-columns:auto minmax(150px,430px) auto; gap:18px; }
+    html[data-tv] :is(.catalog-links,.site-tools,.desk-title,.screen-tools,.feature-dialog,.episode-nav,.episode-tools,.cinema-header) button,
+    html[data-tv] :is(#searchInput,.feature-dialog input,.feature-dialog select,#liveSearch,#liveList>*,.film-index strong,#liveGroups button) {
+        font-size:18px;
+    }
+    html[data-tv] :is(.catalog-links,.screen-tools,.feature-dialog,#liveGroups,#episodesGrid) button { min-height:44px; }
+    html[data-tv] :is(.pick strong,#results .film-result h3,#cinemaDesk .desk-title h2) { font-size:22px; }
+    html[data-tv] :is(.pick small,.film-index small,#results .film-result p,#results .film-result .source-count,.feature-dialog .feature-help,.catalog-entry small,#liveList small) { font-size:16px; }
+    html[data-tv] :is(.film-panel summary,#goBack,.source-line button,#openLive,#douban-tags button,#doubanArea .type-btn) { font-size:17px; }
+    html[data-tv] #results { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    html[data-tv] .feature-dialog { width:min(830px,92vw); }
+    html[data-tv] #episodesList { grid-template-columns:repeat(auto-fill,minmax(54px,1fr)); }
+    html[data-tv] #episodesList button { font-size:18px; }
+    html[data-tv] :is(.screen-tools,.catalog-links,.feature-tabs) { flex-wrap:wrap; }
+}
+@media (max-width:540px) {
+    #tvControls:not([hidden]) { gap:4px; }
+    #tvControls button { padding:5px 2px; font-size:14px; }
+    html[data-tv] #homeButton span { display:none; }
+}

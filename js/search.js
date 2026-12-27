@@ -91,6 +91,14 @@ function compareSearchResults(a, b) {
         a.source_name.localeCompare(b.source_name, 'zh-CN');
 }
 
+// 索引查询独立运行，不排在慢站点后面。
+function searchSites(sources, signal, run) {
+    const network=globalThis.navigator?.connection;
+    const limit=network?.saveData || /^(slow-)?2g$/.test(network?.effectiveType) ? 4 :
+        network?.effectiveType==='3g' ? 6 : 12;
+    return Library.pool(sources,limit,run,signal);
+}
+
 async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } = {}) {
     if (signal?.aborted) return [];
     if (API_SITES[apiId]?.indexOnly) {

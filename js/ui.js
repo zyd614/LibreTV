@@ -465,6 +465,12 @@ function loadViewingHistory() {
 
     historyList.querySelectorAll('.history-item').forEach((node, index) => {
         const item = history[index];
+        const info=node.querySelector('.history-info');
+        info.tabIndex=0;
+        info.setAttribute('role','button');
+        info.onkeydown=e=>{
+            if (e.key==='Enter' || e.key===' ') { e.preventDefault(); node.click(); }
+        };
         node.onclick = () => playFromHistory(item.url, item.title, item.episodeIndex || 0, item.playbackPosition || 0);
     });
     // 检查是否存在较多历史记录，添加底部边距确保底部按钮不会挡住内容

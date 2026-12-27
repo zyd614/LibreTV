@@ -14,7 +14,7 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
     
-    <link rel="stylesheet" href="css/utilities.css?v=ec27fdc793">
+    <link rel="stylesheet" href="css/utilities.css?v=777f2174c9">
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=56bc3b11a7">
@@ -22,6 +22,8 @@
     <link rel="stylesheet" href="css/features.css?v=3356ee0f24">
     <link rel="stylesheet" href="css/home.css?v=9dd07c6b09">
     <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
+    <link rel="stylesheet" href="css/navigation.css?v=1ba5ef9a45">
+    <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
 <body class="page-bg text-white">
     <!-- 历史记录面板 - 标题居中 -->
@@ -57,6 +59,10 @@
                 </svg>
             </button>
         </div>
+        <label class="tv-setting" for="tvMode">
+            <span>电视大字模式<small>方向键移动，确定选择，返回键退出</small></span>
+            <input type="checkbox" id="tvMode">
+        </label>
         <button id="openManager" class="action-primary">源管理与订阅</button>
         <div class="space-y-5">
             <!-- 数据源设置区域 -->
@@ -183,7 +189,7 @@
             </h1>
             <div id="searchArea" role="search">
                 <div class="query-bar">
-                    <input type="text" id="searchInput" placeholder="搜索电影、电视剧、动漫" autocomplete="off"
+                    <input type="text" id="searchInput" enterkeyhint="search" aria-keyshortcuts="/" placeholder="搜索电影、电视剧、动漫" autocomplete="off"
                            aria-label="视频搜索框" oninput="toggleClearButton()">
                     <button id="clearSearchInput" class="hidden" onclick="clearSearchInput()" aria-label="清空搜索框">×</button>
                     <button class="submit-search" onclick="search()" aria-label="搜索按钮" title="搜索">
@@ -336,11 +342,11 @@
     </footer>
 
     <!-- 详情模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/95 hidden flex items-center justify-center transition-opacity duration-300 z-40">
+    <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" class="fixed inset-0 bg-black/95 hidden flex items-center justify-center transition-opacity duration-300 z-40">
         <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-4xl border border-[#333] max-h-[90vh] flex flex-col">
             <div class="flex justify-between items-center mb-6 flex-none">
                 <h2 id="modalTitle" class="text-2xl font-bold gradient-text break-words pr-4 max-w-[80%]"></h2>
-                <button onclick="closeModal()" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
+                <button onclick="closeModal()" aria-label="关闭影片详情" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
             </div>
             <div id="modalContent" class="overflow-auto flex-1 min-h-0">
                 <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
@@ -518,13 +524,13 @@
     <script src="js/library.js?v=e3eb7f9f2b"></script>
     <script src="js/quality-sources.js?v=263d564b7b"></script>
     <script src="js/feeds.js?v=2c53b55bc2"></script>
-    <script src="js/ui.js?v=13dafea934"></script>
+    <script src="js/ui.js?v=04a7563b25"></script>
     <script src="js/api.js?v=8fe932e6dc"></script>
     <script src="js/douban.js?v=d7be9721e3"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/search.js?v=ad2eb50eeb"></script>
+    <script src="js/search.js?v=af227548ee"></script>
     <script src="js/film-info.js?v=b70361a4d5"></script>
-    <script src="js/app.js?v=6f0b671aaa"></script>
+    <script src="js/app.js?v=b8f8b62a31"></script>
 
     <!-- PWA 注册 -->
     <script src="js/pwa-register.js?v=3c6a659a71"></script>
@@ -553,9 +559,10 @@
     <script src="js/player-tracks.js?v=05bbb7aae2"></script>
     <script src="js/drive-library.js?v=ec67070ba8"></script>
     <script src="js/drive-playback.js?v=85621ae3c9"></script>
-    <script src="js/catalog.js?v=e8b03e3c62"></script>
+    <script src="js/catalog.js?v=c9c71f24a3"></script>
     <script src="js/home.js?v=82331b6240"></script>
     <script src="js/live-tools.js?v=de7f6c4874"></script>
-    <script src="js/live.js?v=ef36c722ff"></script>
+    <script src="js/live.js?v=527732b318"></script>
+    <script src="js/navigation.js?v=a3faf0fc74"></script>
 </body>
 </html>
