@@ -917,8 +917,9 @@ function currentFilmInfo() {
 // 更新集数信息
 function updateEpisodeInfo() {
     if (currentEpisodes.length > 0) {
-        const number = currentFilmInfo().episodeNumbers?.[currentEpisodeIndex] || currentEpisodeIndex + 1;
-        document.getElementById('episodeInfo').textContent = '第 ' + number + ' 集 · 共 ' + currentEpisodes.length + ' 集';
+        const label=FilmInfo.episodeLabel(currentFilmInfo(),currentEpisodeIndex);
+        document.getElementById('episodeInfo').textContent = typeof label==='string'
+            ? label : '第 ' + label + ' 集 · 共 ' + currentEpisodes.length + ' 集';
     } else {
         document.getElementById('episodeInfo').textContent = '无集数信息';
     }
@@ -962,7 +963,7 @@ function renderEpisodes() {
         return;
     }
 
-    const numbers = currentFilmInfo().episodeNumbers;
+    const meta=currentFilmInfo();
     const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
     let html = '';
 
@@ -975,7 +976,7 @@ function renderEpisodes() {
             <button id="episode-${realIndex}" 
                     onclick="playEpisode(${realIndex})" 
                     class="episode-btn ${isActive ? 'episode-active' : ''}">
-                ${numbers?.[realIndex] || realIndex + 1}
+                ${FilmInfo.episodeLabel(meta,realIndex)}
             </button>
         `;
     });
@@ -1636,12 +1637,13 @@ function monitorPlayback(video,hls,url) {
             const film=playbackFilm();
             const keys=PlaybackRecovery.candidates(film,TVSettings.active(selectedAPIs),visited);
             const at=resumePosition(position);
-            return PlaybackRecovery.find(keys,film,signal,async (entry,task)=>{
-                const actual=await probeDecodedResolution(entry.url,6000,task,{
+            return PlaybackRecovery.find(keys,film,signal,async (entry,task,sampleMs)=>{
+                const actual=await probeDecodedResolution(entry.url,sampleMs,task,{
                     directOnly:true,verify:true,sample:true,crossOrigin:!usesNativeVideo(entry.url),
                     loader:adFilteringEnabled ? CustomHlsJsLoader : undefined
                 });
-                return actual.playing && SourceQuality.compatibleDuration(duration,actual.duration,at);
+                return actual.playing && actual.decoded && (duration>0 || actual.duration>=60) &&
+                    SourceQuality.compatibleDuration(duration,actual.duration,at);
             });
         },
         switchTo:(entry,position)=>switchToSource(playbackFilm(),entry,resumePosition(position),null,visited)

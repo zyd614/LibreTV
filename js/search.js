@@ -157,7 +157,7 @@ const SearchPages = (() => {
     return {read};
 })();
 
-async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, refresh=false } = {}) {
+async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, refresh=false, firstPage=false } = {}) {
     if (signal?.aborted) return [];
     if (API_SITES[apiId]?.indexOnly) {
         if (typeof OpenCatalog==='undefined') return [];
@@ -204,14 +204,14 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
             const path = page === 1
                 ? config.path + encodedQuery
                 : config.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
-            const share=!isCustom && !apiId.startsWith('feed_') && !site.adult && !site.qualitySource && !site.custom && !!onPage;
+            const share=!isCustom && !apiId.startsWith('feed_') && !site.adult && !site.qualitySource && !site.custom && (!!onPage || firstPage);
             if (!share) network=true;
             const data = share
                 ? await SearchPages.read(site,path,config.headers,controller.signal,refresh,()=>{network=true;})
                 : await requestCms(baseUrl,path,config.headers,controller.signal,isCustom ? undefined : site.mirror);
             if (controller.signal.aborted) break;
             answered = true;
-            if (page === 1) {
+            if (page === 1 && !firstPage) {
                 pageCount = Math.min(Number(data.pagecount) || 1, window.TVSettings?.pages() ?? config.maxPages);
             }
 
@@ -245,7 +245,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
     } catch (error) {
         if (!controller.signal.aborted) console.warn('API 搜索失败:', apiId, error);
     } finally {
-        if (!signal?.aborted && onPage && network) window.TVSettings?.record(apiId, answered, Date.now() - started);
+        if (!signal?.aborted && (onPage || firstPage) && network) window.TVSettings?.record(apiId, answered, Date.now() - started);
         clearTimeout(timeoutId);
         signal?.removeEventListener('abort', cancel);
         if (!signal?.aborted) onStatus?.(answered);

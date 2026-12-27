@@ -1030,7 +1030,7 @@ function hookInput() {
 document.addEventListener('DOMContentLoaded', hookInput);
 
 // 显示详情 - 修改为支持自定义API
-async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
+async function showDetails(id, vod_name, sourceCode, item = {}, previewData) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -1043,9 +1043,16 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
         return;
     }
     const originatingSearch = activeSearch;
+    const film={...item,alternatives:item.alternatives || [item]};
+    const preview=PlaybackRecovery.preview(film);
+    const canExpand=film.alternatives.length===1 &&
+        PlaybackRecovery.unused(preview,film.alternatives,TVSettings.active(selectedAPIs)).length>0;
+    const automatic=localStorage.getItem('autoTestSources')!=='false' &&
+        localStorage.getItem('autoSwitchSource')!=='false' && !navigator.connection?.saveData;
+    const alternatives=(exclude=[])=>showSourceChoices(film,null,null,{findNow:canExpand,exclude});
     showLoading();
     try {
-        let data = preview;
+        let data = previewData;
         if (!data) {
             // 构建API参数
             let apiParams = '';
@@ -1079,10 +1086,15 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
         }
 
         if (originatingSearch !== activeSearch) return;
-        if (item.indexed && data.episodes?.length && !SourceQuality.matches(
-            {title:vod_name,year:item.vod_year},item,data.videoInfo || {})) {
+        const kind=mediaKind({type_name:data.videoInfo?.type,source_code:sourceCode,vod_remarks:data.videoInfo?.remarks});
+        if ((item.indexed || preview) && data.episodes?.length &&
+            (!SourceQuality.matches({title:vod_name,year:item.vod_year},item,data.videoInfo || {}) ||
+                (preview && kind!=='其他' && kind!==preview.kind))) {
             showToast('片源资料已变更，请选择其他线路。','warning');
-            return;
+            data={episodes:[]};
+        }
+        if (!data.episodes?.length && automatic && (canExpand || film.alternatives.length>1)) {
+            return alternatives();
         }
         const modal = document.getElementById('modal');
         if (data.episodes?.length) FilmInfo.save(sourceCode, id, data.videoInfo, item);
@@ -1177,9 +1189,20 @@ async function showDetails(id, vod_name, sourceCode, item = {}, preview) {
             `;
         }
 
+        if (canExpand || film.alternatives.length>1) {
+            const actions=Library.element('div',undefined,'version-actions');
+            actions.append(Library.button(canExpand ? '找备用线路' : '其他片源',()=>{
+                closeModal();
+                alternatives(data.episodes);
+            }));
+            const grid=modalContent.querySelector('#episodesGrid');
+            if (grid) grid.before(actions);
+            else modalContent.append(actions);
+        }
         modal.classList.remove('hidden');
     } catch (error) {
         if (originatingSearch !== activeSearch) return;
+        if (canExpand || film.alternatives.length>1) return showSourceChoices(film,null,null,{findNow:automatic && canExpand});
         console.error('获取详情错误:', error);
         showToast('获取详情失败，请稍后重试', 'error');
     } finally {
@@ -1295,6 +1318,7 @@ function handlePlayerError() {
 
 // 辅助函数用于渲染剧集按钮（使用当前的排序状态）
 function renderEpisodes(vodName, sourceCode, vodId) {
+    const meta=FilmInfo.load(sourceCode,vodId);
     const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
     return episodes.map((episode, index) => {
         // 根据倒序状态计算真实的剧集索引
@@ -1302,7 +1326,7 @@ function renderEpisodes(vodName, sourceCode, vodId) {
         return `
             <button id="episode-${realIndex}" onclick="playVideo(currentEpisodes[${realIndex}], currentVideoTitle, '${sourceCode}', ${realIndex}, '${vodId}')"
                     class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn">
-                ${realIndex + 1}
+                ${FilmInfo.episodeLabel(meta,realIndex)}
             </button>
         `;
     }).join('');

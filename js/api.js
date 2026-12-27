@@ -13,7 +13,8 @@ function episodeEntries(playSource) {
             const separatorIndex = ep.indexOf('$');
             const label = separatorIndex < 0 ? '' : ep.slice(0,separatorIndex).trim();
             const number = label.match(/^(?:第\s*|EP\s*)?(\d{1,4})\s*(?:集|话|期)?$/i);
-            return {url:ep.slice(separatorIndex + 1).trim(), number:number ? Number(number[1]) : null};
+            const version=!number && /^(?:[\u4e00-\u9fa5a-zA-Z0-9 ·_-]{1,12})$/.test(label) ? label : '';
+            return {url:ep.slice(separatorIndex + 1).trim(), number:number ? Number(number[1]) : null, version};
         })
         .filter(entry => /^https?:\/\//i.test(entry.url));
 }
@@ -41,7 +42,8 @@ function pickBestPlaySource(videoDetail) {
         const hls = direct || /m3u8|hls/i.test(playFroms[index] || '');
         const score = getExplicitQualityScore(sourceLabel) ||
             getExplicitQualityScore(playSource.split('#', 1)[0].split('?')[0]);
-        return { episodes, episodeNumbers:entries.map(entry=>entry.number), sourceIndex: index, sourceLabel, hls, score };
+        return { episodes, episodeNumbers:entries.map(entry=>entry.number),
+            episodeLabels:entries.map(entry=>entry.version), sourceIndex: index, sourceLabel, hls, score };
     }).filter(source => source.episodes.length);
 
     candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || b.score - a.score || a.sourceIndex - b.sourceIndex);
@@ -227,6 +229,7 @@ async function handleApiRequest(url, signal) {
                         remarks: videoDetail.vod_remarks,
                         play_source_index: selectedPlaySource.sourceIndex,
                         episodeNumbers: selectedPlaySource.episodeNumbers,
+                        episodeLabels: selectedPlaySource.episodeLabels,
                         multipleLines: selectedPlaySource.extraLines.length > 0,
                         play_source_name: selectedPlaySource.sourceLabel,
                         // 添加源信息

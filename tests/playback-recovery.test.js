@@ -204,3 +204,61 @@ test('仅首次致命媒体错误尝试兼容档，普通网络重试不改编�
     assert.equal(attempts,1);
     t.watch.destroy();
 });
+
+test('片库补源只对已知年份的电影和剧集开放，按明确集号试播第 1 集',()=>{
+    const {api}=setup();
+    const hit={source_code:'a',vod_name:'海边',type_name:'国产剧',vod_year:'2024'};
+    const series=api.preview(hit);
+    const reversed=candidate('b');
+    assert.equal(series.number,1);
+    assert.equal(api.compatible(series,reversed),false);
+    reversed.index=1;
+    assert.equal(api.compatible(series,reversed),true);
+    for (const change of [{type_name:'综艺'},{vod_year:''},{source_code:'d'},{source_code:'archive'},
+        {vod_remarks:'预告片'},{source_code:'missing'}]) assert.equal(api.preview({...hit,...change}),undefined);
+    const movie=api.preview({...hit,type_name:'剧情片'});
+    assert.equal(api.compatible(movie,reversed),false);
+    const versions=candidate('b',{type:'动作片',episodeNumbers:[1,2]});
+    assert.equal(api.compatible(movie,versions),false);
+    versions.data.episodes.length=1;
+    assert.equal(api.compatible(movie,versions),true);
+});
+
+test('单集清单也必须能确认集号，禁止把同一集的备用源切成其他集',()=>{
+    const {api}=setup();
+    const single={...film,index:0,count:1};
+    const row=candidate('b',{episodeNumbers:[null]});
+    row.data.episodes.length=1;
+    assert.equal(api.compatible(single,row),false);
+    row.data.videoInfo.episodeNumbers=[1];
+    assert.equal(api.compatible(single,row),false);
+    row.data.videoInfo.episodeNumbers=[2];
+    assert.equal(api.compatible(single,row),true);
+    assert.equal(api.compatible({...single,number:null},row),false);
+});
+
+test('已知编号优先，试播成功的站点排在未测站点前，排除已有和未选站点',()=>{
+    const {api,ctx}=setup();
+    const sources=Array.from({length:12},(_,i)=>'station'+i);
+    for (const key of sources) ctx.API_SITES[key]={api:'https://'+key+'.example'};
+    vm.runInContext('TVSettings.health.station11={play:{at:Date.now(),width:1920,failed:[]}}',ctx);
+    const options=api.candidates({...film,source:'a',matches:[{source_code:'b'}]},[...sources,'b','a','d','index'],[]);
+    const unused=api.unused({...film,source:'a'},[{source_code:'b'}],['a','b','c','d','index']);
+    assert.deepEqual([...unused],['c']);
+    assert.equal(options.length,10);
+    assert.deepEqual([...options.slice(0,2)],['b','station11']);
+    for (const key of ['a','c','d','index']) assert.equal(options.includes(key),false);
+});
+
+test('已有地址即使换站名也不重复试播，跳过重复地址后仍可补源',async()=>{
+    const {api,ctx}=setup();
+    vm.runInContext("SourceQuality.discover=async (key,film)=>mock(key,film)",ctx);
+    const visited=[];
+    ctx.mock=(key,item)=>item.recovering ? [candidate('known'),candidate(key)] : [];
+    const result=await api.find(['b'],film,new AbortController().signal,async entry=>{
+        visited.push(entry.url);
+        return true;
+    },['known']);
+    assert.equal(result.key,'b');
+    assert.deepEqual(visited,['b']);
+});

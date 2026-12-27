@@ -167,3 +167,24 @@ test('换源校验只允许电影栏目声明的 4K 尾标，仍检查年份和�
     assert.ok(!api.matches(film,hit,{...tagged,type:'国产剧'}));
     assert.ok(!api.matches(film,hit,{...tagged,title:'测试片粤语4K'}));
 });
+
+test('同名同年有电影和剧集时只查目标类别，详情类别改变则不试播',async()=>{
+    const {tab,api}=setup();
+    tab.API_SITES={a:{name:'选中站点'}};
+    const series={...film,kind:'剧集',matches:undefined,recovering:true};
+    tab.searchByAPIAndKeyWord=async (key,title,options)=>{
+        assert.equal(options.firstPage,true);
+        return [{...hit,type_name:'剧情片',vod_id:'5'},{...hit,type_name:'国产剧',vod_id:'6',vod_remarks:'预告'},
+            {...hit,type_name:'国产剧'}];
+    };
+    let type='国产剧';
+    tab.fetch=async path=>{
+        assert.equal(path,'/api/detail?id=123&source=a&allLines=1');
+        return {ok:true,json:async()=>({episodes:['https://test/2','https://test/1'],
+            videoInfo:{title:'测试片',type,year:'2025',episodeNumbers:[2,1]}})};
+    };
+    const {signal}=new AbortController();
+    assert.equal((await api.discover('a',series,signal))[0].url,'https://test/2');
+    type='动作片';
+    assert.equal(await api.discover('a',series,signal),undefined);
+});

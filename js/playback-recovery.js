@@ -130,9 +130,32 @@ const PlaybackRecovery = (() => {
             if (key===film.source) return film.multipleLines;
             return known.has(key) || !site.indexOnly;
         });
+        // 先用已知编号，陌生站点优先用本机曾试播成功、近期搜索正常的来源。
         const priority=key=>key===film.source ? 0 : known.has(key) ? 1 : 2;
+        const preferred=new Set(['mdzy','ruyi','hongniu','yzzy']);
+        function historyRank(key) {
+            const health=TVSettings.health[key];
+            if (health?.fail || health?.play?.failed?.length) return 4;
+            if (health?.play?.width && Date.now()-health.play.at<7*86400000) return 0;
+            if (preferred.has(key)) return 1;
+            return health?.at && Date.now()-health.at<86400000 ? 2 : 3;
+        }
         return eligible.sort((a,b)=>priority(a)-priority(b) ||
-            SourceTrial.order({key:a,ms:0},{key:b,ms:0})).slice(0,5);
+            SourceTrial.order({key:a,ms:0},{key:b,ms:0}) || historyRank(a)-historyRank(b)).slice(0,10);
+    }
+    // 进入播放器前只试电影正片或有明确集号的第 1 集，不把倒序清单首项当成首集。
+    function preview(item) {
+        const kind=item.indexed && item.kind || mediaKind(item);
+        const site=API_SITES[item.source_code];
+        if (!['电影','剧集'].includes(kind) || !item.vod_name || !/^(?:19|20)\d{2}$/.test(item.vod_year) ||
+            !site || site.adult || site.isAdult || site.qualitySource || /预告|花絮|解说/.test(item.vod_remarks || '')) return;
+        return {title:item.vod_name,year:item.vod_year,kind,source:item.source_code,
+            index:0,count:1,number:kind==='剧集' ? 1 : undefined};
+    }
+    function unused(film,options,selected) {
+        if (!film) return [];
+        const used=new Set(options.map(item=>item.source_code));
+        return candidates(film,selected.filter(key=>!used.has(key)),[]);
     }
     function compatible(film,entry) {
         const info=entry.data.videoInfo;
@@ -142,26 +165,29 @@ const PlaybackRecovery = (() => {
         if (/预告|花絮|解说|伦理|成人|色情/.test([info.remarks,info.type].join(' '))) return false;
         const kind=mediaKind({type_name:info.type || entry.hit.type_name,source_code:entry.key,vod_remarks:info.remarks});
         if (film.kind && film.kind!=='其他' && kind!==film.kind) return false;
-        if (film.count>1 && !film.number) return false;
-        if (film.number && (film.count>1 || entry.data.episodes.length>1) &&
-            info.episodeNumbers?.[entry.index]!==film.number) return false;
+        if (film.kind==='电影' && film.count===1 && entry.data.episodes.length!==1) return false;
+        if ((film.count>1 || film.kind==='剧集') && !film.number) return false;
+        if (film.number && info.episodeNumbers?.[entry.index]!==film.number) return false;
         return SourceQuality.episodeIndex(film,entry.data)===entry.index;
     }
-    async function find(keys,film,signal,verify) {
+    async function find(keys,film,signal,verify,exclude=[]) {
         if (!keys.length || signal.aborted) return;
         const pool=new AbortController();
         const job=AbortSignal.any([signal,pool.signal,AbortSignal.timeout(14000)]);
-        const seen=new Set([film.url]);
+        const seen=new Set([film.url,...exclude]);
+        // 只有一两站时没有排队的候选，给慢线路留出解码时间，整轮仍以 14 秒为限。
+        const timeout=keys.length<=2 ? 12000 : 7000;
+        const sampleMs=keys.length<=2 ? 9500 : 6000;
         let winner;
         await Library.pool(keys,2,async key=>{
-            const task=AbortSignal.any([job,AbortSignal.timeout(7000)]);
+            const task=AbortSignal.any([job,AbortSignal.timeout(timeout)]);
             try {
-                const lines=await SourceQuality.discover(key,film,task);
+                const lines=await SourceQuality.discover(key,{...film,recovering:true},task);
                 for (const entry of lines || []) {
                     if (task.aborted) return;
                     if (seen.has(entry.url) || !compatible(film,entry)) continue;
                     seen.add(entry.url);
-                    if (await verify(entry,task) && !task.aborted) {
+                    if (await verify(entry,task,sampleMs) && !task.aborted) {
                         winner=entry;
                         pool.abort();
                         return;
@@ -171,5 +197,5 @@ const PlaybackRecovery = (() => {
         },job);
         if (!signal.aborted) return winner;
     }
-    return {watch,candidates,compatible,find};
+    return {watch,candidates,preview,unused,compatible,find};
 })();

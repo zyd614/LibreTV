@@ -83,7 +83,8 @@ const SourceTrial = (() => {
     async function testFilm(hit, signal, candidate, onPlayable) {
         const key=hit.source_code;
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
-        const film={title:hit.vod_name,year:hit.vod_year,matches:[hit],preview:true};
+        const kind=hit.indexed && hit.kind || mediaKind(hit);
+        const film={title:hit.vod_name,year:hit.vod_year,kind,matches:[hit],preview:true};
         const lines=await SourceQuality.discover(key,film,signal,candidate);
         if (signal.aborted) return;
         if (!lines?.length) {
@@ -198,5 +199,5 @@ const SourceTrial = (() => {
         return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
-    return {observe, order, score, compare, measured, testFilm, titles, check, candidates};
+    return {observe, order, score, compare, remember, measured, testFilm, titles, check, candidates};
 })();

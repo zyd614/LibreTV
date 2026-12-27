@@ -1,5 +1,5 @@
 // 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
-function showSourceChoices(film, catalog, onReturn) {
+function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={}) {
     const { modal, content } = featureDialog(film.vod_name, catalog ? '返回片库' : '关闭');
     const {element, button} = Library;
     const bar = element('div',undefined,'feature-bar');
@@ -10,11 +10,15 @@ function showSourceChoices(film, catalog, onReturn) {
     const {signal}=controller;
     modal.addEventListener('close', () => { controller.abort(); onReturn?.(); }, {once:true});
     let best, running, ready, uhdReady;
-    const rows = film.alternatives.map(item => {
+    // 备用结果只属于当前选片窗口。传给播放器时带上编号，不改写首页搜索和片库的结果。
+    const options=film.alternatives.slice();
+    const preview=PlaybackRecovery.preview(film);
+    const backupKeys=()=>PlaybackRecovery.unused(preview,options,TVSettings.active(selectedAPIs));
+    function makeRow(item) {
         const row = element('div',undefined,'choice-row');
         const site = API_SITES[item.source_code];
         const state = {row,item,external:!!site?.qualitySource};
-        const open = button(item.source_name, () => choose(state));
+        const open = button(item.source_name || site?.name || item.source_code, () => choose(state));
         const tags=getQualityTags(item).map(tag=>tag==='4K'?'源标 4K':tag);
         const sub = [item.type_name==='4K电影'?'电影':item.type_name,item.vod_year,...tags,listingRemarks(item)]
             .filter(x => x && x!=='0').join(' · ');
@@ -31,7 +35,8 @@ function showSourceChoices(film, catalog, onReturn) {
         row.append(open,probe);
         list.append(row);
         return Object.assign(state,{probe});
-    });
+    }
+    const rows=options.map(makeRow);
     const direct=rows.filter(r=>!r.external);
     const ordered=batch=>batch.slice().sort((a,b)=>{
         const hint=r=>{
@@ -49,11 +54,14 @@ function showSourceChoices(film, catalog, onReturn) {
         smart.disabled=true;
         smart.textContent='优选中…';
         try {
-            if (running && !best?.result) await Promise.race([running,ready]);
+            const waiting=running;
+            if (waiting && !best?.result) await Promise.race([waiting,ready]);
             if (!best && modal.open) {
                 const pending=direct.filter(r=>!r.checked);
-                const finished=scan(ordered(pending.length ? pending : direct));
-                await Promise.race([finished,ready]);
+                if (pending.length || !waiting) {
+                    const finished=scan(ordered(pending.length ? pending : direct),{allowFallback:true});
+                    await Promise.race([finished,ready]);
+                }
             }
             if (best && modal.open && prefer4K() && !isUHD(best.result)) {
                 // 有可播保底后，给更高规格的线路一个短窗口。不要让慢源一直阻塞起播。
@@ -72,12 +80,15 @@ function showSourceChoices(film, catalog, onReturn) {
     });
     smart.className='action-primary';
     smart.hidden=!direct.length;
-    bar.append(element('span',rows.length+' 个片源'),all,smart);
-    content.append(bar,status,list);
+    const count=element('span',rows.length+' 个片源');
+    const more=button('找备用线路',()=>scan([],{lookup:true}));
+    more.hidden=!backupKeys().length;
+    bar.append(count,all,smart);
+    content.append(bar,status,list,more);
 
     function choose(state, play=false) {
         const {item,result}=state;
-        const info={...item,alternatives:film.alternatives};
+        const info={...item,alternatives:options};
         controller.abort();
         modal.close();
         catalog?.close();
@@ -116,9 +127,41 @@ function showSourceChoices(film, catalog, onReturn) {
         } catch { probe.textContent='未能试播 · 重试'; }
         finally { state.checked=true; }
     }
-    function scan(batch) {
-        if (running || signal.aborted || !batch.length) return running;
-        all.disabled=true;
+    async function findBackup(keys) {
+        status.textContent=preview.kind==='剧集' ? '正在核对同名同年剧集，试播第 1 集…' : '正在查找并试播同名同年电影…';
+        const seen=[...exclude];
+        for (const {result} of rows) {
+            if (result) seen.push(...result.data.episodes);
+        }
+        const entry=await PlaybackRecovery.find(keys,preview,signal,async (line,task,sampleMs)=>{
+            const sample=await probeDecodedResolution(line.url,sampleMs,task,{
+                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer4K()
+            });
+            if (!sample.playing || !sample.decoded || !Number.isFinite(sample.duration) || sample.duration<60) return false;
+            if (best?.result && (preview.kind==='电影' || best.result.data.videoInfo.episodeNumbers?.[best.result.index]===1) &&
+                !SourceQuality.compatibleDuration(best.result.duration,sample.duration,0)) return false;
+            line.sample=sample;
+            return true;
+        },seen);
+        if (!entry || signal.aborted || !modal.open) return;
+        const {hit,sample}=entry;
+        const state=makeRow(hit);
+        state.result={...entry,...sample};
+        state.checked=true;
+        state.probe.disabled=true;
+        describe(state.probe,state.result);
+        SourceTrial.remember(hit,sample);
+        TVSettings.playback(entry.key,hit.vod_id,sample);
+        options.push(hit);
+        rows.push(state);
+        direct.push(state);
+        count.textContent=rows.length+' 个片源';
+        more.hidden=!backupKeys().length;
+        return state;
+    }
+    function scan(batch,{lookup=false,allowFallback=false}={}) {
+        if (running || signal.aborted || (!batch.length && !lookup)) return running;
+        all.disabled=more.disabled=true;
         let notify,notifyUHD;
         ready=new Promise(resolve=>{notify=resolve;});
         uhdReady=new Promise(resolve=>{notifyUHD=resolve;});
@@ -145,8 +188,17 @@ function showSourceChoices(film, catalog, onReturn) {
             if (signal.aborted) return;
             done++;
             progress();
-        },signal).then(()=>{
-            if (signal.aborted) return;
+        },signal).then(async()=>{
+            if (signal.aborted || !modal.open) return;
+            const need=lookup || (allowFallback && rows.every(r=>r.checked && !r.result));
+            const keys=need ? backupKeys() : [];
+            let extra;
+            if (keys.length) {
+                try { extra=await findBackup(keys); }
+                catch { /* 保留原有选项，允许手动重试。 */ }
+            }
+            if (signal.aborted || !modal.open) return;
+            if (extra) consider(extra);
             const ranked=rows.filter(r=>r.result).sort((a,b)=>SourceTrial.compare(a.result,b.result));
             best=ranked[0];
             for (const r of rows) {
@@ -157,18 +209,22 @@ function showSourceChoices(film, catalog, onReturn) {
             const highest=ranked.map(r=>r.result).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
             status.textContent=best ? '试播通过 '+ranked.length+' 条 · 最高实测 '+formatVideoResolution(highest.width,highest.height)+
                 (best.result.data.episodes.length>1?' · 按首集试播':'') : '尚无通过试播的线路，可手动选择或重新检测';
+            if (extra) status.textContent='已找到 '+extra.result.name+' · '+(preview.kind==='剧集'?'第 1 集':'正片')+'试播通过';
+            else if (keys.length) status.textContent='暂未找到通过试播的备用线路，可重试或选择已有片源';
             if (!smart.disabled) smart.textContent=best?.result.data.episodes.length>1 ? '智能选集' : '智能播放';
             const remaining=rows.filter(r=>!r.checked).length;
             all.textContent=remaining?'检测剩余 '+remaining+' 条':'全部重测';
-            all.disabled=false;
+            all.disabled=more.disabled=false;
             running=null;
         });
         return running;
     }
 
-    if (direct.length && localStorage.getItem('autoTestSources')!=='false' && !navigator.connection?.saveData) {
+    if (findNow && !more.hidden) {
+        scan([],{lookup:true});
+    } else if (direct.length && localStorage.getItem('autoTestSources')!=='false' && !navigator.connection?.saveData) {
         const initial=ordered(direct);
-        scan(initial.slice(0,3));
+        scan(initial.slice(0,3),{allowFallback:localStorage.getItem('autoSwitchSource')!=='false'});
     } else {
         status.textContent='可手动选择片源或检测画质';
     }

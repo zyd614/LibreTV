@@ -179,3 +179,13 @@ test('legacy watch links preserve episode and query parameters and immediately r
     for (const [key, value] of params) assert.equal(destination.searchParams.get(key), value);
     assert.equal(decodeURIComponent(destination.searchParams.get('returnUrl')), 'https://local.test/s=test');
 });
+
+test('选集和播放页共用实际集号，版本标签不能插入 HTML 或当成集号',()=>{
+    const context=playerContext();
+    const info=vm.runInContext(js('film-info')+'\nFilmInfo',context);
+    const data=context.pickBestPlaySource({vod_play_url:
+        '第03集$https://test/a#HD国语$https://test/b#修复版$https://test/c#<img>$https://test/d'});
+    assert.deepEqual([...data.episodeNumbers],[3,null,null,null]);
+    assert.deepEqual([0,1,2,3].map(i=>info.episodeLabel(data,i)),[3,'HD国语','修复版',4]);
+    assert.equal(info.episodeLabel({episodeLabels:['<script>']},0),1);
+});

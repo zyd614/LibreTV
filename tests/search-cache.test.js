@@ -195,3 +195,16 @@ test('完整代理只在验证后复用公开片目，切换请求时间戳仍�
     assert.equal((await query('refresh',now+3)).status,200);
     assert.equal(called,2);
 });
+
+test('自动补源只取首个列表，随后完整搜索可复用该页并继续分页',async()=>{
+    const calls=[];
+    const {run}=setup(async (_,path)=>{
+        calls.push(path);
+        return {...listing,pagecount:2};
+    });
+    await run('海边',{firstPage:true});
+    assert.equal(calls.length,1);
+    await run();
+    assert.equal(calls.length,2);
+    assert.match(calls[1],/pg=2$/);
+});

@@ -294,3 +294,55 @@ test('极速优先使用有编号和片名校验的结构化详情',async()=>{
     assert.equal(result.videoInfo.title,title);
     assert.deepEqual(result.episodes,['https://media.example/t.m3u8']);
 });
+
+test('倒序剧集按第 1 集试播，不用其他集代替缺失或重复的首集',async()=>{
+    const {trial,tab}=page();
+    let numbers=[3,2,1];
+    tab.fetch=async()=>reply({episodes:['https://media.example/3','https://media.example/2','https://media.example/1'],
+        videoInfo:{title,year:2025,type:'国产剧',episodeNumbers:numbers}});
+    const urls=[];
+    tab.probeDecodedResolution=async url=>{urls.push(url);return sample;};
+    const play=()=>trial.testFilm({...hit,source_code:'bfzy'},new AbortController().signal);
+    assert.equal((await play()).index,2);
+    numbers=[4,3,2];
+    assert.equal(await play(),undefined);
+    numbers=[3,1,1];
+    assert.equal(await play(),undefined);
+    assert.deepEqual(urls,['https://media.example/1']);
+});
+
+test('单源试播失败后补一条已解码的备用线路，选择结果保留两个编号',async()=>{
+    const {tab,trial}=page();
+    const state={};
+    const node=()=>({
+        children:[],classList:{toggle(){}},setAttribute(){},addEventListener(){},
+        append(...children){this.children.push(...children);},
+        replaceChildren(...children){this.children=children;}
+    });
+    tab.document.createElement=node;
+    tab.featureDialog=()=>({modal:{...node(),open:true,close(){this.open=false;}},content:state.content=node()});
+    tab.showDetails=(...args)=>{state.choice=args;};
+    tab.navigator={};
+    tab.selectedAPIs=['bfzy','ruyi'];
+    tab.AbortSignal=AbortSignal;
+    vm.runInContext(readFileSync(new URL('../js/playback-recovery.js',import.meta.url),'utf8'),tab);
+    const manager=readFileSync(new URL('../js/manager.js',import.meta.url),'utf8');
+    vm.runInContext(manager.slice(0,manager.indexOf('\n(() => {')),tab);
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    const alternate={...primary,source_code:'ruyi',vod_id:'88'};
+    const group={...primary,alternatives:[primary]};
+    tab.searchByAPIAndKeyWord=async key=>key==='ruyi' ? [alternate] : [];
+    tab.fetch=async path=>path.includes('source=bfzy') ? reply({episodes:[]}) :
+        reply({episodes:['https://media.example/vod.m3u8'],videoInfo:{title,year:2025,type:'动作片'}});
+    tab.probeDecodedResolution=async()=>({...sample,decoded:true});
+    tab.showSourceChoices(group);
+    await new Promise(resolve=>setImmediate(resolve));
+    const [,status,list]=state.content.children;
+    assert.match(status.textContent,/试播通过/);
+    assert.equal(list.children.length,2);
+    assert.equal(group.alternatives.length,1);
+    assert.equal(trial.measured(alternate).width,1920);
+    list.children[0].children[0].onclick();
+    assert.equal(state.choice[0],'88');
+    assert.deepEqual(Array.from(state.choice[3].alternatives,v=>v.vod_id),['123','88']);
+});

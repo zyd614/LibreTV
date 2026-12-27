@@ -83,8 +83,15 @@ const SourceQuality = (() => {
         let hits = key === film.source && film.id
             ? [{vod_id:film.id, vod_name:film.title, vod_year:film.year}]
             : film.matches?.filter(hit=>hit.source_code===key);
-        if (!hits?.length) hits = await searchByAPIAndKeyWord(key, film.title, {signal});
-        const candidates = hits.filter(hit => matches(film,hit));
+        if (!hits?.length) hits = await searchByAPIAndKeyWord(key, film.title,
+            {signal,firstPage:film.recovering});
+        // 同名影视可能同时有电影版和剧集版。先排除已知类型不符的记录，再取详情。
+        const candidates = hits.filter(hit => {
+            if (!matches(film,hit) || /预告|花絮|解说/.test(hit.vod_remarks || '')) return false;
+            if (!film.kind || film.kind==='其他') return true;
+            const kind=mediaKind(hit);
+            return kind==='其他' || kind===film.kind;
+        });
         const hit = candidates.find(hit=>year(hit.vod_year) && year(hit.vod_year)===year(film.year)) || candidates[0];
         if (!hit || signal.aborted) return;
         const entry = {key,hit,name:site.name,ms:Infinity};
@@ -98,13 +105,23 @@ const SourceQuality = (() => {
         if (!response.ok || signal.aborted) return;
         const {episodes, videoInfo = {}, extraLines = []} = await response.json();
         if (!matches(film,hit,videoInfo) || signal.aborted) return;
-        const lines = [{episodes, episodeNumbers:videoInfo.episodeNumbers, sourceIndex:videoInfo.play_source_index},
+        if (film.kind && film.kind!=='其他') {
+            const kind=mediaKind({type_name:videoInfo.type || hit.type_name,source_code:key,vod_remarks:videoInfo.remarks});
+            if (kind!=='其他' && kind!==film.kind) return;
+        }
+        const lines = [{episodes, episodeNumbers:videoInfo.episodeNumbers, episodeLabels:videoInfo.episodeLabels,
+                sourceIndex:videoInfo.play_source_index},
             ...extraLines];
         const choices = [];
         for (const line of lines) {
             const data = {episodes:line.episodes, videoInfo:{...videoInfo,
-                episodeNumbers:line.episodeNumbers, play_source_index:line.sourceIndex}};
-            const index = film.preview && data.episodes?.length ? 0 : episodeIndex(film,data);
+                episodeNumbers:line.episodeNumbers, episodeLabels:line.episodeLabels, play_source_index:line.sourceIndex}};
+            let index;
+            if (film.preview && data.episodes?.length) {
+                const numbers=line.episodeNumbers;
+                index=numbers?.some(n=>n>0) ? numbers.indexOf(1) : 0;
+                if (numbers?.[index]===1 && numbers.lastIndexOf(1)!==index) continue;
+            } else index=episodeIndex(film,data);
             if (index < 0) continue;
             const url = data.episodes[index];
             if (!/^https?:\/\//i.test(url) || url===film.url || choices.some(item=>item.url===url)) continue;

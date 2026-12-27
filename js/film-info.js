@@ -12,6 +12,7 @@ const FilmInfo = (() => {
             cover: String(info.cover || item.vod_pic || ''),
             type: clean(info.type || item.type_name),
             episodeNumbers: info.episodeNumbers,
+            episodeLabels: info.episodeLabels,
             multipleLines: info.multipleLines,
             // 只保留同名搜索命中的编号和年份，不缓存播放地址。
             matches: item.alternatives?.map(({source_code,vod_id,vod_name,vod_year,type_name}) =>
@@ -90,5 +91,12 @@ const FilmInfo = (() => {
         } catch { /* 资料缺失不影响播放 */ }
     }
 
-    return { save, load, show };
+    // 选集页和播放页显示同一个集号。多语言版、修复版等非集号标签仅用于显示。
+    function episodeLabel(meta,index) {
+        const number=meta?.episodeNumbers?.[index];
+        if (Number.isInteger(number) && number>0) return number;
+        const label=meta?.episodeLabels?.[index];
+        return typeof label==='string' && /^[\u4e00-\u9fa5a-zA-Z0-9 ·_-]{1,12}$/.test(label) ? label : index+1;
+    }
+    return { save, load, show, episodeLabel };
 })();
