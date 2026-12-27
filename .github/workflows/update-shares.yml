@@ -19,6 +19,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Refresh public post index
         run: python3 scripts/update-shares.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate refreshed shares before publishing
+        run: |
+          python3 scripts/check_site.py --before-publish shares
+          node --test tests/catalog.test.js
       - name: Publish index
         run: |
           git add -- js/shares.json

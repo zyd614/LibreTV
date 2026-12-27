@@ -31,6 +31,7 @@ jobs:
         run: python -u scripts/crawl-catalog.py --daily
       - name: Validate index and refresh version
         run: |
+          python scripts/check_site.py --before-publish catalog
           node --test tests/catalog.test.js tests/search.test.js
           node scripts/build-assets.mjs --versions-only
       - name: Publish catalog

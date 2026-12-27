@@ -1,0 +1,174 @@
+"""只读巡检。只请求公开页面及静态资源，不提交密码，不请求第三方视频。"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = 'https://tv.zyd.cc.cd'
+PAGES = {
+    '/': ('id="searchInput"', 'id="openLive"', 'id="tvMode"', 'id="results"', 'id="passwordForm"'),
+    '/player.html': ('id="playerContainer"', 'id="openQuality"', 'id="openTracks"', 'id="passwordForm"'),
+    '/watch.html': ('js/watch.js',),
+    '/about.html': ('LibreTV',),
+}
+ASSET = re.compile(r'"((?:js|css|libs)/[\w.-]+\.(?:js|json|css))(\?v=[\w.]+)?"')
+INDEX = {'catalog': 'js/catalog.json', 'shares': 'js/shares.json'}
+UTC = timezone.utc
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def stamp(value):
+    dt = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    require(dt.tzinfo is not None, '索引时间缺少时区')
+    return dt.astimezone(UTC)
+
+
+def inspect_index(kind, data, now, previous=None):
+    """单源沿用旧数据时保留条目并报告，全部停止更新时告警。"""
+    catalog = kind == 'catalog'
+    title = '影视片库' if catalog else '网盘索引'
+    require(isinstance(data, dict) and data, title + '为空')
+    feeds = {k: v for k, v in data.items() if k != '_meta'}
+    require(feeds, title + '没有可用来源')
+    if catalog:
+        times = data['_meta']['sources']
+        latest = stamp(data['_meta']['updated'])
+        require(any(stamp(t) == latest for t in times.values()), '没有片源在本次更新成功')
+    else:
+        times = {k: v['updated'] for k, v in feeds.items()}
+        latest = max(map(stamp, times.values()))
+    age = (now-latest).total_seconds()/3600
+    require(-1 <= age <= 48, f'{title}更新时间异常，距今 {age:.1f} 小时，上次更新 {latest.isoformat()}')
+    stale = [k for k in feeds if not times.get(k) or (now-stamp(times[k])).total_seconds() > 48*3600]
+    total, unique = 0, set()
+    for key, feed in feeds.items():
+        rows = feed if catalog else feed['items']
+        require(isinstance(rows, list) and rows, f'{title}存在空来源 {key}')
+        total += len(rows)
+        if catalog:
+            unique.update((r[1].casefold(), r[2], r[3]) for r in rows)
+        else:
+            unique.update(r['key'] for r in rows)
+    if previous is not None:
+        old = {k: v for k, v in previous.items() if k != '_meta'}
+        before = sum(len(v if catalog else v['items']) for v in old.values())
+        require(old.keys() <= feeds.keys(), title + '缺少原有来源，停止发布')
+        require(total >= before * .7, f'{title}条数从 {before} 降至 {total}，停止发布')
+    message = (f'{title} · {len(feeds)} 个来源 · {total} 条 · 去重后 {len(unique)} 组 · '
+               f'{latest.isoformat()} · {age:.1f} 小时前')
+    if stale:
+        message += f' · {len(stale)} 个来源超过 48 小时未更新或无时间戳'
+    return message
+
+
+def normalize(data):
+    return data.replace(b'\r\n', b'\n')
+
+
+def references(html):
+    return dict(ASSET.findall(html))
+
+
+def check_page(path, html, expected):
+    for marker in PAGES[path]:
+        require(marker in html, f'{path} 页面缺少 {marker}')
+    if 'id="passwordForm"' in PAGES[path]:
+        require(re.search(r'window\.__ENV__\.PASSWORD\s*=\s*"[a-f0-9]{64}"', html),
+                f'{path} 没有加载站点访问配置')
+    require(references(html) == references(expected), f'{path} 引用的文件版本与本次提交不一致')
+
+
+def request(path):
+    import requests
+    res = requests.get(SITE + path, timeout=(5, 15))
+    require(res.url.startswith(SITE + '/'), f'{path} 跳转到其他域名')
+    require(res.status_code == 200, f'{path} HTTP {res.status_code}')
+    return res.content
+
+
+def check_asset(entry):
+    name, version = entry
+    data = normalize(request('/' + name + version))
+    source = normalize((ROOT / name).read_bytes())
+    require(data == source, f'{name} 线上文件与提交不一致')
+    if name.startswith(('css/', 'js/')) and version:
+        digest = hashlib.sha256(source).hexdigest()[:10]
+        require(version == '?v=' + digest, f'{name} 版本号未更新')
+
+
+def check_online():
+    assets = {'js/shares.json': '', 'service-worker.js': ''}
+    for path in PAGES:
+        file = path[1:] or 'index.html'
+        expected = (ROOT / file).read_text(encoding='utf-8')
+        check_page(path, request(path).decode('utf-8'), expected)
+        assets.update(references(expected))
+    require({'js/catalog.json', 'js/navigation.js', 'js/player.js'} <= assets.keys(), '页面缺少必要资源')
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(check_asset, assets.items()))
+    return f'线上 4 个页面、访问配置和 {len(assets)} 个资源文件检查通过'
+
+
+def wait_for_deploy(wait, check=check_online):
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return check()
+        except Exception as exc:
+            if time.monotonic() >= deadline:
+                raise
+            print(f'等待部署或缓存刷新 · {exc}', flush=True)
+            time.sleep(min(15, max(0, deadline-time.monotonic())))
+
+
+def report(message):
+    print(message, flush=True)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            summary.write('- ' + message + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--before-publish', choices=INDEX, help='发布前与 HEAD 中同类索引比较')
+    mode.add_argument('--local', action='store_true', help='仅检查两个索引')
+    parser.add_argument('--wait', default=0, type=int, help='发布后允许的重试时间（秒）')
+    args = parser.parse_args()
+    now = datetime.now(UTC)
+    report(f'检查时间 {now.isoformat(timespec="seconds")}')
+    failures = 0
+    for kind, path in INDEX.items():
+        if args.before_publish and kind != args.before_publish:
+            continue
+        try:
+            previous = None
+            if args.before_publish:
+                previous = json.loads(subprocess.check_output(['git', 'show', 'HEAD:' + path], cwd=ROOT))
+            report(inspect_index(kind, json.loads((ROOT / path).read_bytes()), now, previous))
+        except Exception as exc:
+            report(f'失败 · {path} · {exc}')
+            failures += 1
+    if not (args.before_publish or args.local):
+        try:
+            report(wait_for_deploy(args.wait))
+        except Exception as exc:
+            report(f'失败 · 线上检查 · {exc}')
+            failures += 1
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
