@@ -107,3 +107,25 @@ test('返回时取消还在等待的查询，迟到的结果不会覆盖已恢�
     assert.equal(el('searchProgress').textContent,'“抓娃娃”');
     assert.equal(el('results').children[0].name,'抓娃娃');
 });
+
+test('重复提交同一片名只启动一次查询，重新搜索按钮允许强制刷新',async()=>{
+    const {ctx,submit,el,saved}=page();
+    let release;
+    const calls=[];
+    ctx.searchByAPIAndKeyWord=(_,q,opts)=>{
+        calls.push({q,refresh:opts.refresh});
+        return new Promise(resolve=>{ release=resolve; });
+    };
+    const first=submit('海边');
+    await submit('海边');
+    assert.equal(el('refreshSearch').disabled,true);
+    assert.equal(calls.length,1);
+    release();
+    await first;
+    assert.equal(el('refreshSearch').disabled,false);
+    ctx.toggleClearButton=()=>{};
+    el('refreshSearch').onclick();
+    assert.deepEqual(calls,[{q:'海边',refresh:false},{q:'海边',refresh:true}]);
+    assert.deepEqual(saved,['海边']);
+    release();
+});

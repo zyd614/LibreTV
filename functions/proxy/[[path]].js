@@ -1,4 +1,5 @@
 // functions/proxy/[[path]].js
+import { searchResponse } from '../../js/edge-search.js';
 import { archiveRange, isArchiveStream } from '../../js/archive-stream.js';
 
 // --- 配置 (现在从 Cloudflare 环境变量读取) ---
@@ -115,18 +116,6 @@ export async function onRequest(context) {
         }
         
         return true;
-    }
-
-    // 验证鉴权（主函数调用）
-    if (!validateAuth(request, env)) {
-        return new Response('Unauthorized', { 
-            status: 401,
-            headers: {
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
-                'Access-Control-Allow-Headers': '*'
-            }
-        });
     }
 
     // 输出调试日志 (需要设置 DEBUG: true 环境变量)
@@ -248,14 +237,14 @@ export async function onRequest(context) {
     }
 
     // 获取远程内容及其类型
-    async function fetchContentWithType(targetUrl) {
+    async function fetchContentWithType(targetUrl, publicSearch=false) {
         const headers = new Headers({
             'User-Agent': getRandomUserAgent(),
             'Accept': '*/*',
             // 尝试传递一些原始请求的头信息
-            'Accept-Language': request.headers.get('Accept-Language') || 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Language': (!publicSearch && request.headers.get('Accept-Language')) || 'zh-CN,zh;q=0.9,en;q=0.8',
             // 尝试设置 Referer 为目标网站的域名，或者传递原始 Referer
-            'Referer': request.headers.get('Referer') || new URL(targetUrl).origin
+            'Referer': (!publicSearch && request.headers.get('Referer')) || new URL(targetUrl).origin
         });
 
         try {
@@ -280,7 +269,7 @@ export async function onRequest(context) {
             // 读取响应内容为文本
             const content = await response.text();
             logDebug(`请求成功: ${targetUrl}, Content-Type: ${contentType}, 内容长度: ${content.length}`);
-            return { content, contentType, responseHeaders: response.headers, isBinary: false }; // 同时返回原始响应头
+            return { content, contentType, responseHeaders: response.headers, redirected: response.redirected, isBinary: false }; // 同时返回原始响应头
 
         } catch (error) {
              logDebug(`请求彻底失败: ${targetUrl}: ${error.message}`);
@@ -515,6 +504,9 @@ export async function onRequest(context) {
         if (isArchiveStream(targetUrl)) {
             return await archiveRange(targetUrl, request.headers.get('Range'), request.signal);
         }
+        // 公开片名搜索短时复用精简列表，不进入通用媒体的长时缓存。
+        const search=await searchResponse(context,targetUrl,target=>fetchContentWithType(target,true));
+        if (search) return search;
         // --- 缓存检查 (KV) ---
         const cacheKey = `proxy_raw:${targetUrl}`; // 使用原始内容的缓存键
         let kvNamespace = null;

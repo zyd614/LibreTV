@@ -84,7 +84,7 @@ html:not([data-theme=dark]) body.page-bg { background:#fff; }
     #doubanArea #recommendSource { font-size:18px; }
 }
 @media (max-width:359px) {
-    .home-shell .catalog-links { display:flex; flex-wrap:nowrap; gap:15px; overflow:auto; scrollbar-width:none; white-space:nowrap; }
+    .home-shell .catalog-links { display:flex; flex-wrap:nowrap; gap:clamp(6px,calc(17vw - 48px),15px); overflow:auto; scrollbar-width:none; white-space:nowrap; }
 }
 
 #results { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 34px; }
@@ -162,3 +162,11 @@ body.page-bg #passwordModal > div:first-child {
 #douban-results.title-list .rating span { display:inline; }
 @media(max-width:1000px) { #douban-results.title-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:630px) { #douban-results.title-list { grid-template-columns:1fr; } }
+
+#refreshSearch { display:inline-flex; gap:5px; align-items:center; color:var(--accent); padding:5px; white-space:nowrap; }
+#refreshSearch:disabled { opacity:.4; cursor:default; }
+#refreshSearch:enabled:hover span { text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:590px) {
+    #refreshSearch span { display:none; }
+    #refreshSearch { min-width:30px; min-height:34px; justify-content:center; }
+}

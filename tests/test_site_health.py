@@ -81,6 +81,13 @@ class SiteHealthTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '错版'):
                 health['deployment'](0, True)
 
+    def test_search_link_requires_real_search_controls(self):
+        path = health['SEARCH_PATH']
+        html = ' '.join(health['PAGES'][path]) + ' window.__ENV__.PASSWORD = "' + 'b'*64 + '";'
+        check_page(path, html, html)
+        with self.assertRaisesRegex(ValueError, 'refreshSearch'):
+            check_page(path, html.replace('refreshSearch', 'missing'), html)
+
     def test_retry_propagates_persistent_errors(self):
         attempts = []
         def check():

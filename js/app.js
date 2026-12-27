@@ -602,6 +602,12 @@ function setupEventListeners() {
         else resetSearchArea('replace');
     };
     window.addEventListener('popstate', restoreSearchPage);
+    document.getElementById('refreshSearch').onclick=()=>{
+        if (!displayedQuery) return;
+        document.getElementById('searchInput').value=displayedQuery;
+        toggleClearButton();
+        search({refresh:true});
+    };
 
     // 回车搜索
     document.getElementById('searchInput').addEventListener('keypress', function (e) {
@@ -709,7 +715,7 @@ function resetSearchArea(mode = 'push') {
 }
 
 // 恢复历史记录不创建新记录，也不调整最近搜索的顺序。
-async function search({restoring = false} = {}) {
+async function search({restoring = false,refresh = false} = {}) {
     // 强化的密码保护校验 - 防止绕过
     try {
         if (window.ensurePasswordProtection) {
@@ -753,16 +759,20 @@ async function search({restoring = false} = {}) {
     back.title = previous ? '返回搜索“' + previous + '”' : '返回首页';
     document.title = '搜索 ' + query + ' - LibreTV';
 
-    activeSearch?.abort();
-    const request = new AbortController();
-    activeSearch = request;
     const sources = TVSettings.active(selectedAPIs);
     const groups = new Map();
     const merge = localStorage.getItem('mergeTitles') !== 'false';
     const filter = localStorage.getItem('yellowFilterEnabled') === 'true';
-    // 仅在前进、后退时复用本页最近的搜索。主动搜索或更换数据源后重新查询。
-    const key = JSON.stringify([query, sources, customAPIs, merge, filter]);
-    const cached = restoring && recentResults.get(key);
+    // 连按确定不打断正在返回的结果。更换关键词或选源时仍立即取消旧查询。
+    const key = JSON.stringify([query, sources, customAPIs, merge, filter, TVSettings.pages()]);
+    if (activeSearch?.pending && activeSearch.key===key && !restoring && !refresh) return;
+    activeSearch?.abort();
+    const request = new AbortController();
+    activeSearch = request;
+    request.key=key;
+    request.pending=true;
+    const previousResults=restoring && recentResults.get(key);
+    const cached=previousResults && Date.now()-previousResults.at<120000 ? previousResults : null;
     const results = cached ? cached.results : [];
     const cards = new Map();
     const seenHits = new Map();
@@ -771,6 +781,7 @@ async function search({restoring = false} = {}) {
     let completed = cached ? sources.length : 0;
     let timer = null;
     let dirty = Boolean(cached);
+    let waitingForHits=false;
     const grid = document.getElementById('results');
     const more = document.getElementById('moreResults');
     const count = document.getElementById('searchResultsCount');
@@ -784,7 +795,9 @@ async function search({restoring = false} = {}) {
     grid.replaceChildren();
     count.textContent = '0';
     more.hidden = true;
-    if (!restoring) saveSearchHistory(query);
+    const refreshButton=document.getElementById('refreshSearch');
+    refreshButton.disabled=true;
+    if (!restoring && !refresh) saveSearchHistory(query);
 
     function render() {
         clearTimeout(timer);
@@ -829,7 +842,15 @@ async function search({restoring = false} = {}) {
     }
 
     function scheduleRender() {
-        if (!timer) timer = setTimeout(render, grid.childElementCount ? 200 : 40);
+        // 首批命中尽快显示，之后合并多站返回，避免每批都重排。
+        if (!grid.childElementCount && dirty) {
+            if (waitingForHits) {clearTimeout(timer);timer=null;}
+            waitingForHits=false;
+            if (!timer) timer=setTimeout(render,0);
+        } else if (!timer) {
+            waitingForHits=!grid.childElementCount;
+            timer=setTimeout(render,waitingForHits?75:150);
+        }
     }
 
     function onPage(items) {
@@ -872,6 +893,8 @@ async function search({restoring = false} = {}) {
 
     render();
     if (!sources.length) {
+        request.pending=false;
+        refreshButton.disabled=false;
         grid.textContent = selectedAPIs.length ? '当前数据源均在暂停期，可在设置中恢复。' : '请在设置中选择数据源。';
         return;
     }
@@ -880,7 +903,7 @@ async function search({restoring = false} = {}) {
         // 目录源共享下方的片库查询，不向不支持搜索的接口发送关键词。
         const sites=sources.filter(id=>!API_SITES[id]?.indexOnly);
         const online = [searchSites(sites,request.signal,async id => {
-            await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage });
+            await searchByAPIAndKeyWord(id, query, { signal: request.signal, onPage, refresh });
             completed++;
             if (!request.signal.aborted) scheduleRender();
         })];
@@ -895,11 +918,13 @@ async function search({restoring = false} = {}) {
         if (request.signal.aborted) return;
         render();
     }
+    request.pending=false;
+    if (!request.signal.aborted) refreshButton.disabled=false;
     if (!request.signal.aborted && results.length) {
         const total = results.reduce((n, film) => n + film.alternatives.length, 0);
         if (total > results.length) progress.textContent += ' · ' + total + ' 条线路';
         if (total <= 500) {
-            recentResults.set(key, {results, limit});
+            recentResults.set(key, {results, limit, at:Date.now()});
             if (recentResults.size > 4) recentResults.delete(recentResults.keys().next().value);
         }
     }

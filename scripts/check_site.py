@@ -19,8 +19,10 @@ PAGES_SITE = 'https://libretv1-68l.pages.dev'
 class DomainDenied(Exception):
     pass
 
+SEARCH_PATH = '/s=%E4%B8%89%E4%BD%93'
 PAGES = {
     '/': ('id="searchInput"', 'id="openLive"', 'id="tvMode"', 'id="results"', 'id="passwordForm"'),
+    SEARCH_PATH: ('id="searchInput"', 'id="searchProgress"', 'id="refreshSearch"', 'id="passwordForm"'),
     '/player.html': ('id="playerContainer"', 'id="openQuality"', 'id="openTracks"', 'id="passwordForm"'),
     '/watch.html': ('js/watch.js',),
     '/about.html': ('LibreTV',),
@@ -98,7 +100,14 @@ def check_page(path, html, expected):
 
 def request(site, path):
     import requests
+    started = time.monotonic()
     res = requests.get(site + path, timeout=(5, 15))
+    if path in PAGES:
+        trace = res.headers.get('CF-Ray', '')
+        ray = trace if re.fullmatch(r'[a-fA-F0-9]{8,32}-[A-Z]{3}', trace) else '未提供'
+        label = '搜索入口' if path == SEARCH_PATH else path
+        note = ' · 触发访问验证' if res.headers.get('cf-mitigated') == 'challenge' else ''
+        print(f'{site} · {label} · HTTP {res.status_code} · {(time.monotonic()-started)*1000:.0f} ms · Ray ID {ray}{note}', flush=True)
     if site == SITE and path == '/' and res.status_code == 403:
         raise DomainDenied('正式域名首页 HTTP 403，当前执行环境无法核验访客入口')
     require(res.url.startswith(site + '/'), f'{path} 跳转到其他域名')
@@ -119,14 +128,14 @@ def check_asset(site, entry):
 def check_online(site=SITE):
     assets = {'js/shares.json': '', 'service-worker.js': ''}
     for path in PAGES:
-        file = path[1:] or 'index.html'
+        file = 'index.html' if path in ('/', SEARCH_PATH) else path[1:]
         expected = (ROOT / file).read_text(encoding='utf-8')
         check_page(path, request(site, path).decode('utf-8'), expected)
         assets.update(references(expected))
     require({'js/catalog.json', 'js/navigation.js', 'js/player.js'} <= assets.keys(), '页面缺少必要资源')
     with ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(lambda entry: check_asset(site, entry), assets.items()))
-    return f'{site} · 4 个页面、访问配置和 {len(assets)} 个资源文件检查通过'
+    return f'{site} · {len(PAGES)} 个入口、访问配置和 {len(assets)} 个资源文件检查通过'
 
 
 def wait_for_deploy(wait, check=check_online):

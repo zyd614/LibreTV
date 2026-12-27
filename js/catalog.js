@@ -549,8 +549,9 @@ const OpenCatalog = (() => {
             }
         }
         async function querySites() {
-            cancel();
             const term=input.value.trim();
+            if (request?.pendingTerm===term && !request.signal.aborted) return;
+            cancel();
             if (!normalizeSearchTitle(term)) return;
             mode='全部';
             markTabs();
@@ -559,6 +560,7 @@ const OpenCatalog = (() => {
             const sources=enabled.filter(k=>!API_SITES[k]?.adult && !API_SITES[k]?.qualitySource && !API_SITES[k]?.indexOnly &&
                 (!k.startsWith('custom_') || !getCustomApiInfo(k.slice(7))?.isAdult));
             const job=request=new AbortController();
+            job.pendingTerm=term;
             let done=0,answered=0,redraw;
             const update=()=>{
                 if (job.signal.aborted) return;
@@ -588,6 +590,7 @@ const OpenCatalog = (() => {
                 redraw??=setTimeout(()=>{redraw=null;update();},180);
             });
             clearTimeout(redraw);
+            job.pendingTerm=null;
             if (!job.signal.aborted) resetFilters(true);
             update();
         }

@@ -99,7 +99,65 @@ function searchSites(sources, signal, run) {
     return Library.pool(sources,limit,run,signal);
 }
 
-async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } = {}) {
+// 只在当前页复用普通内置源的搜索列表。详情、播放地址、自定义接口和画质探测独立处理。
+const SearchPages = (() => {
+    const active=new Map(), recent=new Map();
+    const ttl=30000;
+    function remember(key,data) {
+        if (!data.list.length || data.list.length>100 || key.length>2048 || data.code===0 || data.code==='0') return;
+        const list=data.list.map(item=>{
+            if (!item) return null;
+            const {vod_id,vod_name,vod_year,vod_sub,vod_alias,vod_pic,vod_area,vod_remarks,
+                vod_play_from,vod_play_note,type_id,type_name,qualityTags}=item;
+            return {vod_id,vod_name,vod_year,vod_sub,vod_alias,vod_pic,vod_area,vod_remarks,
+                vod_play_from,vod_play_note,type_id,type_name,qualityTags};
+        });
+        const json=JSON.stringify({pagecount:data.pagecount,list});
+        if (json.length>32768) return;
+        recent.delete(key);
+        recent.set(key,{at:Date.now(),json});
+        if (recent.size>160) recent.delete(recent.keys().next().value);
+    }
+
+    async function read(site,path,headers,signal,refresh,markNetwork) {
+        const key=JSON.stringify([site.api,site.mirror,path]);
+        const cached=recent.get(key);
+        if (cached && !refresh && Date.now()-cached.at<ttl) return JSON.parse(cached.json);
+        recent.delete(key);
+        let task=active.get(key);
+        if (!task || (refresh && !task.refresh)) {
+            const controller=new AbortController();
+            task={controller,readers:0,refresh};
+            active.set(key,task);
+            markNetwork();
+            const options={...headers,'X-LibreTV-Search':refresh?'refresh':'list'};
+            task.result=requestCms(site.api,path,options,controller.signal,site.mirror)
+                .then(data=>{
+                    if (active.get(key)===task && !controller.signal.aborted) remember(key,data);
+                    return data;
+                }).finally(()=>{ if (active.get(key)===task) active.delete(key); });
+        }
+        // 片库和首页可同时等待同一页。最后一个等待者离开时才取消底层请求。
+        task.readers++;
+        let stop;
+        const aborted=new Promise((_,reject)=>{stop=()=>reject(Error('查询已取消'));});
+        signal.addEventListener('abort',stop,{once:true});
+        try {
+            if (signal.aborted) stop();
+            return await Promise.race([task.result,aborted]);
+        } finally {
+            signal.removeEventListener('abort',stop);
+            task.readers--;
+            if (task.readers===0) {
+                if (active.get(key)===task) active.delete(key);
+                task.controller.abort();
+            }
+        }
+    }
+    return {read};
+})();
+
+async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, refresh=false } = {}) {
     if (signal?.aborted) return [];
     if (API_SITES[apiId]?.indexOnly) {
         if (typeof OpenCatalog==='undefined') return [];
@@ -114,7 +172,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     // 同一数据源的所有分页共用超时，后续页失败时保留已找到的结果。
-    let answered = false;
+    let answered = false, network = false;
     const timeoutId = setTimeout(() => controller.abort(), window.TVSettings?.timeout() ?? 15000);
     const started = Date.now();
 
@@ -128,6 +186,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
         if (!baseUrl) return [];
 
         if (site.qualitySource && window.QualitySources) {
+            network=true;
             const sourceResults = await window.QualitySources.search(apiId, title, { signal: controller.signal });
             const matchedResults = sourceResults.map(item => ({
                 ...item,
@@ -145,7 +204,12 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
             const path = page === 1
                 ? config.path + encodedQuery
                 : config.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
-            const data = await requestCms(baseUrl,path,config.headers,controller.signal,isCustom ? undefined : site.mirror);
+            const share=!isCustom && !apiId.startsWith('feed_') && !site.adult && !site.qualitySource && !site.custom && !!onPage;
+            if (!share) network=true;
+            const data = share
+                ? await SearchPages.read(site,path,config.headers,controller.signal,refresh,()=>{network=true;})
+                : await requestCms(baseUrl,path,config.headers,controller.signal,isCustom ? undefined : site.mirror);
+            if (controller.signal.aborted) break;
             answered = true;
             if (page === 1) {
                 pageCount = Math.min(Number(data.pagecount) || 1, window.TVSettings?.pages() ?? config.maxPages);
@@ -181,7 +245,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus } 
     } catch (error) {
         if (!controller.signal.aborted) console.warn('API 搜索失败:', apiId, error);
     } finally {
-        if (!signal?.aborted && onPage) window.TVSettings?.record(apiId, answered, Date.now() - started);
+        if (!signal?.aborted && onPage && network) window.TVSettings?.record(apiId, answered, Date.now() - started);
         clearTimeout(timeoutId);
         signal?.removeEventListener('abort', cancel);
         if (!signal?.aborted) onStatus?.(answered);
