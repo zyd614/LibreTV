@@ -13,6 +13,12 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = 'https://tv.zyd.cc.cd'
+PAGES_SITE = 'https://libretv1-68l.pages.dev'
+
+
+class DomainDenied(Exception):
+    pass
+
 PAGES = {
     '/': ('id="searchInput"', 'id="openLive"', 'id="tvMode"', 'id="results"', 'id="passwordForm"'),
     '/player.html': ('id="playerContainer"', 'id="openQuality"', 'id="openTracks"', 'id="passwordForm"'),
@@ -90,17 +96,19 @@ def check_page(path, html, expected):
     require(references(html) == references(expected), f'{path} 引用的文件版本与本次提交不一致')
 
 
-def request(path):
+def request(site, path):
     import requests
-    res = requests.get(SITE + path, timeout=(5, 15))
-    require(res.url.startswith(SITE + '/'), f'{path} 跳转到其他域名')
+    res = requests.get(site + path, timeout=(5, 15))
+    if site == SITE and path == '/' and res.status_code == 403:
+        raise DomainDenied('正式域名首页 HTTP 403，当前执行环境无法核验访客入口')
+    require(res.url.startswith(site + '/'), f'{path} 跳转到其他域名')
     require(res.status_code == 200, f'{path} HTTP {res.status_code}')
     return res.content
 
 
-def check_asset(entry):
+def check_asset(site, entry):
     name, version = entry
-    data = normalize(request('/' + name + version))
+    data = normalize(request(site, '/' + name + version))
     source = normalize((ROOT / name).read_bytes())
     require(data == source, f'{name} 线上文件与提交不一致')
     if name.startswith(('css/', 'js/')) and version:
@@ -108,17 +116,17 @@ def check_asset(entry):
         require(version == '?v=' + digest, f'{name} 版本号未更新')
 
 
-def check_online():
+def check_online(site=SITE):
     assets = {'js/shares.json': '', 'service-worker.js': ''}
     for path in PAGES:
         file = path[1:] or 'index.html'
         expected = (ROOT / file).read_text(encoding='utf-8')
-        check_page(path, request(path).decode('utf-8'), expected)
+        check_page(path, request(site, path).decode('utf-8'), expected)
         assets.update(references(expected))
     require({'js/catalog.json', 'js/navigation.js', 'js/player.js'} <= assets.keys(), '页面缺少必要资源')
     with ThreadPoolExecutor(max_workers=5) as pool:
-        list(pool.map(check_asset, assets.items()))
-    return f'线上 4 个页面、访问配置和 {len(assets)} 个资源文件检查通过'
+        list(pool.map(lambda entry: check_asset(site, entry), assets.items()))
+    return f'{site} · 4 个页面、访问配置和 {len(assets)} 个资源文件检查通过'
 
 
 def wait_for_deploy(wait, check=check_online):
@@ -126,6 +134,8 @@ def wait_for_deploy(wait, check=check_online):
     while True:
         try:
             return check()
+        except DomainDenied:
+            raise
         except Exception as exc:
             if time.monotonic() >= deadline:
                 raise
@@ -140,12 +150,25 @@ def report(message):
             summary.write('- ' + message + '\n')
 
 
+def deployment(wait, allow_pages=False):
+    # 首选正式域名。只有首页明确拒绝巡检执行器时，才单独核查 Pages 的生产发布。
+    try:
+        return wait_for_deploy(wait, lambda: check_online(SITE))
+    except DomainDenied as exc:
+        if not allow_pages:
+            raise
+        print(f'::warning title=正式域名受限::{exc}', flush=True)
+        report(f'⚠️ **正式域名未通过探测** · {exc}。以下结果只代表 Pages 生产站点。')
+        return wait_for_deploy(wait, lambda: check_online(PAGES_SITE))
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--before-publish', choices=INDEX, help='发布前与 HEAD 中同类索引比较')
     mode.add_argument('--local', action='store_true', help='仅检查两个索引')
     parser.add_argument('--wait', default=0, type=int, help='发布后允许的重试时间（秒）')
+    parser.add_argument('--allow-pages', action='store_true', help='首页 403 时单独核验 Pages 生产站点')
     args = parser.parse_args()
     now = datetime.now(UTC)
     report(f'检查时间 {now.isoformat(timespec="seconds")}')
@@ -163,7 +186,7 @@ def main():
             failures += 1
     if not (args.before_publish or args.local):
         try:
-            report(wait_for_deploy(args.wait))
+            report(deployment(args.wait, args.allow_pages))
         except Exception as exc:
             report(f'失败 · 线上检查 · {exc}')
             failures += 1

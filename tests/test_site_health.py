@@ -55,6 +55,32 @@ class SiteHealthTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_page('/', actual, html)
 
+    def test_only_opted_in_domain_denial_uses_pages_with_warning(self):
+        denied = health['DomainDenied']
+        calls = []
+
+        def probe(site):
+            calls.append(site)
+            if site == health['SITE']:
+                raise denied('HTTP 403')
+            return 'Pages 通过'
+
+        messages = []
+        with patch.dict(health['deployment'].__globals__, check_online=probe, report=messages.append), patch('builtins.print'):
+            with self.assertRaises(denied):
+                health['deployment'](0)
+            self.assertEqual(health['deployment'](0, True), 'Pages 通过')
+        self.assertEqual(calls, [health['SITE'], health['SITE'], health['PAGES_SITE']])
+        self.assertIn('HTTP 403', messages[0])
+
+    def test_wrong_version_never_uses_pages(self):
+        def probe(site):
+            self.assertEqual(site, health['SITE'])
+            raise ValueError('错版')
+        with patch.dict(health['deployment'].__globals__, check_online=probe):
+            with self.assertRaisesRegex(ValueError, '错版'):
+                health['deployment'](0, True)
+
     def test_retry_propagates_persistent_errors(self):
         attempts = []
         def check():

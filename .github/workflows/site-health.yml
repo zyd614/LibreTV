@@ -45,7 +45,7 @@ jobs:
           python -B -m unittest discover -s tests -p 'test_*.py'
       - name: Check index freshness and public deployment
         if: ${{ !cancelled() }}
-        run: python -u scripts/check_site.py --wait 210
+        run: python -u scripts/check_site.py --wait 210 --allow-pages
       - name: Troubleshooting
         if: failure()
         run: echo '检查未通过。请查看失败步骤以及仓库中的 SITE-HEALTH.md。巡检不会修改线上数据。' >> "$GITHUB_STEP_SUMMARY"
