@@ -372,3 +372,87 @@ test('直播复查等待分片期间停止，不再请求或更新结果',async(
     assert.equal(await job,undefined);
     assert.equal(requests,0);
 });
+
+test('参考节目单按绝对时间排序，拒绝错台、无时区、缺结束时间和长空档',()=>{
+    const {parseSchedule,slot,beijingTime}=page().run('LiveTools');
+    const data={name:'频道',epg_list:[
+        {title:'下档',start_date:'2026-12-27T18:45:00Z'},
+        {title:'错时区',start_date:'2026-12-27T18:01:00'},
+        {title:'剧场',start_date:'2026-12-28T02:00:00+08:00'},
+        {title:'下一日',start_date:'2026-12-28T18:45:00Z'},
+        {title:'最后一档',start_date:'2026-12-27T19:00:00Z'}
+    ]};
+    assert.equal(parseSchedule(data,'错台').length,0);
+    const entries=parseSchedule(data,'频道');
+    assert.equal(entries.length,2);
+    const at=Date.parse('2026-12-27T18:45:00Z');
+    assert.equal(slot(entries,at-1).current.title,'剧场');
+    assert.equal(slot(entries,at).current.title,'下档');
+    assert.equal(beijingTime(at),'02:45');
+    assert.equal(slot(entries,at+16*60000).current,undefined);
+});
+
+test('节目名称中的直播字样、节目单标注和信号是否推进分开判断',()=>{
+    const {programKind}=page().run('LiveTools');
+    assert.equal(programKind({},'直播港澳台'),'');
+    assert.equal(programKind({},'【直播】体育赛事'),'节目单标注直播');
+    assert.equal(programKind({},'【直播】体育赛事（重播）'),'重播');
+    assert.equal(programKind({loop:true},''),'轮播');
+    assert.equal(programKind({custom:true,group:'轮播频道'},''),'轮播');
+    assert.equal(programKind({cztvGuide:true},'综艺(190905 第9季第2期)'),'往期节目');
+    assert.equal(programKind({},'综艺(190905 第9季第2期)'),'');
+});
+
+test('直播测画质遇到已结束的 HLS 时停止，不影响同一地址的正常点播检测',async()=>{
+    const {tab,run}=page();
+    const events={};
+    const video={
+        addEventListener(name,fn){events[name]=fn;},removeEventListener(name){delete events[name];},
+        pause(){},load(){},removeAttribute(){},play(){return Promise.resolve();}
+    };
+    class Hls {
+        static isSupported(){return true;}
+        static Events={ERROR:'error',MANIFEST_PARSED:'parsed',LEVEL_LOADED:'level'};
+        levels=[{width:3840,height:2160}];
+        on(name,fn){this[name]=fn;}
+        attachMedia(){}
+        loadSource(){this.parsed();}
+        startLoad(){
+            this.level?.(null,{details:{live:false}});
+            Object.assign(video,{videoWidth:3840,videoHeight:2160,readyState:3,currentTime:0});
+            events.loadeddata?.();
+            video.currentTime=1;
+            events.timeupdate?.();
+        }
+        destroy(){}
+    }
+    tab.performance={now:()=>0};
+    tab.document.createElement=()=>video;
+    tab.window.Hls=Hls;
+    const probe=live=>run("probeDecodedResolution('https://media.example/end.m3u8',100,null,{sample:true,verify:true,live:"+live+"})");
+    assert.equal((await probe(true)).width,0);
+    assert.equal((await probe(false)).width,3840);
+    assert.deepEqual(Object.keys(events),[]);
+});
+
+test('离开 4K 分类时清空试播计数，取消的任务不能写回旧结果',async()=>{
+    const {tab,run}=page();
+    const ids={};
+    tab.document.getElementById=name=>ids[name]??={addEventListener(){}};
+    tab.navigator={};
+    const channel={url:'https://example.org/4k.m3u8',uhd:true};
+    const tools=run('LiveTools').mount(()=>[channel],()=>channel,()=>{},()=>{},{observed(){}});
+    tab.probeDecodedResolution=async (url,ms,signal,options)=>{
+        assert.equal(options.live,true);
+        return {playing:true,decoded:true,width:3840,height:2160};
+    };
+    await ids.liveMeasure.onclick();
+    assert.equal(ids.liveProbeState.textContent,'实测 4K 1/1');
+    tools.leaveQuality();
+    assert.equal(ids.liveProbeState.textContent,'');
+    const pending=ids.liveMeasure.onclick();
+    tools.leaveQuality();
+    await pending;
+    assert.equal(ids.liveProbeState.textContent,'');
+    assert.equal(ids.liveProbe.disabled,false);
+});

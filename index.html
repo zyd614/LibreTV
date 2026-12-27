@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
     <link rel="stylesheet" href="css/live.css?v=56bc3b11a7">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
-    <link rel="stylesheet" href="css/features.css?v=3356ee0f24">
+    <link rel="stylesheet" href="css/features.css?v=8acec23634">
     <link rel="stylesheet" href="css/home.css?v=1c242b18cd">
     <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
     <link rel="stylesheet" href="css/navigation.css?v=1ba5ef9a45">
@@ -475,7 +475,7 @@
                     <div class="live-info">
                         <strong id="liveName"></strong>
                         <span id="liveResolution" title="实际播放分辨率"></span>
-                        <span id="liveState"></span>
+                        <span id="liveState" title="核时只校对信号时间，节目是否为现场播出需另行确认"></span>
                         <button type="button" id="liveCatchUp" hidden>回到直播</button>
                     </div>
                     <div id="liveGuideNow"></div>
@@ -492,6 +492,7 @@
                 <div class="guide-options">
                     <button id="liveFavorites" aria-pressed="false">只看收藏</button>
                     <button id="liveProbe" title="检测频道分片能否读取，间隔一段时间再复查 HLS 清单是否持续更新">检测</button>
+                    <button id="liveMeasure" hidden title="逐台静音试播当前 4K 列表，检测实际解码分辨率，会消耗流量">测画质</button>
                     <button id="liveExport" title="导出当前筛选的直连频道">导出 M3U</button>
                     <span id="liveProbeState" role="status"></span>
                 </div>
@@ -557,8 +558,8 @@
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
     <script src="js/index-page.js?v=7391e4380a"></script>
     <script src="js/film-dialog.js?v=0a2e5d9977"></script>
-    <script src="js/quality.js?v=fb832bb09e"></script>
-    <script src="js/source-quality.js?v=5bc756acc5"></script>
+    <script src="js/quality.js?v=c764409696"></script>
+    <script src="js/source-quality.js?v=7786c0791d"></script>
     <script src="js/source-trial.js?v=fce2a1daa4"></script>
     <script src="js/playback-recovery.js?v=bf3013f8ed"></script>
     <script src="js/manager.js?v=7dfd163422"></script>
@@ -568,8 +569,8 @@
     <script src="js/drive-playback.js?v=85621ae3c9"></script>
     <script src="js/catalog.js?v=654f8cbf7b"></script>
     <script src="js/home.js?v=82331b6240"></script>
-    <script src="js/live-tools.js?v=de7f6c4874"></script>
-    <script src="js/live.js?v=527732b318"></script>
+    <script src="js/live-tools.js?v=d920fcd2db"></script>
+    <script src="js/live.js?v=d2e5037a5e"></script>
     <script src="js/navigation.js?v=a3faf0fc74"></script>
 </body>
 </html>

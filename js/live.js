@@ -18,7 +18,7 @@
         { name: '东方卫视', pid: '600002483', url: 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8' },
         { name: '北京卫视', pid: '600002309' },
         { name: '广东卫视', pid: '600002485', url: 'https://h5cdn3.kylintv.tv/live/gdtvhd_iphone.m3u8' },
-        { name: '深圳卫视', pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
+        { name: '深圳卫视', guideId:589965, pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
         { name: '山东卫视', pid: '600002513' },
         { name: '安徽卫视', pid: '600002532' },
         { name: '河北卫视', pid: '600002493', uhd:true, url:'https://event.pull.hebtv.com/live/live101.m3u8',
@@ -87,7 +87,7 @@
         { name: 'Red Bull TV 极限运动', group: '体育', url: 'https://3ea22335.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmFrdXRlblRWLWdiX1JlZEJ1bGxUVl9ITFM/playlist.m3u8' },
         { name: 'Billiard TV 台球', group: '体育', url: 'https://pb-wm04vonaerv0k.akamaized.net/billi.m3u8' },
         { name: 'TV Brasil Internacional 巴西国际', group: '综合', url: 'https://tvbrasilinternacional-stream.ebc.com.br/index.m3u8' },
-        { name: 'France 24 英语', group: '新闻', url: 'https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8' },
+        { name: 'France 24 英语', guideId:369726, guideName:'France 24 (English)', group: '新闻', url: 'https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8' },
         { name: 'France 24 法语', group: '新闻', url: 'https://live.france24.com/hls/live/2037179-b/F24_FR_HI_HLS/master_5000.m3u8' },
         { name: 'France 24 西语', group: '新闻', url: 'https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8' },
         { name: 'France 24 阿拉伯语', group: '新闻', url: 'https://live.france24.com/hls/live/2037222-b/F24_AR_HI_HLS/master_5000.m3u8' },
@@ -107,7 +107,7 @@
         { name: 'KTV 韩国公共电视', group: '综合', url: 'https://hlive.ktv.go.kr/live/klive_h.stream/playlist.m3u8' },
         { name: 'TV5MONDE Chefs 美食', group: '纪录', url: 'https://tvf-tv5ch.otteravision.com/tvf/tv5ch/tv5ch.m3u8' },
         { name: 'Arirang TV 韩国', group: '综合', url: 'https://amdlive-ch01-g-ctnd-com.akamaized.net/arirang_1gch/smil:arirang_1gch.smil/playlist.m3u8' },
-        { name: 'NHK WORLD-JAPAN 日本国际', group: '综合', url: 'https://media-osa.hls.nhkworld.jp/hls/w/live/master.m3u8' },
+        { name: 'NHK WORLD-JAPAN 日本国际', guideId:410315, guideName:'NHK WORLD-JAPAN', group: '综合', url: 'https://media-osa.hls.nhkworld.jp/hls/w/live/master.m3u8' },
         { name: 'Real Madrid TV 皇家马德里', group: '体育', url: 'https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8' },
         { name: 'Rally TV 拉力赛', group: '体育', url: 'https://rally-tv-live.akamaized.net/hls/live/2117704/RallyTV-Pri/master.m3u8' },
         { name: 'RACER International 赛车', group: '体育', url: 'https://amg00378-mavtv-amg00378c2-rakuten-us-1048.playouts.now.amagi.tv/playlist/amg00378-mavtvfast-motorsportsnetwork-rakutenus/playlist.m3u8' },
@@ -138,11 +138,11 @@
         { name: 'Swerve Combat 格斗', group: '体育', url: 'https://linear-253.frequency.stream/mt/roku/253/hls/master/playlist.m3u8' },
         { name: 'BBC News 英语', group: '新闻', url: 'https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8' },
         { name: 'Tastemade 英国美食', group: '综合', url: 'https://tastemade-tdint-rakuten.amagi.tv/playlist.m3u8' },
-        { name: 'Top Gear 汽车', group: '综合', url: 'https://amg00793-amg00793c5-vizio-us-2666.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbctopgear8minother-vizious/playlist.m3u8' },
-        { name: '憨豆先生动画版（西语）', group: '综合', url: 'https://amg00627-amg00627c30-rakuten-es-3990.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanescc-rakutenes/playlist.m3u8' },
-        { name: '憨豆先生 真人版', group: '综合', url: 'https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8' },
+        { name: 'Top Gear 汽车', loop:true, group: '综合', url: 'https://amg00793-amg00793c5-vizio-us-2666.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbctopgear8minother-vizious/playlist.m3u8' },
+        { name: '憨豆先生动画版（西语）', loop:true, group: '综合', url: 'https://amg00627-amg00627c30-rakuten-es-3990.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanescc-rakutenes/playlist.m3u8' },
+        { name: '憨豆先生 真人版', loop:true, group: '综合', url: 'https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8' },
         { name: 'BBC Drama 英剧', group: '综合', url: 'https://amg00793-amg00793c40-rakuten-es-5444.playouts.now.amagi.tv/playlist.m3u8' },
-        { name: 'Hell’s Kitchen 地狱厨房', group: '综合', url: 'https://amg00654-itv-amg00654c1-samsung-au-1072.playouts.now.amagi.tv/itv-hellskitchen-samsung/playlist.m3u8' },
+        { name: 'Hell’s Kitchen 地狱厨房', loop:true, group: '综合', url: 'https://amg00654-itv-amg00654c1-samsung-au-1072.playouts.now.amagi.tv/itv-hellskitchen-samsung/playlist.m3u8' },
         { name: 'Action Hollywood 好莱坞动作', group: '电影', url: 'https://cdn-apse1-prod.tsv2.amagi.tv/linear/amg01076-lightningintern-actionhollywood-samsungnz/playlist.m3u8' },
         { name: 'Mango Mobile TV 印度电影', group: '电影', url: 'https://amg01911-mangotv-amg01911c1-xiaomi-in-1270.playouts.now.amagi.tv/playlist/amg01911-mangomassmedia-mangotv-xiaomiin/playlist.m3u8' },
         { name: 'The Pet Collective 萌宠', group: '综合', url: 'https://the-pet-collective-international-gb.samsung.wurl.tv/playlist.m3u8' },
@@ -236,7 +236,23 @@
     let disposeQuality;
     let timeout;
     let monitor,stallTimer,request;
-    let edgeTime=null;
+    let edgeTime=null,playingFragment;
+    // 实测值只在本次打开的页面保留，不能沿用至另一个地址或下次访问。
+    const measurements=new WeakMap();
+    function observed(channel,sample,trial=false) {
+        if (!sample?.playing || !sample.decoded || !(sample.width>0 && sample.height>0)) {
+            if (trial) measurements.set(channel,{failed:true,at:Date.now()});
+            return;
+        }
+        const value={width:sample.width,height:sample.height,at:Date.now()};
+        const old=measurements.get(channel);
+        measurements.set(channel,value);
+        return !old || old.width!==value.width || old.height!==value.height;
+    }
+    function measured(channel) {
+        const sample=measurements.get(channel);
+        if (sample && Date.now()-sample.at<300000) return sample;
+    }
     const state=byId('liveState');
     const catchUp=byId('liveCatchUp');
     let generation = 0;
@@ -246,7 +262,7 @@
     let firstRow = 0;
     const extra = typeof LiveTools === 'undefined' ? null :
         LiveTools.mount(() => filtered, () => selected, () => render(true), play,
-            {parseLiveManifest,currentWindow,advances,manifestClock,readLiveManifest});
+            {parseLiveManifest,currentWindow,advances,manifestClock,readLiveManifest,observed});
 
     function parseLiveManifest(text) {
         const source = String(text || '');
@@ -257,13 +273,14 @@
         const sequenceMatch = source.match(/#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)/i);
         const segments = lines.filter(line => !line.startsWith('#'));
         // 时间标签指向下一片的开头。累加到最后一片，避免把较长的直播窗口当成回放。
-        let liveEdge = null;
+        let liveEdge = null, lastDuration;
         for (const line of lines) {
             if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
                 const date = Date.parse(line.slice(line.indexOf(':')+1).trim().replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
                 liveEdge = Number.isFinite(date) ? date : null;
-            } else if (liveEdge !== null && line.startsWith('#EXTINF:')) {
-                liveEdge += (parseFloat(line.slice(8)) || 0) * 1000;
+            } else if (line.startsWith('#EXTINF:')) {
+                lastDuration=parseFloat(line.slice(8)) || 0;
+                if (liveEdge!==null) liveEdge+=lastDuration*1000;
             }
         }
         const variantIndex = lines.findIndex(line => /#EXT-X-STREAM-INF\b/i.test(line));
@@ -271,7 +288,7 @@
         return {
             endList,
             vod,
-            liveEdge,
+            liveEdge,lastDuration,
             isMaster: variantIndex >= 0,
             variant,
             targetDuration: targetMatch ? Number(targetMatch[1]) : 4,
@@ -321,7 +338,7 @@
         if (channel.segmentClock && edge === null) {
             const stamp = manifest.lastSegment?.match(/(?:^|\/)(\d{13})\.ts(?:[?#]|$)/);
             if (!stamp) return null;
-            edge = Number(stamp[1]) + manifest.targetDuration * 1000;
+            edge = Number(stamp[1]) + (manifest.lastDuration || manifest.targetDuration) * 1000;
         }
         return edge;
     }
@@ -391,6 +408,19 @@
         const ranges=video.seekable;
         return ranges?.length ? ranges.end(ranges.length-1) : null;
     }
+    // 只有当前正在解码的分片可用于估算画面时刻。清单尾端和播放头的间距仅表示播放器缓冲。
+    function frameClock() {
+        const frag=playingFragment;
+        if (selected?.segmentClock && frag) {
+            const offset=video.currentTime-frag.start;
+            const file=frag.relurl || frag.url || '';
+            const stamp=file.match(/(?:^|\/)(\d{13})\.ts(?:[?#]|$)/);
+            if (stamp && offset>=0 && offset<=frag.duration) return Number(stamp[1])+offset*1000;
+        }
+        const date=instance?.playingDate?.getTime?.();
+        return Number.isFinite(date) ? date : null;
+    }
+
     function paintState() {
         const end=liveEnd();
         const lag=end===null?0:Math.max(0,end-video.currentTime);
@@ -398,11 +428,22 @@
         const behind=Number.isFinite(sync) ? sync-video.currentTime>4 : lag>22;
         catchUp.hidden=!(end!==null && (behind || video.paused));
         const current=selected?.liveState;
-        const label=video.paused?'已暂停':current==='live' ?
-            (edgeTime!==null?'直播信号已核时':'信号持续更新') :
-            current==='checking'?'正在核对直播':current==='stale'?'信号未更新':'时间待确认';
-        const text=label+(end!==null?' · 距直播端约 '+Math.round(lag)+' 秒':'');
+        const at=frameClock();
+        const age=at===null ? null : Math.round((Date.now()-at)/1000);
+        const valid=age!==null && age>=0 && age<86400;
+        const parts=[];
+        if (video.paused) parts.push('已暂停');
+        else if (current==='stale') parts.push('信号未更新');
+        else if (current==='checking') parts.push('核对信号中');
+        else if (current==='live') parts.push(edgeTime===null?'信号持续更新':'信号已核时');
+        else parts.push('信号待核实');
+        if (selected?.loop || selected?.custom && /轮播|輪播/.test(selected.group)) parts.push('节目轮播');
+        else if (!selected?.cztvGuide && !selected?.guideId && !selected?.epg) parts.push('节目未核实');
+        if (valid) parts.push((behind && lag>60?'时移约 ':'画面约慢 ')+age+' 秒');
+        else if (end!==null) parts.push('距最新分片约 '+Math.round(lag)+' 秒');
+        const text=parts.join(' · ');
         if (text!==state.textContent) state.textContent=text;
+        extra?.time(valid ? at : null);
     }
     catchUp.onclick=()=>{
         const end=liveEnd();
@@ -421,6 +462,8 @@
         request?.abort();
         request=null;
         edgeTime=null;
+        playingFragment=null;
+        extra?.time(null);
         state.textContent='';
         catchUp.hidden=true;
         if (['checking','live'].includes(selected?.liveState)) selected.liveState='unknown';
@@ -519,7 +562,10 @@
         };
         video.ontimeupdate=()=>{
             if (id!==generation || !watching) return;
-            if (video.currentTime>lastTime && video.readyState>=3) cancelStall();
+            if (video.currentTime>lastTime && video.readyState>=3 && !video.paused && !video.seeking) {
+                cancelStall();
+                if (observed(channel,{playing:true,decoded:true,width:video.videoWidth,height:video.videoHeight})) render(true);
+            }
             lastTime=video.currentTime;
             if (!stalled) paintState();
         };
@@ -578,6 +624,9 @@
                     render(true);
                     notice('该线路是点播或直播已结束。',true,channel);
                 });
+                hls.on(Hls.Events.FRAG_CHANGED,(_,data)=>{
+                    if (id===generation && data.frag?.type==='main') playingFragment=data.frag;
+                });
                 hls.on(Hls.Events.MANIFEST_PARSED, start);
                 hls.loadSource(url);
                 hls.attachMedia(video);
@@ -615,6 +664,8 @@
             return true;
         });
         byId('liveCount').textContent = filtered.length + ' 个频道';
+        byId('liveMeasure').hidden=activeGroup!=='4K' || !!group.value || !filtered.some(c=>c.url && c.uhd);
+        if (preserve!==true) extra?.leaveQuality();
         const empty = byId('liveEmpty');
         empty.hidden = filtered.length !== 0;
         empty.textContent = hiddenLinks ? '仅有官网入口，取消勾选“仅站内”即可查看。' : '当前分类没有匹配的频道';
@@ -649,17 +700,24 @@
             number.className = 'number';
             number.textContent = String(firstRow + list.childElementCount + 1).padStart(2, '0');
             const badge = document.createElement('small');
+            const check=extra?.label(channel);
+            const sample=measured(channel);
+            const current=channel===selected;
+            const loop=channel.loop || channel.custom && /轮播|輪播/.test(channel.group);
             if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
-            else if (channel.liveState === 'vod') badge.textContent = '点播清单';
-            else if (channel.liveState === 'stale') badge.textContent = '未更新';
-            else if (channel.liveState === 'offline') badge.textContent = '源不可用';
-            else if (channel.liveState === 'live') badge.textContent = edgeTime!==null?'直播中':'持续更新';
-            else if (channel.liveState === 'checking') badge.textContent = '检查中';
-            else if (channel.uhd) badge.textContent = '4K · 待验证';
-            else badge.textContent = channel.group === '卫视' ? '待验证' : channel.group;
-            if (channel.uhd) badge.className = 'uhd';
-            const check = extra?.label(channel);
-            if (check && !external && !channel.liveState) badge.textContent = check;
+            else if (channel.liveState==='vod') badge.textContent='回放或已结束';
+            else if (channel.liveState==='stale') badge.textContent='未更新';
+            else if (channel.liveState==='offline') badge.textContent='源不可用';
+            else if (sample && (activeGroup==='4K' || channel.uhd)) {
+                badge.textContent=sample.failed ? '未测出尺寸' : '实测 '+sample.width+'×'+sample.height;
+                if (!sample.failed && isUHD(sample)) badge.className='uhd';
+            } else if (loop) badge.textContent='节目轮播';
+            else if (current && channel.liveState==='live') badge.textContent=edgeTime!==null?'信号已核时':'持续更新';
+            else if (current && channel.liveState==='checking') badge.textContent='检查中';
+            else if (check) badge.textContent=check;
+            else if (channel.uhd) badge.textContent='源标 4K';
+            else badge.textContent=channel.group==='卫视' ? '待核实' : channel.group;
+            if (check && !external) badge.title='信号检测 · '+check;
             row.append(number, (extra?.favorite(channel) ? '★ ' : '') + channel.name, badge);
             list.append(row);
         });

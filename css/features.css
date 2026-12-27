@@ -203,6 +203,10 @@ html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
 #liveSubscriptionGroup { margin:0 10px 5px; padding:4px; max-width:95%; }
 #liveGuideNow { color:var(--subtle); display:grid; font-size:13px; max-width:48%; gap:4px; }
 #liveGuideNow:empty { display:none; }
+#liveGuideNow { min-width:0; }
+#liveGuideNow span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#liveDialog .guide-options { flex-wrap:wrap; }
+#liveDialog .guide-options button { flex-shrink:0; }
 #liveGuideNow progress { width:100%; height:5px; accent-color:var(--accent); }
 #liveList[data-windowed=true] { overflow-anchor:none; }
 #liveList[data-windowed=true]::before, #liveList[data-windowed=true]::after { display:block; content:''; }
@@ -255,7 +259,17 @@ html[data-theme=dark] #recommendSource option { background:var(--sheet); color:v
 @media(max-width:800px) {
     .site-tools { gap:12px; }
     .live-meta { flex-wrap:wrap; }
-    #liveGuideNow { order:3; width:100%; max-width:100%; }
+    #liveGuideNow { order:3; width:100%; max-width:100%; gap:2px; }
+    #liveDialog .live-info { display:flex; align-items:center; flex-wrap:wrap; column-gap:10px; row-gap:2px; min-height:0; flex:1; min-width:0; }
+    #liveDialog .live-meta { gap:5px; }
+    #liveDialog .live-info #liveName { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #liveDialog .live-info #liveState { flex-basis:100%; }
+    #liveDialog .live-info #liveCatchUp { font-size:12px; }
+    #liveDialog .live-info:has(#liveCatchUp:not([hidden])) #liveState { flex-basis:auto; }
+    #liveDialog #liveControl { flex-shrink:0; }
+    #liveDialog #liveSelect { max-width:106px; }
+    #liveDialog #liveList > button { padding:10px 6px; }
+    #liveDialog #liveList small.uhd { padding:0 4px; }
     .guide-options { padding-bottom:3px; }
     #liveDialog .live-top { gap:8px; padding:8px 10px; }
     #liveDialog .live-actions { gap:8px; }

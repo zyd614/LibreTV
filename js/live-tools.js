@@ -38,10 +38,10 @@ const LiveTools = (() => {
     }
     const chinaDay=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10).replace(/-/g,'');
     let lastSchedule;
-    async function zhejiangGuide(day) {
+    async function zhejiangGuide(day,signal) {
         if (lastSchedule?.day===day) return lastSchedule.entries;
         const response=await fetch('https://p.cztv.com/api/paas/program/101/'+day,{
-            signal:AbortSignal.timeout(10000),credentials:'omit',referrerPolicy:'no-referrer'
+            signal,credentials:'omit',referrerPolicy:'no-referrer'
         });
         const data=JSON.parse(await Library.readText(response,1024*1024));
         const station=data.content?.list?.find(row=>row.station_name==='浙江卫视' && String(row.station_date)===day);
@@ -53,37 +53,106 @@ const LiveTools = (() => {
         if (entries.length) lastSchedule={day,entries};
         return entries;
     }
-    let ticker;
+    // EPG 的日期按 UTC 查询，返回的时间必须带时区。只在有下一档起点时推算结束时间。
+    const schedules=new Map();
+    function parseSchedule(data,name) {
+        if (data?.name!==name || !Array.isArray(data.epg_list)) return [];
+        const times=new Map();
+        for (const row of data.epg_list) {
+            if (!/(?:Z|[+-]\d\d:?\d\d)$/.test(row?.start_date)) continue;
+            const start=Date.parse(row.start_date);
+            const title=Library.plain(row.title,96);
+            if (!Number.isFinite(start)) continue;
+            times.set(start,times.has(start) && times.get(start)!==title ? '' : title);
+        }
+        const entries=[...times].sort(([a],[b])=>a-b);
+        return entries.map(([start,title],i)=>({start,title,stop:entries[i+1]?.[0]}))
+            .filter(p=>p.title && p.stop>p.start && p.stop-p.start<=6*3600000);
+    }
+    async function referenceGuide(channel,day,signal) {
+        const key=channel.guideId;
+        const old=schedules.get(key);
+        if (old?.day===day && Date.now()-old.at<15*60000) return old.entries;
+        const url='https://epg.pw/api/epg.json?channel_id='+key+'&date='+day;
+        const res=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+        const data=JSON.parse(await Library.readText(res,1024*1024));
+        const entries=parseSchedule(data,channel.guideName || channel.name);
+        if (entries.length && !signal.aborted) schedules.set(key,{day,at:Date.now(),entries});
+        return entries;
+    }
+
+    // “直播港澳台”等节目名称并不能说明本期是现场播出。
+    function programKind(channel,title='') {
+        if (/重播|回放|复播|重温|重溫|重溫版|\b(?:replay|rerun)\b/i.test(title)) return '重播';
+        if (/轮播|輪播/.test(title) || channel.loop || channel.custom && /轮播|輪播/.test(channel.group)) return '轮播';
+        if (channel.cztvGuide) {
+            const date=title.match(/[（(](\d{6})\s*第\d+季/);
+            if (date && '20'+date[1]<chinaDay()) return '往期节目';
+        }
+        if (/^(?:【直播】|\[直播\]|直播[:：]|\(直播\))|[（(]直播[）)]$/.test(title)) return '节目单标注直播';
+        return '';
+    }
+    function slot(entries,at) {
+        const current=entries.find(p=>p.start<=at && at<p.stop);
+        const next=entries.find(p=>p.start>at);
+        return {current,next};
+    }
+    function beijingTime(at) {
+        return new Date(at+8*3600000).toISOString().slice(11,16);
+    }
+    let ticker,guideRequest,renderGuide,programTime;
     async function guide(channel) {
-        const target = document.getElementById('liveGuideNow');
-        const currentVersion = ++version;
+        const target=document.getElementById('liveGuideNow');
+        const currentVersion=++version;
         clearInterval(ticker);
+        guideRequest?.abort();
+        renderGuide=null;
+        programTime=null;
         target.replaceChildren();
-        if (!channel?.cztvGuide && !web(channel?.epg)) return;
+        if (!channel?.cztvGuide && !channel?.guideId && !web(channel?.epg)) return;
+        const controller=guideRequest=new AbortController();
+        const {signal}=controller;
+        const timeout=setTimeout(()=>controller.abort(),12000);
+        const dayKey=()=>channel.guideId ? new Date().toISOString().slice(0,10).replace(/-/g,'') : chinaDay();
+        const day=dayKey();
         try {
-            const day=chinaDay();
-            const programs = channel.cztvGuide ? {[channel.name]:await zhejiangGuide(day)} : await readGuide(channel.epg);
-            if (currentVersion !== version) return;
-            const entries = [channel.tvg,channel.name].map(k => programs[k]).find(Array.isArray) || [];
-            entries.sort((a,b) => a.start-b.start);
-            const render = () => {
-                if (channel.cztvGuide && chinaDay()!==day) return guide(channel);
-                const now = Date.now();
-                const current = entries.find(p => p.start <= now && now < p.stop);
-                const next = entries.find(p => p.start > now);
+            let entries;
+            if (channel.cztvGuide) entries=await zhejiangGuide(day,signal);
+            else if (channel.guideId) entries=await referenceGuide(channel,day,signal);
+            else {
+                const programs=await readGuide(channel.epg);
+                entries=[channel.tvg,channel.name].map(k=>programs[k]).find(Array.isArray) || [];
+            }
+            if (currentVersion!==version) return;
+            entries.sort((a,b)=>a.start-b.start);
+            let previous;
+            const render=()=>{
+                if (currentVersion!==version) return;
+                if (dayKey()!==day) return guide(channel);
+                const at=programTime ?? Date.now();
+                const {current,next}=slot(entries,at);
+                const kind=programKind(channel,current?.title);
+                const stamp=[current?.start,next?.start,kind,Math.floor(at/10000)].join('/');
+                if (previous===stamp) return;
+                previous=stamp;
                 target.replaceChildren();
                 if (current) {
-                    const bar = element('progress');
-                    bar.value = now-current.start;
-                    bar.max = current.stop-current.start;
-                    target.append(element('span','节目单　'+current.title),bar);
+                    const source=channel.cztvGuide?'台方节目单':'参考节目单';
+                    const title=element('span',(kind || source)+'　'+current.title);
+                    title.title=source+' · 北京时间 '+beijingTime(current.start)+'–'+beijingTime(current.stop);
+                    const bar=element('progress');
+                    bar.max=current.stop-current.start;
+                    bar.value=at-current.start;
+                    target.append(title,bar);
                 }
-                if (next) target.append(element('span','接下来　'+new Date(next.start).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+' '+next.title));
-                if (!current && !next) target.textContent = '暂无匹配节目';
+                if (next) target.append(element('span','下档　'+beijingTime(next.start)+' 北京时间 · '+next.title));
+                if (!current && !next) target.textContent='暂无匹配节目';
             };
+            renderGuide=render;
             render();
-            ticker = setInterval(render, 60000);
-        } catch { if (currentVersion===version) target.textContent='未能加载节目单'; }
+            ticker=setInterval(render,10000);
+        } catch { if (currentVersion===version) target.textContent='节目单暂不可用'; }
+        finally { clearTimeout(timeout); }
     }
     // 第一轮读取分片，第二轮间隔至少一个目标分片再核对序号和节目时间。
     function waitForSegment(ms,signal) {
@@ -162,6 +231,7 @@ const LiveTools = (() => {
             redraw();
         };
         id('liveFavorites').onclick = () => {
+            leaveQuality();
             filterFav = !filterFav;
             id('liveFavorites').setAttribute('aria-pressed', String(filterFav));
             redraw();
@@ -172,18 +242,63 @@ const LiveTools = (() => {
             if (filtered.length) download('LibreTV.m3u', Feeds.toM3U(filtered), 'audio/x-mpegurl');
             else id('liveProbeState').textContent = '此分类没有可导出的直连频道';
         };
-        let job;
-        const cancel = () => job?.abort();
+        let job,measuring,qualityReport=false;
+        function leaveQuality() {
+            measuring?.abort();
+            if (qualityReport) id('liveProbeState').textContent='';
+            qualityReport=false;
+        }
+        const cancel = () => { job?.abort(); leaveQuality(); };
+        const measure=id('liveMeasure');
+        measure.onclick=async()=>{
+            if (measuring) return measuring.abort();
+            if (job) return;
+            const targets=getList().filter(c=>c.url && c.uhd && !c.custom);
+            if (!targets.length) return;
+            const output=id('liveProbeState');
+            const {signal}=measuring=new AbortController();
+            qualityReport=true;
+            id('liveProbe').disabled=true;
+            measure.textContent='停止';
+            let checked=0,confirmed=0;
+            try {
+                // 仅手动运行。逐台解码，避免同时抢占带宽和硬件解码器。
+                for (const channel of targets) {
+                    if (signal.aborted) break;
+                    output.textContent='试播 '+(checked+1)+'/'+targets.length;
+                    let actual;
+                    try {
+                        actual=await probeDecodedResolution(channel.url,12000,signal,{
+                            directOnly:true,verify:true,sample:true,crossOrigin:true,live:true,
+                            prefer4K:!navigator.connection?.saveData
+                        });
+                    } catch {}
+                    if (signal.aborted) break;
+                    tools.observed(channel,actual,true);
+                    if (actual?.playing && actual.decoded && isUHD(actual)) confirmed++;
+                    checked++;
+                    redraw();
+                }
+            } finally {
+                if (qualityReport) output.textContent=(signal.aborted?'已停止 · ':'')+'实测 4K '+confirmed+'/'+checked;
+                id('liveProbe').disabled=false;
+                measure.textContent='测画质';
+                measuring=null;
+            }
+        };
         id('liveDialog').addEventListener('close', () => { cancel(); guide(null); });
         id('liveProbe').onclick = async () => {
+            if (measuring) return;
             if (job) return cancel();
             const targets = getList().filter(c => c.url);
             if (!targets.length) return;
             const button = id('liveProbe');
             const output = id('liveProbeState');
+            qualityReport=false;
             job = new AbortController();
             let finished=0, ok=0, updated=0, reviewed=0;
             const pending=[];
+            measure.disabled=true;
             button.textContent = '停止';
             output.textContent = '检测中…';
             await Library.pool(targets, 3, async channel => {
@@ -228,10 +343,16 @@ const LiveTools = (() => {
                 (reviewed?' · 更新 '+updated+'/'+reviewed:'');
             job = null;
             try { save('liveHealth', status); } catch {}
+            measure.disabled=false;
             button.textContent='检测';
             redraw();
         };
         return {
+            leaveQuality,
+            time(at) {
+                programTime=at;
+                renderGuide?.();
+            },
             visible: c => !filterFav || favorites.has(key(c)),
             change(old, current) {
                 if (old?.url && old!==current) previous=old;
@@ -247,5 +368,5 @@ const LiveTools = (() => {
             favorite: c => favorites.has(key(c))
         };
     }
-    return { mount, xmlTime, recheck };
+    return { mount, xmlTime, recheck, parseSchedule, slot, programKind, beijingTime };
 })();

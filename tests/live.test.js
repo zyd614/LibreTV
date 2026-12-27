@@ -288,3 +288,71 @@ test('持续断流仅重连一次，暂停不触发重连，结束清单直接�
     assert.equal(ended.station.channel.liveState,'vod');
     assert.equal(ended.video.paused,true);
 });
+
+test('有时间戳仅表示信号已核时，不将播出的节目认定为现场',async()=>{
+    const t0=Date.now()-16000;
+    const t=liveSession([timedSegment(10,t0),timedSegment(11,t0+8000)]);
+    await t.station.onclick();
+    t.video.onplaying();
+    await t.tick(12000);
+    const row=t.ids.liveList.children.find(node=>node.channel===t.station.channel);
+    assert.equal(row.children[2].textContent,'信号已核时');
+    assert.match(t.ids.liveState.textContent,/距最新分片约 48 秒/);
+    assert.doesNotMatch(t.ids.liveState.textContent,/直播中|画面约慢/);
+    assert.equal(t.ids.liveNotice.hidden,true);
+});
+
+test('画面延迟取当前分片的时间和播放位置，换台后立即清除',async()=>{
+    const handlers={};
+    class Hls {
+        static isSupported(){return true;}
+        static Events={FRAG_CHANGED:'frag',MANIFEST_PARSED:'parsed',LEVEL_LOADED:'level',ERROR:'error'};
+        on(event,fn){handlers[event]=fn;}
+        destroy(){} attachMedia(){} loadSource(){}
+    }
+    const stamp=Date.now()-35000;
+    const {ids,select}=channelList(undefined,{
+        loadHlsLibrary:async()=>Hls,detectMediaType:()=> 'm3u8',bindVideoQuality(){},
+        fetch:async()=>({ok:true,text:async()=>timedSegment(10,stamp)}),setTimeout(){},clearTimeout(){}
+    });
+    Object.assign(ids.liveVideo,{pause(){},load(){},paused:false,currentTime:105,readyState:3,
+        seekable:{length:1,start:()=>100,end:()=>114}});
+    const station=select('卫视').find(row=>row.dataset.name==='浙江卫视');
+    await station.onclick();
+    handlers.frag(null,{frag:{type:'main',start:100,duration:8,relurl:'video/'+stamp+'.ts'}});
+    ids.liveVideo.onplaying();
+    assert.match(ids.liveState.textContent,/画面约慢 3[01] 秒/);
+    ids.liveVideo.currentTime=115;
+    ids.liveVideo.ontimeupdate();
+    assert.doesNotMatch(ids.liveState.textContent,/画面约慢/);
+    await select('海外').find(row=>row.dataset.name==='憨豆先生 真人版').onclick();
+    ids.liveVideo.onplaying();
+    assert.match(ids.liveState.textContent,/节目轮播/);
+    assert.doesNotMatch(ids.liveState.textContent,/画面约慢/);
+});
+
+test('4K 分类在解码前标记来源声明，兼容档只显示实际尺寸',async()=>{
+    const {ids,select}=channelList(undefined,{
+        detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},clearTimeout(){},setTimeout(){},
+        isUHD:s=>s.width>=3840 && s.height>=2160
+    });
+    const rows=select('4K');
+    assert.equal(ids.liveMeasure.hidden,false);
+    const station=rows.find(row=>row.dataset.name==='河北卫视');
+    assert.equal(station.children[2].textContent,'源标 4K');
+    const video=ids.liveVideo;
+    Object.assign(video,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{},paused:false,
+        videoWidth:960,videoHeight:540,readyState:3,currentTime:1});
+    await station.onclick();
+    video.onplaying();
+    video.ontimeupdate();
+    const tag=()=>ids.liveList.children.find(row=>row.channel===station.channel).children[2];
+    assert.equal(tag().textContent,'实测 960×540');
+    assert.notEqual(tag().className,'uhd');
+    Object.assign(video,{videoWidth:3840,videoHeight:2160,currentTime:3});
+    video.ontimeupdate();
+    assert.equal(tag().className,'uhd');
+    assert.equal(tag().textContent,'实测 3840×2160');
+    select('海外');
+    assert.equal(ids.liveMeasure.hidden,true);
+});

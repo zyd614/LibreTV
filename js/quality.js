@@ -88,7 +88,8 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
     const control = field('Control');
     const select = field('Select');
     const update = () => {
-        status.textContent = formatVideoResolution(video.videoWidth, video.videoHeight);
+        const size=video.readyState>=2 && formatVideoResolution(video.videoWidth,video.videoHeight);
+        status.textContent=size ? '实测 '+size : '';
     };
     status.textContent = '';
     control.style.display = 'none';
@@ -96,6 +97,8 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
     video.addEventListener('loadedmetadata', update);
     video.addEventListener('loadeddata', update);
     video.addEventListener('resize', update);
+    video.addEventListener('playing', update);
+    video.addEventListener('emptied', update);
     update();
 
     function setup() {
@@ -115,6 +118,7 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
             const { index, width, height, bitrate } = level;
             const rate = bitrate ? (bitrate / 1e6).toFixed(1) + ' Mbps' : '';
             let label = formatVideoResolution(width,height) || (height ? height+'P' : '');
+            if (label) label='标称 '+label;
             const format=streamFormat(hls.levels[index]);
             if (format) label=[label,format].filter(Boolean).join(' · ');
             if (label && levels.some(other => other !== level && other.width===width && other.height === height)) {
@@ -133,8 +137,9 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
         } else if (uhd!=null) {
             // 只设置首档，后续允许 HLS 根据实际下载速度降档。
             hls.startLevel=uhd;
-        } else if (prefix==='live' && !preference && levels[0].width >= 3840 && levels[0].height >= 2160) {
-            hls.startLevel = levels[0].index;
+        } else if (prefix==='live' && !preference && !globalThis.navigator?.connection?.saveData) {
+            const initial=preferredUHDLevel(hls.levels);
+            if (initial!=null) hls.startLevel=initial;
         }
         select.onchange = () => {
             const i = Number(select.value);
@@ -148,6 +153,8 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
         video.removeEventListener('loadedmetadata', update);
         video.removeEventListener('loadeddata', update);
         video.removeEventListener('resize', update);
+        video.removeEventListener('playing', update);
+        video.removeEventListener('emptied', update);
         if (hls) hls.off(Hls.Events.MANIFEST_PARSED, setup);
         select.onchange = null;
         control.style.display = 'none';
@@ -168,7 +175,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
-        video.preload = options.verify ? 'auto' : 'metadata';
+        video.preload = options.verify || options.allLevels ? 'auto' : 'metadata';
         if (options.crossOrigin) video.crossOrigin = 'anonymous';
         const events = ['loadedmetadata', 'loadeddata', 'resize'];
         if (options.sample) events.push('timeupdate','playing','waiting');
@@ -192,7 +199,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         const cancel = () => finish(tryingUHD ? {retryAuto:true} : null);
         const check = event => {
             if (options.sample && event?.type === 'waiting' && firstFrame != null) stalls++;
-            if (video.videoWidth && video.videoHeight && (!options.verify || video.readyState >= 2)) {
+            if (video.videoWidth && video.videoHeight && (!(options.verify || options.allLevels) || video.readyState>=2)) {
                 const dimensions = { width: video.videoWidth, height: video.videoHeight, decoded: true };
                 if (options.verify) dimensions.duration = video.duration;
                 if (options.sample) {
@@ -223,6 +230,9 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                 };
                 hls = new Hls(config);
                 hls.on(Hls.Events.ERROR, (_, data) => { if (data?.fatal) cancel(); });
+                if (options.live) hls.on(Hls.Events.LEVEL_LOADED, (_,data) => {
+                    if (data?.details?.live===false) finish(null);
+                });
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
                     const levels = hls.levels.filter(l => l.width && l.height)
                         .map(({width,height})=>({width,height})).sort((a,b)=>b.height-a.height||b.width-a.width);

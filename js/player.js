@@ -1735,16 +1735,19 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
             rows.push(button);
         }
         if (view === 'quality') {
-            for (const {width,height,options} of groups) {
+            for (const {width,height,options,confirmed} of groups) {
                 const target = {width,height};
-                const hint = (options.length > 1 ? options.length+' 条线路' : options[0].name) +
-                    (options.some(o=>o.decoded) ? ' · 实测' : ' · 清单标注');
+                const proof=!confirmed ? '清单标注' : confirmed===options.length ? '实测' : confirmed+' 条实测';
+                const hint = (options.length > 1 ? options.length+' 条线路' : options[0].name)+' · '+proof;
                 row(SourceQuality.label(target), hint, () => select(options, target));
             }
         } else {
             for (const entry of entries.slice().sort(SourceTrial.order)) {
-                const dims = entry.levels.map(SourceQuality.size).join(' / ');
-                const hint = entry.failed ? '校验失败' : dims ? dims+(entry.decoded?' · 实测':' · 清单标注')+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
+                const dims=entry.levels.map(level=>{
+                    const size=SourceQuality.size(level);
+                    return (entry.actual && SourceQuality.size(entry.actual)===size ? '实测 ' : '标称 ')+size;
+                }).join(' / ');
+                const hint = entry.failed ? '校验失败' : dims ? dims+' · '+entry.ms+' ms' : '未测出尺寸 · 点击重试';
                 row(entry.name, hint, () => select([entry]), entry.failed);
             }
         }
@@ -1768,10 +1771,11 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
         const verified = await SourceQuality.verify(options, target, signal, async (entry, level) => {
             state.textContent = '正在试播 '+entry.name+'，校验画面与时长…';
             const actual = await probeDecodedResolution(entry.url, 9000, signal, {
-                directOnly:true, verify:true, target:level, crossOrigin:!usesNativeVideo(entry.url),
+                directOnly:true, verify:true, sample:true, target:level, crossOrigin:!usesNativeVideo(entry.url),
                 loader:adFilteringEnabled ? CustomHlsJsLoader : undefined
             });
-            if (SourceQuality.compatibleDuration(art?.video?.duration, actual.duration, art?.video?.currentTime || 0)) {
+            if (actual.playing && actual.decoded &&
+                SourceQuality.compatibleDuration(art?.video?.duration,actual.duration,art?.video?.currentTime || 0)) {
                 return actual;
             }
         });

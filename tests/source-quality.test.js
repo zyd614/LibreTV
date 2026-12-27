@@ -188,3 +188,46 @@ test('同名同年有电影和剧集时只查目标类别，详情类别改变�
     type='动作片';
     assert.equal(await api.discover('a',series,signal),undefined);
 });
+
+test('多档清单的 4K 必须实测，不会把其它档位或同组线路也标为实测', async()=>{
+    const {api,tab}=setup();
+    const {signal}=new AbortController();
+    const probes=[];
+    tab.probeDecodedResolution=async (url,timeout,sig,options)=>{
+        probes.push(options);
+        if (options.allLevels) return {levels:[uhd,full]};
+        assert.equal(sig,signal);
+        assert.equal(options.sample,true);
+        assert.equal(options.target,uhd);
+        return {...uhd,playing:true,decoded:true};
+    };
+    const high=await api.measure({url:'A'},signal);
+    const untested={url:'B',levels:[uhd,full],ms:0};
+    const [large,normal]=api.groups([untested,high]);
+    assert.equal(probes.length,2);
+    assert.equal(large.confirmed,1);
+    assert.equal(large.options[0].url,'A');
+    assert.equal(normal.confirmed,0);
+});
+
+test('高档虚标时使用实际解码宽高，省流量和取消时不额外试播',async()=>{
+    const {api,tab}=setup();
+    let trials=0;
+    tab.probeDecodedResolution=async (url,t,signal,options)=>{
+        if (options.allLevels) return {levels:[uhd,full,hd]};
+        trials++;
+        return {...full,playing:true,decoded:true};
+    };
+    const job=new AbortController();
+    const measure=()=>api.measure({url:'A'},job.signal);
+    const entry=await measure();
+    assert.equal(entry.decoded,true);
+    assert.deepEqual(Array.from(entry.levels,api.size),['1920×1080','1280×720']);
+    assert.equal(api.groups([entry])[0].confirmed,1);
+    tab.navigator={connection:{saveData:true}};
+    assert.equal((await measure()).decoded,false);
+    tab.navigator.connection.saveData=false;
+    job.abort();
+    await measure();
+    assert.equal(trials,1);
+});

@@ -72,7 +72,10 @@ const SourceQuality = (() => {
                 if (!options.some(item=>item.url===entry.url)) options.push(entry);
             }
         }
-        for (const group of map.values()) group.options.sort(compare);
+        for (const group of map.values()) {
+            group.options.sort((a,b)=>Number(confirmed(b,group))-Number(confirmed(a,group)) || compare(a,b));
+            group.confirmed=group.options.filter(option=>confirmed(option,group)).length;
+        }
         return [...map.values()].sort((a,b)=>b.width*b.height-a.width*a.height);
     }
 
@@ -131,12 +134,30 @@ const SourceQuality = (() => {
         return choices;
     }
 
+    // 一条多档 HLS 中，某一档通过试播不等于其它档也已实测。
+    function confirmed(entry,level) {
+        return !!entry.decoded && !!entry.actual && size(entry.actual)===size(level);
+    }
     async function measure(entry,signal) {
-        const started = performance.now();
-        const dimensions = await probeDecodedResolution(entry.url,7500,signal,{allLevels:true,directOnly:true});
-        const raw = dimensions.levels || (validSize(dimensions) ? [dimensions] : []);
-        const levels = [...new Map(raw.filter(validSize).map(v=>[size(v),v])).values()];
-        return {...entry,levels,decoded:!!dimensions.decoded,ms:levels.length ? Math.round(performance.now()-started) : Infinity};
+        const started=performance.now();
+        const dimensions=await probeDecodedResolution(entry.url,7500,signal,{allLevels:true,directOnly:true});
+        const raw=dimensions.levels || (validSize(dimensions) ? [dimensions] : []);
+        const levels=new Map(raw.filter(validSize).map(v=>[size(v),v]));
+        let actual=dimensions.decoded && validSize(dimensions) ? dimensions : undefined;
+        const target=raw.find(isUHD);
+        if (!actual && target && !signal.aborted && !globalThis.navigator?.connection?.saveData) {
+            // 只为声称有 4K 的多档源额外试一次。无法解码时保留原标注供手动重试。
+            const probe=await probeDecodedResolution(entry.url,8000,signal,{
+                directOnly:true,verify:true,sample:true,crossOrigin:true,target
+            });
+            if (probe.decoded && probe.playing && validSize(probe) && !signal.aborted) {
+                actual={width:probe.width,height:probe.height};
+                levels.delete(size(target));
+                levels.set(size(actual),actual);
+            }
+        }
+        return {...entry,levels:[...levels.values()],actual,decoded:!!actual,
+            ms:levels.size ? Math.round(performance.now()-started) : Infinity};
     }
 
     async function verify(entries, target, signal, check) {
