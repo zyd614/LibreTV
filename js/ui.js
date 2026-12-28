@@ -136,7 +136,9 @@ function updateSiteStatus(isAvailable) {
 
 function closeModal() {
     if (typeof sourceSearch !== 'undefined') sourceSearch?.abort();
-    document.getElementById('modal').classList.add('hidden');
+    const modal=document.getElementById('modal');
+    if (modal.open) modal.close();
+    modal.classList.add('hidden');
     // 清除 iframe 内容
     document.getElementById('modalContent').innerHTML = '';
 }

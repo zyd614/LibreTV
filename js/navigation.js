@@ -98,8 +98,8 @@ if (typeof document!=='undefined') {
             if (document.fullscreenElement || document.querySelector('.art-fullscreen-web')) return false;
             const expanded=root.id==='liveDialog' && root.querySelector('#livePicker [aria-expanded=true]');
             if (expanded) { expanded.click(); expanded.focus({preventScroll:true}); }
-            else if (root.tagName==='DIALOG') root.close();
             else if (root.id==='modal') closeModal();
+            else if (root.tagName==='DIALOG') root.close();
             else if (panels.includes(root)) root.classList.remove('show');
             else if (root.id==='messageBoxModal') byId('closeBoxModal')?.click();
             else if (root!==document.body) return false;
@@ -108,6 +108,37 @@ if (typeof document!=='undefined') {
             else return false;
             return true;
         }
+        // 原生 dialog 的遮罩点击也会以 dialog 为 target。只接受同一遮罩上开始、结束的轻点。
+        let press;
+        function onBackdrop(event,root) {
+            if (event.target!==root) return false;
+            if (root.id==='modal') return true;
+            if (root.tagName!=='DIALOG' || !root.open) return false;
+            const {left,right,top,bottom}=root.getBoundingClientRect();
+            return event.clientX<left || event.clientX>=right || event.clientY<top || event.clientY>=bottom;
+        }
+        document.addEventListener('pointerdown',event=>{
+            const root=event.target;
+            press=event.isPrimary && event.button===0 && onBackdrop(event,root)
+                ? {root,id:event.pointerId,x:event.clientX,y:event.clientY} : null;
+        },true);
+        document.addEventListener('pointercancel',()=>{press=null;},true);
+        document.addEventListener('pointermove',event=>{
+            if (press && Math.hypot(event.clientX-press.x,event.clientY-press.y)>8) press=null;
+        },true);
+        document.addEventListener('pointerup',event=>{
+            if (press && (event.pointerId!==press.id || !onBackdrop(event,press.root))) press=null;
+        },true);
+        document.addEventListener('click',event=>{
+            const down=press;
+            press=null;
+            if (!down || event.defaultPrevented || event.button!==0 || !onBackdrop(event,down.root) ||
+                Math.hypot(event.clientX-down.x,event.clientY-down.y)>8 || active()!==down.root) return;
+            if (down.root.id==='modal') closeModal();
+            else down.root.close();
+            event.preventDefault();
+            event.stopPropagation();
+        },true);
         function move(root,from,key) {
             if (!from || from===document.body || !root.contains(from) || !shown(from)) {
                 const initial=root===document.body ? byId(player?'tvPlayback':'searchInput') : null;

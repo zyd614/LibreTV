@@ -1030,7 +1030,7 @@ function hookInput() {
 document.addEventListener('DOMContentLoaded', hookInput);
 
 // 显示详情 - 修改为支持自定义API
-async function showDetails(id, vod_name, sourceCode, item = {}, previewData) {
+async function showDetails(id, vod_name, sourceCode, item = {}, previewData, catalog) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -1049,7 +1049,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}, previewData) {
         PlaybackRecovery.unused(preview,film.alternatives,TVSettings.active(selectedAPIs)).length>0;
     const automatic=localStorage.getItem('autoTestSources')!=='false' &&
         localStorage.getItem('autoSwitchSource')!=='false' && !navigator.connection?.saveData;
-    const alternatives=(exclude=[])=>showSourceChoices(film,null,null,{findNow:canExpand,exclude});
+    const alternatives=(exclude=[])=>showSourceChoices(film,catalog,null,{findNow:canExpand,exclude});
     showLoading();
     try {
         let data = previewData;
@@ -1085,7 +1085,7 @@ async function showDetails(id, vod_name, sourceCode, item = {}, previewData) {
             data = await response.json();
         }
 
-        if (originatingSearch !== activeSearch) return;
+        if (originatingSearch !== activeSearch || (catalog && !catalog.open)) return;
         const kind=mediaKind({type_name:data.videoInfo?.type,source_code:sourceCode,vod_remarks:data.videoInfo?.remarks});
         if ((item.indexed || preview) && data.episodes?.length &&
             (!SourceQuality.matches({title:vod_name,year:item.vod_year},item,data.videoInfo || {}) ||
@@ -1189,20 +1189,23 @@ async function showDetails(id, vod_name, sourceCode, item = {}, previewData) {
             `;
         }
 
-        if (canExpand || film.alternatives.length>1) {
+        if (canExpand || film.alternatives.length>1 || data.videoInfo?.multipleLines ||
+            (item.vod_year && !API_SITES[sourceCode]?.qualitySource)) {
             const actions=Library.element('div',undefined,'version-actions');
-            actions.append(Library.button(canExpand ? '找备用线路' : '其他片源',()=>{
-                closeModal();
-                alternatives(data.episodes);
-            }));
+            actions.append(Library.button('全部线路',()=>showSourceChoices(film,null,null,{allLines:true})));
             const grid=modalContent.querySelector('#episodesGrid');
             if (grid) grid.before(actions);
             else modalContent.append(actions);
         }
         modal.classList.remove('hidden');
+        if (!modal.open) {
+            // 与原生弹窗的显示顺序一致，让遥控器和 Esc 总能回到上一层。
+            document.body.append(modal);
+            modal.showModal();
+        }
     } catch (error) {
-        if (originatingSearch !== activeSearch) return;
-        if (canExpand || film.alternatives.length>1) return showSourceChoices(film,null,null,{findNow:automatic && canExpand});
+        if (originatingSearch !== activeSearch || (catalog && !catalog.open)) return;
+        if (canExpand || film.alternatives.length>1) return showSourceChoices(film,catalog,null,{findNow:automatic && canExpand});
         console.error('获取详情错误:', error);
         showToast('获取详情失败，请稍后重试', 'error');
     } finally {
@@ -1254,7 +1257,7 @@ function showVideoPlayer(url) {
     // 在打开播放器前，隐藏详情弹窗
     const detailModal = document.getElementById('modal');
     if (detailModal) {
-        detailModal.classList.add('hidden');
+        closeModal();
     }
     // 临时隐藏搜索结果和豆瓣区域，防止高度超出播放器而出现滚动条
     document.getElementById('resultsArea').classList.add('hidden');
@@ -1279,7 +1282,7 @@ function closeVideoPlayer(home = false) {
         // 关闭播放器时也隐藏详情弹窗
         const detailModal = document.getElementById('modal');
         if (detailModal) {
-            detailModal.classList.add('hidden');
+            closeModal();
         }
         // 如果启用豆瓣区域则显示豆瓣区域
         if (localStorage.getItem('doubanEnabled') === 'true') {

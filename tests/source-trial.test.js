@@ -311,8 +311,8 @@ test('倒序剧集按第 1 集试播，不用其他集代替缺失或重复的�
     assert.deepEqual(urls,['https://media.example/1']);
 });
 
-test('单源试播失败后补一条已解码的备用线路，选择结果保留两个编号',async()=>{
-    const {tab,trial}=page();
+function choicePage() {
+    const {tab,trial,storage}=page();
     const state={};
     const node=()=>({
         children:[],classList:{toggle(){}},setAttribute(){},addEventListener(){},
@@ -328,6 +328,11 @@ test('单源试播失败后补一条已解码的备用线路，选择结果保�
     vm.runInContext(readFileSync(new URL('../js/playback-recovery.js',import.meta.url),'utf8'),tab);
     const manager=readFileSync(new URL('../js/manager.js',import.meta.url),'utf8');
     vm.runInContext(manager.slice(0,manager.indexOf('\n(() => {')),tab);
+    return {tab,trial,state,storage};
+}
+
+test('单源试播失败后补一条已解码的备用线路，选择结果保留两个编号',async()=>{
+    const {tab,trial,state}=choicePage();
     const primary={...hit,type_name:'动作片',source_code:'bfzy'};
     const alternate={...primary,source_code:'ruyi',vod_id:'88'};
     const group={...primary,alternatives:[primary]};
@@ -345,6 +350,69 @@ test('单源试播失败后补一条已解码的备用线路，选择结果保�
     list.children[0].children[0].onclick();
     assert.equal(state.choice[0],'88');
     assert.deepEqual(Array.from(state.choice[3].alternatives,v=>v.vod_id),['123','88']);
+});
+
+test('全部线路保留同站多条地址，排除错年与重复链接，按指定线路测画质和选片',async()=>{
+    const {tab,state,storage}=choicePage();
+    storage.set('autoTestSources','false');
+    tab.selectedAPIs=['bfzy','ruyi','hongniu','mdzy'];
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    const film={...primary,alternatives:[primary]};
+    const queries=[],probes=[];
+    tab.searchByAPIAndKeyWord=async key=>{
+        queries.push(key);
+        return [{...primary,source_code:key,vod_id:'22'}];
+    };
+    tab.fetch=async path=>{
+        const source=new URL(path,'https://example.org').searchParams.get('source');
+        return reply({
+            episodes:['https://media.example/'+(source==='hongniu'?'ruyi':source)],
+            videoInfo:{title,year:source==='mdzy'?2024:2025,type:'动作片',play_source_index:0},
+            extraLines:source==='bfzy'?[{episodes:['https://media.example/second'],sourceIndex:1}]:[]
+        });
+    };
+    tab.probeDecodedResolution=async url=>{probes.push(url);return {...sample,decoded:true};};
+    tab.showSourceChoices(film);
+    const [, ,list,more]=state.content.children;
+    assert.equal(more.textContent,'全部线路');
+    await more.onclick();
+    assert.deepEqual(queries.sort(),['hongniu','mdzy','ruyi']);
+    assert.equal(list.children.length,3);
+    assert.deepEqual(probes,[]);
+    const second=list.children.find(row=>row.children[0].children[0].endsWith('线路2'));
+    await second.children[1].onclick();
+    assert.deepEqual(probes,['https://media.example/second']);
+    second.children[0].onclick();
+    assert.equal(state.choice[4].episodes[0],'https://media.example/second');
+    assert.equal(state.choice[3].alternatives.length,2);
+    assert.equal(film.alternatives.length,1);
+});
+
+test('展开全部线路时取消自动试播，迟到的结果不能改掉所选线路',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    tab.selectedAPIs=['bfzy'];
+    tab.fetch=async()=>reply({
+        episodes:['https://media.example/first'],
+        videoInfo:{title,year:2025,type:'动作片',play_source_index:0},
+        extraLines:[{episodes:['https://media.example/second'],sourceIndex:1}]
+    });
+    let finish,probeSignal;
+    tab.probeDecodedResolution=(url,ms,signal)=>{
+        probeSignal=signal;
+        return new Promise(resolve=>{finish=resolve;});
+    };
+    tab.showSourceChoices({...primary,alternatives:[primary]});
+    await new Promise(resolve=>setImmediate(resolve));
+    const [, ,list,more]=state.content.children;
+    await more.onclick();
+    assert.equal(probeSignal.aborted,true);
+    finish({...sample,decoded:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(list.children.length,2);
+    assert.equal(list.children[1].children[1].disabled,false);
+    list.children[1].children[0].onclick();
+    assert.equal(state.choice[4].episodes[0],'https://media.example/second');
 });
 
 function reports(at=Date.now()) {

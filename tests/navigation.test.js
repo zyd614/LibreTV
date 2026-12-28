@@ -52,3 +52,48 @@ test('切换关键词后旧查询停止派发排队中的站点',async()=>{
     });
     assert.deepEqual(seen,[0,1,2,3]);
 });
+
+test('轻点遮罩只返回最上层，内容、拖动、取消和右键不触发返回',()=>{
+    const events={},closed=[],dialogs=[];
+    const document={
+        documentElement:{dataset:{}},getElementById:()=>null,querySelectorAll:()=>dialogs,
+        addEventListener(type,handler){(events[type]??=[]).push(handler);}
+    };
+    const ctx=vm.createContext({document,window:{addEventListener(){}},localStorage:{getItem:()=>null},
+        closeModal(){closed.push(dialogs.pop().id);}});
+    vm.runInContext(readFileSync(new URL('../js/navigation.js',import.meta.url),'utf8'),ctx);
+    function dialog(id) {
+        const el={id,tagName:'DIALOG',open:true,close(){this.open=false;closed.push(dialogs.pop().id);},
+            getBoundingClientRect:()=>({left:20,top:30,right:600,bottom:400})};
+        dialogs.push(el);
+        return el;
+    }
+    const catalog=dialog('catalog'),sources=dialog('sources');
+    function send(type,target,x=10,button=0) {
+        const event={target,clientX:x,clientY:120,pointerId:1,isPrimary:true,button,
+            preventDefault(){},stopPropagation(){}};
+        for (const handler of events[type]) handler(event);
+    }
+    const tap=(target,x,button)=>['pointerdown','pointerup','click'].forEach(type=>send(type,target,x,button));
+    tap(catalog);
+    tap(sources,110);
+    tap(sources,10,2);
+    for (const type of ['pointercancel','pointermove']) {
+        send('pointerdown',sources);
+        send(type,sources,50);
+        send('pointerup',sources);
+        send('click',sources);
+    }
+    send('pointerdown',{tagName:'SPAN'});
+    send('pointerup',sources);
+    send('click',sources);
+    assert.deepEqual(closed,[]);
+    tap(sources);
+    assert.deepEqual(closed,['sources']);
+    assert.equal(catalog.open,true);
+    const detail=dialog('modal');
+    tap(detail);
+    assert.deepEqual(closed,['sources','modal']);
+    tap(catalog);
+    assert.deepEqual(closed,['sources','modal','catalog']);
+});

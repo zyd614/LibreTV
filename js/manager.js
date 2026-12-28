@@ -1,6 +1,6 @@
 // 数据源管理、订阅与同名资源选择。外部数据只作为文本渲染。
-function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={}) {
-    const { modal, content } = featureDialog(film.vod_name, catalog ? '返回片库' : '关闭');
+function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=false,exclude=[]}={}) {
+    const { modal, content } = featureDialog(film.vod_name, catalog ? '返回片库' : allLines ? '返回详情' : '关闭');
     const {element, button} = Library;
     const bar = element('div',undefined,'feature-bar');
     const status = element('p',undefined,'feature-help');
@@ -9,7 +9,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
     const controller = new AbortController();
     const {signal}=controller;
     modal.addEventListener('close', () => { controller.abort(); onReturn?.(); }, {once:true});
-    let best, running, ready, uhdReady;
+    let best, running, ready, uhdReady, trialController;
     // 备用结果只属于当前选片窗口。传给播放器时带上编号，不改写首页搜索和片库的结果。
     const options=film.alternatives.slice();
     const preview=PlaybackRecovery.preview(film);
@@ -22,7 +22,8 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         const tags=getQualityTags(item).map(tag=>tag==='4K'?'源标 4K':tag);
         const sub = [item.type_name==='4K电影'?'电影':item.type_name,item.vod_year,...tags,listingRemarks(item)]
             .filter(x => x && x!=='0').join(' · ');
-        open.append(element('small',sub));
+        const description=element('small',sub);
+        open.append(description);
         const probe = button('测画质', async () => {
             if (running) return;
             await scan([state]);
@@ -34,7 +35,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         }
         row.append(open,probe);
         list.append(row);
-        return Object.assign(state,{probe});
+        return Object.assign(state,{probe,open,description});
     }
     const rows=options.map(makeRow);
     const direct=rows.filter(r=>!r.external);
@@ -51,7 +52,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         scan(remaining.length?remaining:rows);
     });
     const smart=button('智能播放',async()=>{
-        smart.disabled=true;
+        smart.disabled=more.disabled=true;
         smart.textContent='优选中…';
         try {
             const waiting=running;
@@ -75,29 +76,115 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             if (best && modal.open) choose(best,true);
         } finally {
             smart.disabled=false;
+            more.disabled=expanding;
             smart.textContent=best?.result?.data.episodes.length>1?'智能选集':'智能播放';
         }
     });
     smart.className='action-primary';
     smart.hidden=!direct.length;
-    const count=element('span',rows.length+' 个片源');
-    const more=button('找备用线路',()=>scan([],{lookup:true}));
-    more.hidden=!backupKeys().length;
+    const count=element('span',rows.length+' 条线路');
+    const more=button('全部线路',expandAll);
+    more.hidden=!direct.length;
+    const summary=element('p',undefined,'feature-help');
+    summary.hidden=true;
+    summary.setAttribute('role','status');
     bar.append(count,all,smart);
-    content.append(bar,status,list,more);
+    content.append(bar,status,list,more,summary);
+
+    // 手动展开查询所有启用的常规站点。只读线路资料，解码仍由“测画质”或智能播放触发。
+    let expanding=false;
+    async function expandAll() {
+        if (expanding || signal.aborted) return;
+        expanding=true;
+        // 展开时停止尚未完成的自动试播，避免同一站的画质结果写到另一条线路上。
+        if (running) {
+            trialController.abort();
+            running=null;
+            for (const r of rows) {
+                if (!r.checked && !r.result) r.probe.textContent='测画质';
+            }
+            status.textContent='';
+        }
+        more.disabled=all.disabled=smart.disabled=true;
+        for (const r of rows) r.probe.disabled=true;
+        const kind=film.indexed && film.kind || mediaKind(film);
+        const lookup={title:film.vod_name,year:film.vod_year,kind,preview:true};
+        const tasks=direct.map(state=>({key:state.item.source_code,state}));
+        const known=new Set(options.map(item=>item.source_code));
+        if (/^(?:19|20)\d{2}$/.test(lookup.year) && kind!=='其他') {
+            for (const key of TVSettings.active(selectedAPIs)) {
+                const site=API_SITES[key] || (/^custom_\d+$/.test(key) && getCustomApiInfo(key.slice(7)));
+                if (known.has(key) || !site || site.qualitySource || site.adult || site.isAdult) continue;
+                tasks.push({key});
+            }
+        }
+        let done=0,failed=0;
+        const seen=new Set();
+        const progress=()=>{
+            more.textContent='查找中 '+done+' / '+tasks.length;
+            count.textContent=rows.length+' 条线路';
+        };
+        progress();
+        await Library.pool(tasks,6,async ({key,state})=>{
+            const task=AbortSignal.any([signal,AbortSignal.timeout(12000)]);
+            try {
+                const matches=state?[state.item]:undefined;
+                const entries=await SourceQuality.discover(key,{...lookup,matches},task);
+                if (signal.aborted || !modal.open) return;
+                if (task.aborted) { failed++;return; }
+                // 同站多线路分开展示。已试播的行保持绑定原来测过的地址。
+                const current=state;
+                const first=entries?.find(entry=>entry.url===current?.result?.url) || entries?.[0];
+                if (!first) return;
+                let used=false;
+                for (const entry of [first,...entries.filter(e=>e!==first)]) {
+                    const info=entry.data.videoInfo;
+                    if (!current && (!info.title || !SourceQuality.matches(lookup,entry.hit,info) ||
+                        String(info.year || entry.hit.vod_year || '').match(/(?:19|20)\d{2}/)?.[0]!==String(lookup.year) ||
+                        mediaKind({type_name:info.type || entry.hit.type_name,source_code:key,vod_remarks:info.remarks})!==kind ||
+                        /预告|花絮|解说|成人|伦理/.test(info.remarks || ''))) continue;
+                    const id=JSON.stringify(entry.data.episodes);
+                    if (seen.has(id) && !(current && !used)) continue;
+                    seen.add(id);
+                    let line=current;
+                    if (!line || used) {
+                        line=makeRow(entry.hit);
+                        rows.push(line);
+                        direct.push(line);
+                        if (!used) options.push(entry.hit);
+                    }
+                    used=true;
+                    line.entry=entry;
+                    line.open.replaceChildren(entry.name,line.description);
+                    if (!line.result && entries.length>1) line.probe.textContent='测画质';
+                    line.probe.disabled=!!running;
+                }
+            } catch { failed++; }
+            finally { done++;progress(); }
+        },signal);
+        if (signal.aborted || !modal.open) return;
+        expanding=false;
+        more.hidden=true;
+        smart.disabled=false;
+        all.disabled=!!running;
+        if (!running) for (const r of rows) r.probe.disabled=false;
+        const remaining=rows.filter(r=>!r.checked).length;
+        all.textContent=remaining===rows.length?'全部检测':remaining?'检测剩余 '+remaining+' 条':'全部重测';
+        summary.textContent='已查 '+tasks.length+' 项'+(failed?' · '+failed+' 项未响应':'')+'，未试播的线路可手动检测';
+        summary.hidden=false;
+    }
 
     function choose(state, play=false) {
         const {item,result}=state;
         const info={...item,alternatives:options};
         controller.abort();
         modal.close();
-        catalog?.close();
         if (play && result?.data.episodes.length===1) {
             FilmInfo.save(item.source_code,item.vod_id,result.data.videoInfo,info);
             currentEpisodes=result.data.episodes;
             playVideo(result.url,item.vod_name,item.source_code,0,item.vod_id);
         } else {
-            showDetails(String(item.vod_id).replace(/[^\w.-]/g,''),item.vod_name,item.source_code,info,result?.data);
+            showDetails(String(item.vod_id).replace(/[^\w.-]/g,''),item.vod_name,item.source_code,info,result?.data || state.entry?.data,catalog);
         }
     }
 
@@ -106,28 +193,33 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         probe.replaceChildren(element('span','实测 '+SourceQuality.size(result)),element('small','首帧 '+elapsed+' 秒'));
         probe.title='点击重新试播';
     }
-    async function check(state,onPlayable) {
+    async function check(state,onPlayable,signal) {
         const {item,probe}=state;
         probe.textContent='试播中…';
+        state.checked=false;
         state.result=undefined;
         try {
             if (state.external) {
                 const data=await QualitySources.detail(item.source_code,item.vod_id,signal);
                 const actual=await probeDecodedResolution(data.episodes[0],8500,signal,{verify:true});
+                if (signal.aborted) return;
                 probe.textContent=actual.height ? SourceQuality.size(actual) : '未测出尺寸';
                 return;
             }
-            state.result=await SourceTrial.testFilm(item,signal,undefined,result=>{
+            const result=await SourceTrial.testFilm(item,signal,undefined,result=>{
+                if (signal.aborted) return;
                 state.result=result;
                 describe(probe,result);
                 onPlayable(state);
-            });
-            if (!state.result) throw new Error('未能试播');
+            },state.entry);
+            if (signal.aborted) return;
+            if (!result) throw new Error('未能试播');
+            state.result=result;
             describe(probe,state.result);
-        } catch { probe.textContent='未能试播 · 重试'; }
-        finally { state.checked=true; }
+        } catch { if (!signal.aborted) probe.textContent='未能试播 · 重试'; }
+        finally { if (!signal.aborted) state.checked=true; }
     }
-    async function findBackup(keys) {
+    async function findBackup(keys,signal) {
         status.textContent=preview.kind==='剧集' ? '正在核对同名同年剧集，试播第 1 集…' : '正在查找并试播同名同年电影…';
         const seen=[...exclude];
         for (const {result} of rows) {
@@ -145,6 +237,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         },seen);
         if (!entry || signal.aborted || !modal.open) return;
         const {hit,sample}=entry;
+        if (direct.some(r=>r.item.source_code===entry.key)) return;
         const state=makeRow(hit);
         state.result={...entry,...sample};
         state.checked=true;
@@ -155,13 +248,14 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         options.push(hit);
         rows.push(state);
         direct.push(state);
-        count.textContent=rows.length+' 个片源';
-        more.hidden=!backupKeys().length;
+        count.textContent=rows.length+' 条线路';
         return state;
     }
     function scan(batch,{lookup=false,allowFallback=false}={}) {
-        if (running || signal.aborted || (!batch.length && !lookup)) return running;
-        all.disabled=more.disabled=true;
+        if (running || controller.signal.aborted || (!batch.length && !lookup)) return running;
+        trialController=new AbortController();
+        const signal=AbortSignal.any([controller.signal,trialController.signal]);
+        all.disabled=true;
         let notify,notifyUHD;
         ready=new Promise(resolve=>{notify=resolve;});
         uhdReady=new Promise(resolve=>{notifyUHD=resolve;});
@@ -184,17 +278,17 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             progress();
         }
         running=Library.pool(batch,3,async state=>{
-            await check(state,consider);
+            await check(state,consider,signal);
             if (signal.aborted) return;
             done++;
             progress();
         },signal).then(async()=>{
             if (signal.aborted || !modal.open) return;
-            const need=lookup || (allowFallback && rows.every(r=>r.checked && !r.result));
+            const need=!expanding && !more.hidden && (lookup || (allowFallback && rows.every(r=>r.checked && !r.result)));
             const keys=need ? backupKeys() : [];
             let extra;
             if (keys.length) {
-                try { extra=await findBackup(keys); }
+                try { extra=await findBackup(keys,signal); }
                 catch { /* 保留原有选项，允许手动重试。 */ }
             }
             if (signal.aborted || !modal.open) return;
@@ -203,7 +297,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             best=ranked[0];
             for (const r of rows) {
                 r.row.classList.toggle('source-best',r===best);
-                r.probe.disabled=false;
+                r.probe.disabled=expanding && !r.entry;
             }
             list.replaceChildren(...[...ranked,...rows.filter(r=>!r.result)].map(r=>r.row));
             const highest=ranked.map(r=>r.result).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
@@ -214,13 +308,15 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             if (!smart.disabled) smart.textContent=best?.result.data.episodes.length>1 ? '智能选集' : '智能播放';
             const remaining=rows.filter(r=>!r.checked).length;
             all.textContent=remaining?'检测剩余 '+remaining+' 条':'全部重测';
-            all.disabled=more.disabled=false;
+            all.disabled=expanding;
             running=null;
         });
         return running;
     }
 
-    if (findNow && !more.hidden) {
+    if (allLines && !more.hidden) {
+        return expandAll();
+    } else if (findNow && backupKeys().length) {
         scan([],{lookup:true});
     } else if (direct.length && localStorage.getItem('autoTestSources')!=='false' && !navigator.connection?.saveData) {
         const initial=ordered(direct);

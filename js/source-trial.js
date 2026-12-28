@@ -150,12 +150,12 @@ const SourceTrial = (() => {
         return score(b)-score(a);
     }
 
-    async function testFilm(hit, signal, candidate, onPlayable) {
+    async function testFilm(hit, signal, candidate, onPlayable, line) {
         const key=hit.source_code;
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const kind=hit.indexed && hit.kind || mediaKind(hit);
         const film={title:hit.vod_name,year:hit.vod_year,kind,matches:[hit],preview:true};
-        const lines=await SourceQuality.discover(key,film,signal,candidate);
+        const lines=line?[line]:await SourceQuality.discover(key,film,signal,candidate);
         if (signal.aborted) return;
         if (!lines?.length) {
             if (!candidate) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
