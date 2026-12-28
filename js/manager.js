@@ -528,6 +528,10 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
     }
     function subscriptionTools(box) {
         const form=element('form',undefined,'feed-form');
+        const choices=element('div',undefined,'feed-presets');
+        const presets=element('section',undefined,'feed-catalog');
+        presets.append(element('strong','IPTV-org 频道订阅'),choices,
+            element('small','按需添加，每隔 24 小时打开直播时更新。仅收录 HTTPS 直播候选，部分频道有地区或时段限制。'));
         form.innerHTML='<label>订阅名称<input name="label" placeholder="我的频道"></label>'+
             '<label>订阅或直播地址<input name="url" type="url" placeholder="https://… M3U / JSON / M3U8 / FLV"></label>'+
             '<label>节目单（可选）<input name="guide" type="url" placeholder="XMLTV .xml 或 .xml.gz"></label>'+
@@ -539,10 +543,25 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         const body=element('div');
         function draw() {
             body.replaceChildren();
+            choices.replaceChildren();
+            for (const source of Feeds.presets) {
+                const feed=Feeds.feeds.find(f=>f.url===source.url);
+                const label=feed ? source.name+(feed.enabled?' · 已添加':' · 启用') : '+ '+source.name;
+                const btn=button(label,()=>run(async()=>{
+                    if (feed) await Feeds.change(feed);
+                    else await Feeds.add({...source,days:1});
+                    const item=Feeds.feeds.find(f=>f.url===source.url);
+                    return source.name+'已启用 · '+item.count+' 条候选。打开电视直播，在订阅分组里查看。';
+                }));
+                btn.disabled=!!feed?.enabled;
+                btn.title=source.url;
+                choices.append(btn);
+            }
             for (const feed of Feeds.feeds) {
                 const line=element('div',undefined,'setting-line');
                 const label=element('span',feed.name);
                 label.append(element('small',feed.vod.length+' 个点播源 · '+feed.count+' 个频道'+(!feed.enabled?' · 已停用':'')));
+                line.classList.add('feed-entry');
                 line.append(label);
                 if (feed.url) {
                     const schedule = button(feed.days ? feed.days+' 天' : '手动', ()=>{
@@ -565,7 +584,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             if (busy) return;
             busy=true;
             status.textContent='正在处理…';
-            try { await action(); draw(); status.textContent='已保存到本设备'; }
+            try { const message=await action(); draw(); status.textContent=message || '已保存到本设备'; }
             catch(e) { status.textContent='未更新。'+e.message+'，远程文件需允许浏览器跨域读取。'; }
             finally { busy=false; }
         }
@@ -583,8 +602,8 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         };
         const bar=element('div',undefined,'feature-bar');
         bar.append(button('导出 LibreTV',()=>Feeds.exportList(false)),button('导出 TVBox',()=>Feeds.exportList(true)));
-        box.append(element('p','支持 M3U、LibreTV 源列表与 TVBox 的公开 HTTPS 接口。0 天表示手动更新。导出包含源地址，请勿分享含密钥的文件。','feature-help'),
-            form,status,body,bar);
+        box.append(presets,status,body,element('p','支持 M3U、LibreTV 源列表与 TVBox 的公开 HTTPS 接口。0 天表示手动更新。导出包含源地址，请勿分享含密钥的文件。','feature-help'),
+            form,bar);
         draw();
     }
     function manage(tab) {

@@ -3,7 +3,7 @@ const LiveTools = (() => {
     const favorites = new Set(read('liveFavorites', []));
     const status = read('liveHealth', {});
     // 原来的标清地址仍是收藏标识，升级默认线路后保留原有收藏。
-    const key = channel => channel.fallback || channel.url || channel.page;
+    const key = channel => channel.favoriteId || channel.fallback || channel.url || channel.page;
     let version = 0;
     function xmlTime(value) {
         const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*([+-]\d{4})?/.exec(value);
@@ -242,10 +242,11 @@ const LiveTools = (() => {
             if (filtered.length) download('LibreTV.m3u', Feeds.toM3U(filtered), 'audio/x-mpegurl');
             else id('liveProbeState').textContent = '此分类没有可导出的直连频道';
         };
+        const probeLimit=200;
         let job,measuring,qualityReport=false;
         function leaveQuality() {
             measuring?.abort();
-            if (qualityReport) id('liveProbeState').textContent='';
+            if (!job) id('liveProbeState').textContent='';
             qualityReport=false;
         }
         const cancel = () => { job?.abort(); leaveQuality(); };
@@ -292,6 +293,10 @@ const LiveTools = (() => {
             if (job) return cancel();
             const targets = getList().filter(c => c.url);
             if (!targets.length) return;
+            if (targets.length>probeLimit) {
+                id('liveProbeState').textContent='请先筛选至 '+probeLimit+' 台以内';
+                return;
+            }
             const button = id('liveProbe');
             const output = id('liveProbeState');
             qualityReport=false;

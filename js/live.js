@@ -21,8 +21,10 @@
         { name: '深圳卫视', guideId:589965, pid: '600002481', uhd: true, url: 'https://livepull-tcyzb.sztv.com.cn/4KBack.m3u8' },
         { name: '山东卫视', pid: '600002513' },
         { name: '安徽卫视', pid: '600002532' },
-        { name: '河北卫视', pid: '600002493', uhd:true, url:'https://event.pull.hebtv.com/live/live101.m3u8',
-            fallback:'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8' },
+        // live101 在多个时段仅有宣传画面。主线路使用有河北卫视台标的正播流。
+        { name: '河北卫视', pid: '600002493', url:'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8',
+            favoriteId:'https://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8',
+            fallback:'https://restream.pdtvhd.com/memfs/1db8c005-9365-4b32-94a4-3736987b5646.m3u8' },
         { name: '黑龙江卫视', pid: '600002498', url: 'https://idclive.hljtv.com:4430/live/hljws_own.m3u8' },
         { name: '辽宁卫视', pid: '600002505' },
         { name: '天津卫视', pid: '600152137' },
@@ -41,6 +43,7 @@
         { name: '甘肃卫视', url: 'https://live.gstv.com.cn/live/oxfhvoy.m3u8' },
         { name: '三沙卫视', url: 'https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8' },
         { name: '西藏卫视（藏语）', url: 'https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8' },
+        { name: '大湾区卫视', url: 'https://h5cul1yar48um3t.wcetv.com/hls/gdtv.m3u8' },
         { name: '人间卫视', url: 'https://5ddce30eb4b55.streamlock.net/bltvhd/bltv1/playlist.m3u8' },
         { name: '延边卫视', url: 'https://srs.iyb983.cn/video/CYS/index.m3u8' }
     ].map(({ pid, ...channel }) => ({
@@ -50,6 +53,11 @@
 
     // 公开频道目录 https://iptv-org.github.io/iptv/ ，保留来源标注和实测 4K 档。
     const internationalChannels = [
+        { name: '24 News 印度', group: '新闻', url: 'https://mumt07.tangotv.in/zHjX9OFlTWENTYFOURNEWS/index.m3u8' },
+        { name: '24 News HD 巴基斯坦', group: '新闻', url: 'https://cdn4.mjunoon.tv:8087/streamtest/146M/chunks.m3u8' },
+        { name: '360 新闻', group: '新闻', url: 'https://edge-tv-ll.facecast.io/evacoder_hls_hi/UBZfFgtKB1JwTwoDERNQVGGs/index.m3u8' },
+        { name: 'AccuWeather 天气', group: '新闻', url: 'https://cdn-ue1-prod.tsv2.amagi.tv/linear/amg00684-accuweather-accuweather-plex/playlist.m3u8' },
+        { name: 'Better Life 自然', group: '纪录', url: 'https://tgn.bozztv.com/betterlife/betternature/betternature/index.m3u8' },
         { name: 'TRT Haber 土耳其新闻', group: '新闻', url: 'https://tv-trthaber.medya.trt.com.tr/master.m3u8' },
         { name: 'teleSUR 英语', group: '新闻', url: 'https://mblenmain01.telesur.ultrabase.net/mblivev3/hd/playlist.m3u8' },
         { name: 'RTVE 24 Horas 西班牙新闻', group: '新闻', url: 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8' },
@@ -178,10 +186,14 @@
     ].map(channel => ({ ...channel, international: true }));
 
     const channels = [
+        { name: 'CCTV-4 中文国际（美洲）', group: '央视', url: 'https://h5cul1yar48um3t.wcetv.com/hls/cctv4.m3u8' },
         { name: 'CCTV-4 中文国际（欧洲）', group: '央视', url: 'https://r.eu.cdn-redge.media/livehls/oeu/mt/live/cctv_4/live.livx/playlist.m3u8' },
         { name: 'Love Nature 自然纪实', international: true, group: '纪录', uhd: true, url: 'https://pb-ehs1glsha1juy.akamaized.net/Love_Nature_4K.m3u8' },
         { name: 'Bloomberg TV+ 财经', international: true, group: '新闻', uhd: true, url: 'https://d8975dc3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9CbG9vbWJlcmdUVlBsdXNfSExT/playlist.m3u8' },
         ...satelliteChannels.filter(channel => channel.url),
+        // 该线路实播台标为花垣综合，即使转播央视节目也保留本台名称。
+        { name: '花垣综合', group: '地方', url: 'https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8' },
+        { name: '白城新闻综合', group: '地方', url: 'https://stream2.jlntv.cn/baicheng1/sd/live.m3u8' },
         { name: '广州综合', group: '地方', url: 'https://tencentplaybusiness.gztv.com/live/zonghes.m3u8' },
         { name: '江宁综合', group: '地方', url: 'https://jiangning-tv-playing-t.cm.jstv.com/jiangning-tv/jnxwzh.m3u8' },
         { name: '吉林乡村', group: '地方', url: 'https://lsfb.avap.jilintv.cn/zqvk7vpj/channel/3ffc4824dce54b92be185555923ce382/index.m3u8' },
@@ -220,13 +232,13 @@
         const number = i + 1;
         const path = ({ 9: 'jilu', 14: 'child' })[number] || number;
         const url = ({
-            1: 'https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8',
             10: 'https://cdn4.skygo.mn/live/disk1/CCTV-10/HLSv3-FTA/CCTV-10.m3u8'
         })[number] || null;
         channels.push({ group: '央视', name: 'CCTV-' + number + ' ' + title, url, page: 'https://tv.cctv.com/live/cctv' + path + '/' });
         if (number === 5) channels.push({ group: '央视', name: 'CCTV-5+ 体育赛事', page: 'https://tv.cctv.com/live/cctv5plus/' });
     });
 
+    const builtInUrls=new Set(channels.flatMap(c=>[c.url,c.fallback]).filter(Boolean));
     const liveLinks = new Map([
         ['#live', '全部'], ['#live-satellite', '卫视'], ['#live-world', '海外'], ['#live-4k', '4K']
     ]);
@@ -655,11 +667,17 @@
         const custom = typeof Feeds === 'undefined' ? [] : Feeds.live;
         const group = byId('liveSubscriptionGroup');
         const visible = group.value ? custom : activeGroup === '卫视' ? satelliteChannels : channels.concat(custom);
+        const source=group.value?.startsWith('feed:') ? group.value.slice(5) : '';
         let hiddenLinks = 0;
         filtered = visible.filter(channel => {
-            if (group.value ? group.value !== '*' && channel.group !== group.value : !matchesGroup(channel)) return false;
+            if (source) {
+                if (!channel.feedIds?.includes(source)) return false;
+            } else if (group.value) {
+                if (group.value!=='*' && channel.group!==group.value) return false;
+            } else if (!matchesGroup(channel) || (channel.custom && builtInUrls.has(channel.url))) return false;
             if (extra && !extra.visible(channel)) return false;
-            if (!channel.name.toLowerCase().includes(keyword)) return false;
+            if (keyword && !channel.name.toLowerCase().includes(keyword) &&
+                !channel.alias?.toLowerCase().includes(keyword)) return false;
             if (!channel.url && directOnly.checked) { hiddenLinks++; return false; }
             return true;
         });
@@ -744,8 +762,12 @@
         const choice = subscribed.value;
         subscribed.hidden = !Feeds.live.length;
         subscribed.replaceChildren(new Option('频道分组', ''), new Option('全部订阅', '*'));
+        for (const feed of Feeds.feeds || []) {
+            if (feed.enabled && feed.count) subscribed.add(new Option('订阅 · '+feed.name,'feed:'+feed.id));
+        }
         for (const group of new Set(Feeds.live.map(c => c.group))) subscribed.add(new Option(group, group));
         subscribed.value = choice || '';
+        if (subscribed.selectedIndex<0) subscribed.value='';
         if (dialog.open) render();
     });
     search.oninput = () => render();
@@ -772,6 +794,7 @@
         subscribed.value = '';
         render();
         if (!dialog.open) dialog.showModal();
+        if (typeof Feeds!=='undefined') Feeds.openLive?.();
         const first = channels.find(channel => channel.url && matchesGroup(channel));
         const resume = selected?.url && matchesGroup(selected);
         play(resume ? selected : first);

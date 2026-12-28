@@ -3,6 +3,22 @@ const Feeds = (() => {
     const cached = read('mediaFeeds', []);
     const feeds = Array.isArray(cached) ? cached.filter(f => f?.id && Array.isArray(f.vod) && (!f.url || web(f.url))) : [];
     const live = [];
+    const presets=[
+        ['中国频道','countries/cn'], ['中文频道','languages/zho'],
+        ['新闻频道','categories/news'], ['全球频道','index']
+    ].map(([name,path])=>({name,url:'https://iptv-org.github.io/iptv/'+path+'.m3u'}));
+    const preset=url=>presets.find(p=>p.url===url);
+    const names={
+        AnhuiTV:'安徽卫视（待核实）',GuangdongTVAmerica:'大湾区卫视',BaichengTV:'白城新闻综合',ChangshaNewsChannel:'长沙新闻综合',
+        GuangdongSatelliteTV:'广东卫视',GuizhouTV:'贵州卫视',HebeiTV:'河北卫视',
+        JingmenComprehensiveNewsChannel:'荆门新闻综合',ShenzhenSatelliteTV:'深圳卫视',
+        YunnanSatelliteTV:'云南卫视',ZhejiangInternationalChannel:'浙江国际',
+        CCTV4America:'CCTV-4 中文国际（美洲）',CCTV4Europe:'CCTV-4 中文国际（欧洲）',
+        CCTVPlus1:'CCTV+ 现场',CCTVPlus2:'CCTV+ 现场二路',CCTV6:'CCTV-6 电影',CCTV9:'CCTV-9 纪录',
+        DragonTVInternational:'东方卫视国际',BeautifulLifeTV:'人间卫视',LotusTV:'澳门莲花',
+        TTVNews:'台视新闻',RTHKTV31:'港台电视31',RTHKTV32:'港台电视32',RTHKTV33:'港台电视33',
+        TDMMacauSatellite:'澳视卫星',DaAi1:'大爱一台',DaAi2:'大爱二台',HakkaTV:'客家电视'
+    };
     const added = new Set();
     const builtins = new Set(Object.values(API_SITES).flatMap(cmsAddresses));
     const keyFor = text => {
@@ -11,28 +27,47 @@ const Feeds = (() => {
         return 'feed_' + (n >>> 0).toString(36);
     };
     function playlist(text, base = '', epg = '') {
-        if (/^#EXT-X-(?:TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/mi.test(text)) {
+        const curated=!!preset(base);
+        const stream=/^#EXT-X-(?:TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/mi.test(text);
+        if (curated && (stream || !/^#EXTM3U\b/i.test(text.trimStart()))) throw new Error('频道订阅内容无效');
+        if (stream) {
             const url = web(base);
             if (!url) throw new Error('单频道请填写在线的播放地址');
             return [{ name: new URL(url).hostname, group: '订阅', url }];
         }
         const channels = [], seen = new Set();
+        let special=false;
         let next = null, group = '';
         for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
             const v = line.trim();
             if (!v) continue;
             const attr = name => plain(v.match(new RegExp(name + '\\s*=\\s*"([^"]*)"', 'i'))?.[1]);
             if (/^#EXTM3U/i.test(v)) {
-                epg ||= web(v.match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i)?.[1], base || undefined);
+                if (!curated) epg ||= web(v.match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i)?.[1], base || undefined);
             } else if (/^#EXTINF:/i.test(v)) {
+                special=false;
                 next = { name: plain(v.slice(v.lastIndexOf(',') + 1)) || attr('tvg-name'),
                     group: attr('group-title') || group || '未分组', tvg: attr('tvg-id') };
+            } else if (/^#(?:EXTVLCOPT|KODIPROP|EXTHTTP):/i.test(v)) {
+                special=true;
             } else if (/^#EXTGRP:/i.test(v)) {
                 group = plain(v.slice(8));
                 if (next) next.group = group;
             } else if (!v.startsWith('#')) {
                 const pair = v.match(/^([^,]+),(https:\/\/.+)$/i);
                 const url = web((pair ? pair[2] : v).split('|')[0], base || undefined);
+                // 预设只导入能直接交给网页播放器的 HTTPS HLS，不代发特殊请求头。
+                if (curated) {
+                    const supported=next && !special && !v.includes('|') && /^https:\/\//i.test(v) &&
+                        url && /\.m3u8$/i.test(new URL(url).pathname) &&
+                        !/成人|18\+|\b(?:adult|xxx|erotic)\b/i.test(next.name+' '+next.group);
+                    if (!supported) { next=null; continue; }
+                    const key=next.tvg.split('.')[0];
+                    if (Object.hasOwn(names,key)) {
+                        next.alias=next.name;
+                        next.name=names[key];
+                    }
+                }
                 if (url && (pair || next) && !seen.has(url)) {
                     seen.add(url);
                     channels.push({ ...(next || { group: group || '未分组' }),
@@ -104,13 +139,20 @@ const Feeds = (() => {
     let generation = 0;
     async function loadChannels() {
         const current = ++generation;
-        const batches = await Promise.all(active().map(f => Library.get('feed:' + f.id)));
+        const enabled=active().filter(f=>opened || !preset(f.url));
+        const batches = await Promise.all(enabled.map(f => Library.get('feed:' + f.id)));
         if (current !== generation) return;
-        const seen = new Set();
+        const seen = new Map();
         live.length = 0;
-        for (const batch of batches) for (const channel of batch || []) {
-            if (!web(channel.url) || seen.has(channel.url)) continue;
-            seen.add(channel.url);
+        for (const [i,batch] of batches.entries()) for (const channel of batch || []) {
+            if (!web(channel.url)) continue;
+            const previous=seen.get(channel.url);
+            if (previous) {
+                previous.feedIds.push(enabled[i].id);
+                continue;
+            }
+            channel.feedIds=[enabled[i].id];
+            seen.set(channel.url,channel);
             live.push(channel);
         }
         document.dispatchEvent(new Event('channelsChanged'));
@@ -124,6 +166,7 @@ const Feeds = (() => {
         const flv = /\.flv(?:\?|$)/i.test(feed.url);
         const text = flv ? '' : raw ?? await fetchText(feed.url);
         const json = /^[\s\uFEFF]*[\[{]/.test(text);
+        if (json && preset(feed.url)) throw new Error('频道订阅内容无效');
         const { vod, lists } = json ? parseJson(JSON.parse(text.trim())) : { vod: [], lists: [] };
         let items = [];
         if (flv) {
@@ -177,11 +220,27 @@ const Feeds = (() => {
             : { name:'LibreTV-SourceList', version:2, sources, liveSources };
         Library.download((tvbox ? 'TVBox' : 'LibreTV-SourceList') + '.json', JSON.stringify(data, null, 2), 'application/json');
     }
+    let opened=false, refreshing=false;
+    async function openLive() {
+        if (!window.isPasswordVerified?.() || window.isPasswordRequired?.() || refreshing) return;
+        refreshing=true;
+        try {
+            if (!opened) {
+                opened=true;
+                await loadChannels();
+            }
+            for (const feed of active().filter(f=>preset(f.url))) {
+                if (feeds.includes(feed) && feed.enabled && feed.days && Date.now()-feed.updated>=feed.days*86400000) {
+                    try { await refresh(feed); } catch { /* 保留上次成功的频道 */ }
+                }
+            }
+        } finally { refreshing=false; }
+    }
     async function start() {
         if (!window.isPasswordVerified?.() || window.isPasswordRequired?.()) return;
         await loadChannels();
         for (const feed of active()) {
-            if (feed.url && feed.days && Date.now() - feed.updated >= feed.days * 86400000) {
+            if (feed.url && !preset(feed.url) && feed.days && Date.now() - feed.updated >= feed.days * 86400000) {
                 try { await refresh(feed); } catch { /* 刷新失败时保留上次成功的列表 */ }
             }
         }
@@ -190,5 +249,5 @@ const Feeds = (() => {
         document.addEventListener('DOMContentLoaded', start);
         document.addEventListener('passwordVerified', start);
     }
-    return { feeds, live, playlist, parseJson, toM3U, refresh, change, add, exportList };
+    return { feeds, live, presets, openLive, playlist, parseJson, toM3U, refresh, change, add, exportList };
 })();

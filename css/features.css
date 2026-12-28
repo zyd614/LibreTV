@@ -198,6 +198,12 @@ html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
 .catalog-query input { flex:1; }
 .catalog-query button { padding:8px 12px; background:var(--accent); border-radius:5px; }
 .feature-dialog small, .feature-help { display:block; font-size:13px; margin:4px 0; font-weight:400; color:var(--subtle); }
+.feed-catalog { padding:12px 0 4px; font-size:14px; }
+.feed-presets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
+.feed-presets button { padding:8px 4px; background:var(--sheet); border:1px solid var(--line); border-radius:5px; }
+.feed-presets button:disabled { color:var(--subtle); cursor:default; }
+.feed-entry { flex-wrap:wrap; }
+@media (max-width:540px) { .feature-dialog .feed-entry > :first-child { flex-basis:100%; } }
 .feed-form { display:grid; gap:10px; padding-block:12px; }
 .feed-form label { display:grid; gap:4px; font-size:14px; }
 #liveDialog .live-actions { margin-left:auto; gap:14px; }

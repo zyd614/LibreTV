@@ -60,15 +60,32 @@ test('卫视分类区分站内播放和央视频，地方频道保持独立', ()
     assert.equal(station('浙江卫视').tag, 'button');
     assert.equal(station('东方卫视').tag, 'button');
     assert.equal(station('安徽卫视').tag,'a');
-    assert.equal(select('央视').find(row=>row.dataset.name==='CCTV-1 综合').tag,'button');
+    const first=select('央视').find(row=>row.dataset.name==='CCTV-1 综合');
+    assert.equal(first.tag,'a');
+    assert.equal(first.href,'https://tv.cctv.com/live/cctv1/');
+    assert.equal(first.channel.url,null);
     for (const local of ['广州综合','江宁综合','吉林乡村','萧山综合','长春综合']) {
         assert.equal(select('地方').find(row=>row.dataset.name===local).tag,'button');
     }
-    assert.ok(!all.includes('浙江国际'));
+    assert.ok(!all.includes('浙江国际') && !all.includes('台视新闻'));
+    assert.equal(select('央视').find(row=>row.dataset.name==='CCTV-4 中文国际（美洲）').tag,'button');
+    assert.equal(station('大湾区卫视').tag,'button');
+    assert.equal(select('地方').find(row=>row.dataset.name==='白城新闻综合').tag,'button');
     assert.equal(station('湖南卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002475');
     assert.equal(station('江苏卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002521');
     assert.equal(station('北京卫视').href, 'https://www.yangshipin.cn/tv/home?pid=600002309');
     assert.ok(select('地方').every(row => !station(row.dataset.name)));
+});
+
+test('花垣综合直连只在地方台展示，不能以 CCTV-1 名称出现在站内播放列表',()=>{
+    const {select}=channelList();
+    const url='https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8';
+    const list=select('全部').filter(row=>row.channel.url===url);
+    assert.equal(list.length,1);
+    assert.equal(list[0].dataset.name,'花垣综合');
+    assert.equal(list[0].channel.group,'地方');
+    assert.ok(select('央视').every(row=>row.channel.url!==url && row.dataset.name!=='CCTV-1 综合'));
+    assert.ok(select('央视').some(row=>row.dataset.name==='CCTV-10 科教' && row.tag==='button'));
 });
 
 test('按名称搜索卫视，切换分类时清空关键词', () => {
@@ -124,7 +141,7 @@ test('海外直播支持分类和 4K 筛选，频道不会在全部列表中重�
         assert.ok(world.includes(name) && select(group).some(row => row.dataset.name === name));
     }
     assert.ok(select('4K').some(row => row.dataset.name === '贵州卫视'));
-    assert.ok(select('4K').some(row => row.dataset.name === '河北卫视'));
+    assert.ok(!select('4K').some(row => row.dataset.name === '河北卫视'));
     assert.equal(new Set(all).size, all.length);
 });
 
@@ -252,9 +269,12 @@ test('切台清除旧直播标记及计时器，外链不打断当前画面',asy
     assert.match(t.ids.liveMessage.textContent,/点播清单/);
 });
 
-test('河北卫视优先 4K，失败切回原站内线路，失败后不循环',async()=>{
+test('河北卫视使用正播线路，保留原收藏，失败切换同台备用且不循环',async()=>{
     const t=liveSession([timedSegment(1,Date.now()),timedSegment(2,Date.now())]);
     const row=t.select('卫视').find(r=>r.dataset.name==='河北卫视');
+    assert.ok(row.channel.url.includes('weishi_tingyun'));
+    assert.equal(row.channel.favoriteId,row.channel.url);
+    assert.notEqual(row.channel.fallback,row.channel.url);
     await row.onclick();
     assert.equal(t.video.src,row.channel.url);
     await t.video.onerror();
@@ -338,7 +358,7 @@ test('4K 分类在解码前标记来源声明，兼容档只显示实际尺寸',
     });
     const rows=select('4K');
     assert.equal(ids.liveMeasure.hidden,false);
-    const station=rows.find(row=>row.dataset.name==='河北卫视');
+    const station=rows.find(row=>row.dataset.name==='深圳卫视');
     assert.equal(station.children[2].textContent,'源标 4K');
     const video=ids.liveVideo;
     Object.assign(video,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{},paused:false,
@@ -355,4 +375,18 @@ test('4K 分类在解码前标记来源声明，兼容档只显示实际尺寸',
     assert.equal(tag().textContent,'实测 3840×2160');
     select('海外');
     assert.equal(ids.liveMeasure.hidden,true);
+});
+
+test('全部去重，订阅内仍能按来源和原名找回同一频道',()=>{
+    const channel={name:'美洲测试台',url:'https://h5cul1yar48um3t.wcetv.com/hls/cctv4.m3u8',
+        alias:'CCTV-4 America',group:'General',feedIds:['cn','zho'],custom:true};
+    const {ids,select}=channelList('true',{Feeds:{live:[channel]}});
+    assert.equal(select('全部').filter(row=>row.channel.url===channel.url).length,1);
+    for (const key of ['cn','zho','news']) {
+        ids.liveSubscriptionGroup.value='feed:'+key;
+        ids.liveSubscriptionGroup.onchange();
+        ids.liveSearch.value='america';
+        ids.liveSearch.oninput();
+        assert.equal(ids.liveList.children.length,key==='news'?0:1);
+    }
 });

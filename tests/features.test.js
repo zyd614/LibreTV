@@ -456,3 +456,60 @@ test('离开 4K 分类时清空试播计数，取消的任务不能写回旧结�
     assert.equal(ids.liveProbeState.textContent,'');
     assert.equal(ids.liveProbe.disabled,false);
 });
+
+test('IPTV-org 四个订阅只保留公开 HTTPS HLS，过滤特殊请求头并保留原名搜索',async()=>{
+    const feeds=page().run('Feeds');
+    const expected=['countries/cn','languages/zho','categories/news','index'];
+    assert.deepEqual(Array.from(feeds.presets,p=>p.url),expected.map(p=>'https://iptv-org.github.io/iptv/'+p+'.m3u'));
+    const input=[
+        '#EXTM3U x-tvg-url="https://example.org/large.xml"',
+        '#EXTINF:-1 tvg-id="CCTV4America.cn@SD" group-title="General",CCTV-4 America',
+        'https://example.org/play.m3u8?q=2',
+        '#EXTINF:-1,重复','https://example.org/play.m3u8?q=2',
+        '#EXTINF:-1,特殊要求','#EXTVLCOPT:http-referrer=https://example.org','https://example.org/s.m3u8',
+        '#EXTINF:-1,HTTP','http://example.org/a.m3u8',
+        '#EXTINF:-1,本地','https://127.0.0.1/a.m3u8',
+        '#EXTINF:-1,请求头','https://example.org/a.m3u8|Origin=example.org',
+        '#EXTINF:-1,相对路径','../a.m3u8',
+        '#EXTINF:-1,其他协议','https://example.org/b.mpd',
+        '#EXTINF:-1 group-title="Adult",其他','https://example.org/c.m3u8',
+        '#EXTINF:-1,下一台','https://example.org/d.m3u8'
+    ].join('\n');
+    const source=feeds.presets[0];
+    const rows=feeds.playlist(input,source.url);
+    assert.equal(rows.length,2);
+    assert.equal(rows[0].name,'CCTV-4 中文国际（美洲）');
+    assert.equal(rows[0].alias,'CCTV-4 America');
+    assert.equal(rows[0].epg,'');
+    assert.equal(rows[1].name,'下一台');
+    assert.throws(()=>feeds.playlist('#EXTM3U\n#EXT-X-TARGETDURATION:3\nabc.ts',source.url));
+    await assert.rejects(feeds.refresh(source,'{"sources":[{"url":"https://example.org/vod"}]}'),/频道订阅内容无效/);
+});
+
+test('预设列表按需读取，同一地址保留多个分组，失败的定时更新保留缓存',async()=>{
+    const {tab,run}=page(), feeds=run('Feeds'), library=run('Library');
+    tab.Event=Event;
+    tab.AbortSignal=AbortSignal;
+    tab.window.isPasswordVerified=()=>true;
+    const batches=new Map(), reads=[], requests=[];
+    library.get=async key=>{reads.push(key);return structuredClone(batches.get(key));};
+    library.put=async (key,items)=>batches.set(key,structuredClone(items));
+    tab.fetch=async url=>{requests.push(url);throw new Error('临时不可用');};
+    const first={...feeds.presets[0],id:'cn',enabled:true,days:1};
+    const second={...feeds.presets[1],id:'zho',enabled:true,days:0};
+    const list='#EXTM3U\n#EXTINF:-1,甲\nhttps://example.org/main.m3u8';
+    await feeds.refresh(first,list);
+    await feeds.refresh(second,list);
+    assert.equal(reads.length,0);
+    assert.equal(feeds.live.length,0);
+    first.updated=second.updated=1;
+    await feeds.openLive();
+    assert.equal(feeds.live.length,1);
+    assert.deepEqual([...feeds.live[0].feedIds],['cn','zho']);
+    assert.deepEqual(requests,[first.url]);
+    assert.equal(first.updated,1);
+    await feeds.change(first);
+    assert.deepEqual([...feeds.live[0].feedIds],['zho']);
+    await feeds.openLive();
+    assert.equal(requests.length,1);
+});
