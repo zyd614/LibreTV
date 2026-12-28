@@ -12,7 +12,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = 'https://tv.zyd.cc.cd'
+SITE = 'https://tv.tangmu.ccwu.cc'
 PAGES_SITE = 'https://libretv1-68l.pages.dev'
 
 

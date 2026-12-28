@@ -9,6 +9,16 @@ const Feeds = (() => {
     ].map(([name,path])=>({name,url:'https://iptv-org.github.io/iptv/'+path+'.m3u'}));
     const preset=url=>presets.find(p=>p.url===url);
     const names={
+        BeijingSatelliteTV:'北京卫视',BingtuanSatelliteTV:'兵团卫视',HunanTV:'湖南卫视',GuangzhouTV:'广州综合',
+        JiangsuSatelliteTV:'江苏卫视',JiangxiTV:'江西卫视',LiaoningTV:'辽宁卫视',HeilongjiangTV:'黑龙江卫视',
+        NeiMonggolTV:'内蒙古卫视',NingxiaSatelliteChannel:'宁夏卫视',QinghaiTV:'青海卫视',
+        ShandongSatelliteTV:'山东卫视',SichuanSatelliteTV:'四川卫视',TianjinTV:'天津卫视',
+        XinjiangTV1:'新疆卫视',XizangTVTibetan:'西藏卫视（藏语）',YanbianSatelliteTV:'延边卫视',
+        ZhejiangSatelliteTV:'浙江卫视',CCTV4Asia:'CCTV-4 中文国际（亚洲）',CCTV5Plus:'CCTV-5+ 体育赛事',
+        TVBSNews:'TVBS 新闻',TTV:'台视',FTV:'民视',CHCAction:'CHC 动作电影',CHCHomeTheater:'CHC 家庭影院',
+        TaiwanIndigenousTV:'台湾原住民族电视台',HunanPoliticsLawChannel:'湖南政法频道',
+        AnshunComprehensiveNewsChannel:'安顺新闻综合',JilinMovieChannel:'吉林影视',JilinRuralChannel:'吉林乡村',
+        LanzhouComprehensiveNewsChannel:'兰州新闻综合',LanzhouCultureTourismChannel:'兰州文旅',JilinLifestyleChannel:'吉林生活',
         AnhuiTV:'安徽卫视（待核实）',GuangdongTVAmerica:'大湾区卫视',BaichengTV:'白城新闻综合',ChangshaNewsChannel:'长沙新闻综合',
         GuangdongSatelliteTV:'广东卫视',GuizhouTV:'贵州卫视',HebeiTV:'河北卫视',
         JingmenComprehensiveNewsChannel:'荆门新闻综合',ShenzhenSatelliteTV:'深圳卫视',
@@ -19,6 +29,12 @@ const Feeds = (() => {
         TTVNews:'台视新闻',RTHKTV31:'港台电视31',RTHKTV32:'港台电视32',RTHKTV33:'港台电视33',
         TDMMacauSatellite:'澳视卫星',DaAi1:'大爱一台',DaAi2:'大爱二台',HakkaTV:'客家电视'
     };
+    const categories={
+        General:'综合',Undefined:'未分类',News:'新闻',Entertainment:'娱乐',Religious:'宗教',Music:'音乐',Movies:'电影',
+        Sports:'体育',Series:'剧集',Kids:'少儿',Documentary:'纪录',Legislative:'议会',Education:'教育',Culture:'文化',
+        Comedy:'喜剧',Lifestyle:'生活',Shop:'购物',Animation:'动画',Business:'财经',Classic:'经典',Outdoor:'户外',
+        Travel:'旅行',Cooking:'美食',Family:'家庭',Auto:'汽车',Public:'公共',Weather:'天气',Science:'科普'
+    };
     const added = new Set();
     const builtins = new Set(Object.values(API_SITES).flatMap(cmsAddresses));
     const keyFor = text => {
@@ -26,7 +42,17 @@ const Feeds = (() => {
         for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
         return 'feed_' + (n >>> 0).toString(36);
     };
-    function playlist(text, base = '', epg = '') {
+    // 浏览完整目录时，非网页线路仅供复制，永不交给视频、代理或探测器。
+    function externalLine(value, special) {
+        const raw=value.split('|')[0];
+        if (!/^(?:https?|rtmp|srt):\/\//i.test(raw) || !web(raw.replace(/^\w+:/,'https:'))) return;
+        const u=new URL(raw);
+        const protocol=u.protocol.slice(0,-1).toUpperCase();
+        const reason=protocol!=='HTTPS' ? protocol : special ? '专用播放器' :
+            /\.mpd$/i.test(u.pathname) ? 'DASH' : '外部播放';
+        return {playerUrl:raw,reason};
+    }
+    function playlist(text, base = '', epg = '', full = false) {
         const curated=!!preset(base);
         const stream=/^#EXT-X-(?:TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/mi.test(text);
         if (curated && (stream || !/^#EXTM3U\b/i.test(text.trimStart()))) throw new Error('频道订阅内容无效');
@@ -58,14 +84,29 @@ const Feeds = (() => {
                 const url = web((pair ? pair[2] : v).split('|')[0], base || undefined);
                 // 预设只导入能直接交给网页播放器的 HTTPS HLS，不代发特殊请求头。
                 if (curated) {
-                    const supported=next && !special && !v.includes('|') && /^https:\/\//i.test(v) &&
-                        url && /\.m3u8$/i.test(new URL(url).pathname) &&
-                        !/成人|18\+|\b(?:adult|xxx|erotic)\b/i.test(next.name+' '+next.group);
-                    if (!supported) { next=null; continue; }
+                    if (!next || /成人|18\+|\b(?:adult|xxx|erotic)\b/i.test(next.name+' '+next.group)) {
+                        next=null;
+                        continue;
+                    }
+                    next.group=next.group.split(';').map(group=>Object.hasOwn(categories,group)?categories[group]:group).join('·');
                     const key=next.tvg.split('.')[0];
-                    if (Object.hasOwn(names,key)) {
+                    const label=Object.hasOwn(names,key) ? names[key] :
+                        /^CCTV\d+$/.test(key) ? key.replace('CCTV','CCTV-')+' 央视' : '';
+                    if (label) {
                         next.alias=next.name;
-                        next.name=names[key];
+                        const tier=next.name.match(/\b(\d{3,4}[pi])\b/i)?.[1];
+                        next.name=label+(tier ? ' ('+tier+')' : '');
+                    }
+                    const supported=!special && !v.includes('|') && /^https:\/\//i.test(v) && url &&
+                        (full ? /\.(m3u8|flv)$/i : /\.m3u8$/i).test(new URL(url).pathname);
+                    if (!supported) {
+                        const external=full && externalLine(v,special || v.includes('|'));
+                        if (external && !seen.has(external.playerUrl)) {
+                            seen.add(external.playerUrl);
+                            channels.push({...next,...external,custom:true});
+                        }
+                        next=null;
+                        continue;
                     }
                 }
                 if (url && (pair || next) && !seen.has(url)) {
@@ -161,6 +202,30 @@ const Feeds = (() => {
         const r = await fetch(url, { signal: AbortSignal.timeout(12000), credentials: 'omit', referrerPolicy: 'no-referrer' });
         return Library.readText(r);
     }
+    const pending=new Map();
+    async function loadDirectory(source) {
+        const key='iptv-org:'+source.url;
+        const cached=await Library.get(key);
+        if (cached?.items?.length && Date.now()-cached.updated<86400000) return cached;
+        try {
+            const items=playlist(await fetchText(source.url),source.url,'',true);
+            if (!items.length || items.length>20000) throw new Error('目录大小异常');
+            items.sort((a,b)=>Number(!!b.url)-Number(!!a.url));
+            const data={items,updated:Date.now()};
+            try { await Library.put(key,data); } catch { /* 无持久存储时仍允许浏览 */ }
+            return data;
+        } catch (e) {
+            if (cached?.items?.length) return {...cached,stale:true};
+            throw e;
+        }
+    }
+    function directory(source) {
+        if (!presets.includes(source)) throw new Error('未知频道目录');
+        if (!pending.has(source)) {
+            pending.set(source,loadDirectory(source).finally(()=>pending.delete(source)));
+        }
+        return pending.get(source);
+    }
     async function refresh(feed, raw) {
         const updating = feeds.includes(feed);
         const flv = /\.flv(?:\?|$)/i.test(feed.url);
@@ -249,5 +314,5 @@ const Feeds = (() => {
         document.addEventListener('DOMContentLoaded', start);
         document.addEventListener('passwordVerified', start);
     }
-    return { feeds, live, presets, openLive, playlist, parseJson, toM3U, refresh, change, add, exportList };
+    return { feeds, live, presets, directory, openLive, playlist, parseJson, toM3U, refresh, change, add, exportList };
 })();

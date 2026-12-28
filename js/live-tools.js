@@ -3,7 +3,7 @@ const LiveTools = (() => {
     const favorites = new Set(read('liveFavorites', []));
     const status = read('liveHealth', {});
     // 原来的标清地址仍是收藏标识，升级默认线路后保留原有收藏。
-    const key = channel => channel.favoriteId || channel.fallback || channel.url || channel.page;
+    const key = channel => channel.favoriteId || channel.fallback || channel.url || channel.playerUrl || channel.page;
     let version = 0;
     function xmlTime(value) {
         const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*([+-]\d{4})?/.exec(value);

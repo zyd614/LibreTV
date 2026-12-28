@@ -513,3 +513,47 @@ test('预设列表按需读取，同一地址保留多个分组，失败的定�
     await feeds.openLive();
     assert.equal(requests.length,1);
 });
+
+test('公开目录支持非网页线路复制，不提交给站内播放器，保留公开地址限制',()=>{
+    const feeds=page().run('Feeds');
+    const list=['#EXTM3U','#EXTINF:-1 group-title="Movies;Series",影视台','https://example.org/live.m3u8',
+        '#EXTINF:-1 tvg-id="CCTV1.cn@SD",CCTV-1 (720p)','http://example.org/test.m3u8',
+        '#EXTINF:-1,传输','rtmp://example.org/test',
+        '#EXTINF:-1,外部','#EXTVLCOPT:http-referrer=https://example.org','https://example.org/m.m3u8',
+        '#EXTINF:-1,推流','https://example.org/test.flv',
+        '#EXTINF:-1,其他','https://example.org/d.mpd',
+        '#EXTINF:-1,本地','http://192.168.0.1/p.m3u8',
+        '#EXTINF:-1,恶意','javascript:alert(1)',
+        '#EXTINF:-1,密钥','rtmp://user:pass@example.org/test',
+        '#EXTINF:-1 group-title="Adult",其他','https://example.org/adult.m3u8'].join('\n');
+    const rows=feeds.playlist(list,feeds.presets[0].url,'',true);
+    assert.equal(rows.length,6);
+    assert.equal(rows[0].group,'电影·剧集');
+    assert.equal(rows[1].name,'CCTV-1 央视 (720p)');
+    assert.equal(rows[1].playerUrl,'http://example.org/test.m3u8');
+    assert.equal(rows[4].flv,true);
+    assert.deepEqual(Array.from(rows.filter(c=>!c.url),c=>c.reason),['HTTP','RTMP','专用播放器','DASH']);
+    assert.ok(rows.every(c=>!!c.url!==!!c.playerUrl));
+    assert.doesNotMatch(feeds.toM3U(rows),/http:|rtmp:|\.mpd|referrer/);
+});
+
+test('直接打开频道目录不写入订阅，合并并发请求，过期更新失败沿用缓存',async()=>{
+    const {tab,run}=page(), feeds=run('Feeds'), library=run('Library');
+    const source=feeds.presets[0];
+    let cache,hits=0;
+    tab.AbortSignal=AbortSignal;
+    tab.fetch=async()=>{ if (++hits>1) throw new Error('offline'); };
+    library.readText=async()=>'#EXTM3U\n#EXTINF:-1,甲\nhttp://example.org/x.m3u8\n#EXTINF:-1,乙\nhttps://example.org/b.m3u8';
+    library.get=async()=>cache;
+    library.put=async(key,data)=>{cache=data;};
+    const [a,b]=await Promise.all([feeds.directory(source),feeds.directory(source)]);
+    assert.equal(a.items.length,2);
+    assert.equal(b.items[0].name,'乙');
+    assert.equal((await feeds.directory(source)).items.length,2);
+    assert.equal(hits,1);
+    cache.updated=1;
+    assert.equal((await feeds.directory(source)).stale,true);
+    assert.equal(hits,2);
+    assert.equal(feeds.feeds.length,0);
+    assert.throws(()=>feeds.directory({url:'https://example.org/file'}),/未知频道目录/);
+});

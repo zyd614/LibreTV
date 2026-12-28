@@ -531,7 +531,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         const choices=element('div',undefined,'feed-presets');
         const presets=element('section',undefined,'feed-catalog');
         presets.append(element('strong','IPTV-org 频道订阅'),choices,
-            element('small','按需添加，每隔 24 小时打开直播时更新。仅收录 HTTPS 直播候选，部分频道有地区或时段限制。'));
+            element('small','完整目录在电视直播页直接查看。这里可把 HTTPS 直播候选加入常用列表，间隔 24 小时后打开直播时更新。'));
         form.innerHTML='<label>订阅名称<input name="label" placeholder="我的频道"></label>'+
             '<label>订阅或直播地址<input name="url" type="url" placeholder="https://… M3U / JSON / M3U8 / FLV"></label>'+
             '<label>节目单（可选）<input name="guide" type="url" placeholder="XMLTV .xml 或 .xml.gz"></label>'+

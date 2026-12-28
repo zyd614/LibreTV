@@ -650,6 +650,50 @@
         } catch { fail(); }
     }
 
+    const directories=byId('liveDirectories'),directoryInfo=byId('liveDirectoryInfo');
+    let directory=null, siteDirect=directOnly.checked, directoryDirect=false;
+    function leaveDirectory() {
+        if (directory) directOnly.checked=siteDirect;
+        directory=null;
+    }
+    async function browse(source) {
+        if (!directory) siteDirect=directOnly.checked;
+        directOnly.checked=directoryDirect;
+        subscribed.value='';
+        search.value='';
+        const view=directory={source,items:[],loading:true};
+        render();
+        try {
+            const data=await Feeds.directory(source);
+            if (directory!==view) return;
+            view.items=data.items;
+            view.stale=data.stale;
+        } catch {
+            view.error=true;
+        } finally {
+            view.loading=false;
+            if (directory===view) render();
+        }
+    }
+    async function copyAddress(value,message) {
+        try {
+            await navigator.clipboard.writeText(value);
+            byId('liveProbeState').textContent=message;
+        } catch { window.prompt('复制到外部播放器',value); }
+    }
+    byId('liveCopyList').onclick=()=>{
+        if (directory) copyAddress(directory.source.url,'已复制订阅链接');
+    };
+    if (typeof Feeds!=='undefined') {
+        for (const source of Feeds.presets || []) {
+            const btn=document.createElement('button');
+            btn.textContent=source.name;
+            btn.title='浏览 IPTV-org · '+source.name;
+            btn.onclick=()=>browse(source);
+            directories.append(btn);
+        }
+    }
+
     function matchesGroup(channel) {
         if (activeGroup === '全部') return true;
         if (activeGroup === '4K') return channel.uhd;
@@ -661,32 +705,52 @@
         const scroll = preserve === true ? list.scrollTop : 0;
 
         for (const button of groups.children) {
-            button.setAttribute('aria-pressed', String(button.textContent === activeGroup));
+            button.setAttribute('aria-pressed', String(!directory && button.textContent === activeGroup));
         }
+        for (const button of directories.children) {
+            button.setAttribute('aria-pressed',String(directory?.source.name===button.textContent));
+        }
+        byId('liveCopyList').hidden=!directory;
+        search.placeholder=directory?'找台名或分类':'查找频道';
+        directoryInfo.hidden=!directory;
         const keyword = search.value.trim().toLowerCase();
+        const cctvNumber=keyword.match(/^(?:cctv|央视)[\s-]*(\d+)$/)?.[1];
         const custom = typeof Feeds === 'undefined' ? [] : Feeds.live;
         const group = byId('liveSubscriptionGroup');
-        const visible = group.value ? custom : activeGroup === '卫视' ? satelliteChannels : channels.concat(custom);
+        const visible = directory ? directory.items : group.value ? custom : activeGroup === '卫视' ? satelliteChannels : channels.concat(custom);
         const source=group.value?.startsWith('feed:') ? group.value.slice(5) : '';
         let hiddenLinks = 0;
         filtered = visible.filter(channel => {
-            if (source) {
-                if (!channel.feedIds?.includes(source)) return false;
-            } else if (group.value) {
-                if (group.value!=='*' && channel.group!==group.value) return false;
-            } else if (!matchesGroup(channel) || (channel.custom && builtInUrls.has(channel.url))) return false;
+            if (!directory) {
+                if (source) {
+                    if (!channel.feedIds?.includes(source)) return false;
+                } else if (group.value) {
+                    if (group.value!=='*' && channel.group!==group.value) return false;
+                } else if (!matchesGroup(channel) || (channel.custom && builtInUrls.has(channel.url))) return false;
+            }
             if (extra && !extra.visible(channel)) return false;
-            if (keyword && !channel.name.toLowerCase().includes(keyword) &&
-                !channel.alias?.toLowerCase().includes(keyword)) return false;
+            if (cctvNumber) {
+                if (channel.name.match(/^CCTV[\s-]*(\d+)/i)?.[1]!==cctvNumber) return false;
+            } else if (keyword && !channel.name.toLowerCase().includes(keyword) &&
+                !channel.alias?.toLowerCase().includes(keyword) && !channel.tvg?.toLowerCase().includes(keyword) &&
+                !(directory && channel.group.toLowerCase().includes(keyword))) return false;
             if (!channel.url && directOnly.checked) { hiddenLinks++; return false; }
             return true;
         });
         byId('liveCount').textContent = filtered.length + ' 个频道';
-        byId('liveMeasure').hidden=activeGroup!=='4K' || !!group.value || !filtered.some(c=>c.url && c.uhd);
+        if (directory) {
+            const playable=filtered.reduce((sum,c)=>sum+Number(!!c.url),0);
+            directoryInfo.textContent=directory.loading ? '正在加载 '+directory.source.name+'…' :
+                directory.error ? '目录读取失败，请再点一次'+directory.source.name+'重试。' :
+                (directory.stale?'上次缓存 · ':'')+(playable===0 && filtered.length?'这些线路需外部播放器，点频道复制地址':playable+' 条可在本站尝试'+
+                (hiddenLinks ? ' · 另有 '+hiddenLinks+' 条需外部播放器' :
+                    playable<filtered.length?' · 其余可复制到外部播放器':''));
+        }
+        byId('liveMeasure').hidden=!!directory || activeGroup!=='4K' || !!group.value || !filtered.some(c=>c.url && c.uhd);
         if (preserve!==true) extra?.leaveQuality();
         const empty = byId('liveEmpty');
-        empty.hidden = filtered.length !== 0;
-        empty.textContent = hiddenLinks ? '仅有官网入口，取消勾选“仅站内”即可查看。' : '当前分类没有匹配的频道';
+        empty.hidden = filtered.length !== 0 || !!(directory?.loading || directory?.error);
+        empty.textContent = hiddenLinks && directory ? '取消勾选“仅站内”可查看其他线路。' : hiddenLinks ? '仅有官网入口，取消勾选“仅站内”即可查看。' : '当前分类没有匹配的频道';
         renderWindow(scroll);
     }
 
@@ -703,8 +767,9 @@
             list.style.setProperty('--after', (filtered.length-end) * rowHeight + 'px');
         }
         filtered.slice(firstRow,end).forEach(channel => {
-            const external = !channel.url;
+            const external = !channel.url && !!channel.page;
             const row = document.createElement(external ? 'a' : 'button');
+            if (directory) row.className='directory-line';
             row.dataset.name = channel.name;
             row.channel = channel;
             row.setAttribute('aria-current', String(selected === channel));
@@ -713,7 +778,10 @@
                 row.target = '_blank';
                 row.rel = 'noopener noreferrer';
             }
-            if (!external) row.onclick = () => play(channel);
+            if (channel.playerUrl) {
+                row.title=channel.reason+' · 点击复制到外部播放器';
+                row.onclick=()=>copyAddress(channel.playerUrl,'已复制频道地址');
+            } else if (!external) row.onclick = () => play(channel);
             const number = document.createElement('span');
             number.className = 'number';
             number.textContent = String(firstRow + list.childElementCount + 1).padStart(2, '0');
@@ -722,7 +790,8 @@
             const sample=measured(channel);
             const current=channel===selected;
             const loop=channel.loop || channel.custom && /轮播|輪播/.test(channel.group);
-            if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
+            if (channel.playerUrl) badge.textContent=channel.reason+' · 复制';
+            else if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
             else if (channel.liveState==='vod') badge.textContent='回放或已结束';
             else if (channel.liveState==='stale') badge.textContent='未更新';
             else if (channel.liveState==='offline') badge.textContent='源不可用';
@@ -736,7 +805,14 @@
             else if (channel.uhd) badge.textContent='源标 4K';
             else badge.textContent=channel.group==='卫视' ? '待核实' : channel.group;
             if (check && !external) badge.title='信号检测 · '+check;
-            row.append(number, (extra?.favorite(channel) ? '★ ' : '') + channel.name, badge);
+            const name=(extra?.favorite(channel) ? '★ ' : '')+channel.name;
+            if (directory) {
+                const title=document.createElement('span');
+                title.className='directory-title';
+                title.textContent=name;
+                title.title=channel.alias || name;
+                row.append(number,title,badge);
+            } else row.append(number,name,badge);
             list.append(row);
         });
         list.scrollTop = scroll;
@@ -754,6 +830,7 @@
     };
     const subscribed = byId('liveSubscriptionGroup');
     subscribed.onchange = () => {
+        leaveDirectory();
         activeGroup = '全部';
         search.value = '';
         render();
@@ -772,13 +849,18 @@
     });
     search.oninput = () => render();
     directOnly.onchange = () => {
-        try { localStorage.setItem('liveDirectOnly', String(directOnly.checked)); } catch {}
+        if (directory) directoryDirect=directOnly.checked;
+        else {
+            siteDirect=directOnly.checked;
+            try { localStorage.setItem('liveDirectOnly', String(directOnly.checked)); } catch {}
+        }
         render();
     };
     for (const group of ['全部', '央视', '卫视', '地方', '海外', '4K', '新闻', '纪录', '体育', '电影', '音乐', '综合']) {
         const btn = document.createElement('button');
         btn.textContent = group;
         btn.onclick = () => {
+            leaveDirectory();
             subscribed.value = '';
             activeGroup = group;
             search.value = '';
@@ -789,6 +871,7 @@
 
     function open(group = '全部') {
         try { window.ensurePasswordProtection(); } catch { return; }
+        leaveDirectory();
         search.value = '';
         activeGroup = group;
         subscribed.value = '';

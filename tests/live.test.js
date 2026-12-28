@@ -390,3 +390,35 @@ test('全部去重，订阅内仍能按来源和原名找回同一频道',()=>{
         assert.equal(ids.liveList.children.length,key==='news'?0:1);
     }
 });
+
+test('直接浏览公共目录时隔离站内筛选，迟到的响应不会切走频道，央视按编号精确搜索',async()=>{
+    const presets=[{name:'中国频道'},{name:'中文频道'}];
+    let finish;
+    const Feeds={live:[],presets,directory:source=>source===presets[0] ? new Promise(resolve=>{finish=resolve;}) :
+        Promise.resolve({items:[
+            {name:'CCTV-1 央视',group:'综合',playerUrl:'http://example.org/test',reason:'HTTP'},
+            {name:'CCTV-10 央视',group:'科教',url:'https://example.org/test.m3u8'}
+        ]})};
+    const {ids,select,storage}=channelList('true',{Feeds});
+    select('央视');
+    const delayed=ids.liveDirectories.children[0].onclick();
+    await ids.liveDirectories.children[1].onclick();
+    finish({items:[]});
+    await delayed;
+    assert.equal(ids.liveDirectOnly.checked,false);
+    assert.equal(ids.liveList.children.length,2);
+    ids.liveSearch.value='cctv1';
+    ids.liveSearch.oninput();
+    assert.equal(ids.liveList.children.length,1);
+    assert.equal(ids.liveList.children[0].dataset.name,'CCTV-1 央视');
+    assert.equal(ids.liveList.children[0].href,undefined);
+    ids.liveDirectOnly.checked=true;
+    ids.liveDirectOnly.onchange();
+    assert.equal(ids.liveList.children.length,0);
+    ids.liveDirectOnly.checked=false;
+    ids.liveDirectOnly.onchange();
+    select('卫视');
+    assert.equal(ids.liveDirectOnly.checked,true);
+    assert.equal(storage.get('liveDirectOnly'),'true');
+    assert.equal(ids.liveCopyList.hidden,true);
+});
