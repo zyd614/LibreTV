@@ -5,6 +5,70 @@ const SourceTrial = (() => {
     const recent = new Map(Object.entries(Library.read(storage, {}) || {})
         .filter(([,v]) => v?.at > Date.now()-week && Number.isFinite(v.penalty)));
 
+    // 定时抽样只作选源前的参考。网络限制、设备差异和一次超时都不能停用用户的片源。
+    const reasons={ok:'已起播',timeout:'超时',network:'媒体请求失败',detail:'详情请求失败',
+        denied:'访问被拒',region:'地区限制',missing:'地址失效',decode:'解码失败',media:'播放失败',
+        mismatch:'片目不符',episode:'集号或版本待核对',short:'时长异常',empty:'无详情',
+        unsupported:'无兼容线路',invalid:'返回格式异常'};
+    const retryable=new Set(['timeout','network','detail','missing','empty','invalid']);
+    const day=86400000;
+    function summarize(history,now=Date.now()) {
+        if (!Array.isArray(history)) return;
+        const runs=history.slice(-7).filter(run=>{
+            const age=now-Date.parse(run?.time);
+            return age>=-300000 && age<week && ['local','actions'].includes(run.scope) && run.samples;
+        });
+        const last=runs.at(-1), prior=runs.at(-2);
+        if (!last) return;
+        const at=Date.parse(last.time), gap=at-Date.parse(prior?.time);
+        const stale=now-at>2*day;
+        // 整批大面积失败时，优先考虑巡检环境本身异常。
+        const usable=run=>{
+            const entries=Object.values(run.samples);
+            return entries.length>0 && entries.filter(batch=>batch.some(r=>r.code==='ok')).length>entries.length/2;
+        };
+        const comparable=!stale && gap>=8*3600000 && gap<=2*day && prior.scope===last.scope &&
+            usable(last) && usable(prior);
+        const sources=new Map();
+        let passed=0,total=0,reviewed=0;
+        for (const [key,batch] of Object.entries(last.samples)) {
+            if (!Object.hasOwn(API_SITES,key) || !Array.isArray(batch) || !batch.length) continue;
+            const previous=prior?.samples[key] || [];
+            const current=batch[0], retry=batch[1];
+            const ok=batch.filter(r=>r.code==='ok');
+            passed+=ok.length;
+            total+=batch.length;
+            if (retry) reviewed++;
+            const lower=!!(comparable && retry && retry.id===previous[0]?.id && retry.id!==current.id &&
+                previous.length && [...previous,...batch].every(r=>retryable.has(r.code)));
+            const all=runs.flatMap(run=>run.samples[key] || []);
+            const sample=ok[0];
+            sources.set(key,{lower,passed:all.filter(v=>v.code==='ok').length,total:all.length,
+                reason:reasons[current.code] || '未确认',retry:retry && (reasons[retry.code] || '未确认'),
+                size:sample && (sample.width+'×'+sample.height), ms:sample?.ms});
+        }
+        return {at,stale,passed,total,reviewed,days:runs.length,sources,local:last.scope==='local'};
+    }
+    let report, pending, fetched=0;
+    function loadReport() {
+        if (pending && Date.now()-fetched<900000) return pending;
+        fetched=Date.now();
+        pending=Promise.resolve().then(()=>fetch('/js/source-health.json',{
+            cache:'no-cache',signal:globalThis.AbortSignal?.timeout?.(5000)
+        }))
+            .then(async response=>{
+                report=response.ok ? summarize(await response.json()) : undefined;
+                return report;
+            }).catch(()=>{report=undefined; fetched=0;});
+        return pending;
+    }
+    function demoted(key) {
+        if (!report?.sources.get(key)?.lower || Date.now()-report.at>2*day) return false;
+        const local=TVSettings.health[key]?.play;
+        // 本机最近已播通的站点保留原有优先级。
+        return !(local?.width && Date.now()-local.at<week);
+    }
+
     // 本页试播尺寸只在内存中保存 15 分钟，不持久化片名、地址和临时令牌。
     const trials=new Map();
     function trialId(hit) {
@@ -70,7 +134,13 @@ const SourceTrial = (() => {
         if (!row?.playing || !row.width || !row.height) return -Infinity;
         return Math.log2(row.width*row.height/(640*360))*2 - cost(row);
     }
-    function order(a,b) { return cost(a)-cost(b); }
+    function order(a,b) {
+        if (a.ms===0 && b.ms===0) {
+            const difference=Number(demoted(a.key))-Number(demoted(b.key));
+            if (difference) return difference;
+        }
+        return cost(a)-cost(b);
+    }
     function compare(a,b) {
         if (prefer4K()) {
             const priority=row=>Number(!!row?.playing && isUHD(row));
@@ -199,5 +269,10 @@ const SourceTrial = (() => {
         return vod.filter(site=>!known.has(cmsAddress(site.url)));
     }
 
-    return {observe, order, score, compare, remember, measured, testFilm, titles, check, candidates};
+    document.addEventListener?.('passwordVerified',loadReport);
+    document.addEventListener?.('DOMContentLoaded',()=>{
+        if (window.isPasswordVerified?.() && !window.isPasswordRequired?.()) loadReport();
+    });
+    return {observe, order, score, compare, remember, measured, testFilm, titles, check, candidates,
+        loadReport, summarize, demoted};
 })();

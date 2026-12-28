@@ -273,6 +273,37 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         list.append(element('p','偏好保存在本机，下次搜索或刷新时生效。','feature-help'));
         box.append(list);
     }
+    function dailyReport() {
+        const panel=element('details',undefined,'source-report');
+        const heading=element('summary','每日片源抽查');
+        const note=element('small','正在读取抽查记录…');
+        panel.append(heading,note);
+        SourceTrial.loadReport().then(report=>{
+            if (!report?.total) {
+                note.textContent='暂时没有近期记录，仍可在下方手动试播。';
+                return;
+            }
+            const {at,days,sources,passed,total,reviewed,stale,local}=report;
+            const date=new Date(at+8*3600000).toISOString().slice(5,16).replace('T',' ');
+            heading.textContent='每日片源抽查 · '+(stale?'待更新':sources.size+' 个源 · '+passed+'/'+total+' 次起播');
+            note.textContent=date+' 北京时间 · '+(local?'站长本机':'GitHub 执行器')+
+                (reviewed?' · 含 '+reviewed+' 次复查':'')+'。'+
+                (days===1?'每个来源抽查一部。':'显示近 '+days+' 天起播次数和本轮结果。')+'实际播放以本机为准。';
+            const ordered=[...sources].sort((a,b)=>Number(SourceTrial.demoted(b[0]))-Number(SourceTrial.demoted(a[0])) ||
+                a[1].passed/a[1].total-b[1].passed/b[1].total);
+            for (const [key,row] of ordered) {
+                const entry=element('div');
+                const parts=[row.passed+'/'+row.total,row.reason];
+                if (row.retry) parts.push('复查'+row.retry);
+                if (row.size) parts.push(row.size,(row.ms/1000).toFixed(1)+' 秒');
+                if (SourceTrial.demoted(key)) parts.push('暂降优先级');
+                entry.append(element('span',API_SITES[key].name),element('span',parts.join(' · ')));
+                panel.append(entry);
+            }
+        });
+        return panel;
+    }
+
     function trialTools(box, adding=false) {
         const bar=element('div',undefined,'feature-bar');
         const title=element(adding?'input':'textarea');
@@ -486,7 +517,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
             title.oninput=()=>{restore();status.textContent=hint;};
             const selection=element('label',undefined,'trial-selected');
             selection.append(selectedOnly,' 仅批量检测已勾选的源');
-            box.append(sample,selection);
+            box.append(dailyReport(),sample,selection);
             const recover=button('全部恢复',()=>{TVSettings.restore();restore();status.textContent=hint;});
             recover.className='trial-restore';
             bar.append(filter,start,recover);

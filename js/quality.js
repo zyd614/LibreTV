@@ -197,6 +197,10 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
             resolve(dimensions);
         };
         const cancel = () => finish(tryingUHD ? {retryAuto:true} : null);
+        const fail = reason => {
+            options.onFailure?.(reason);
+            cancel();
+        };
         const check = event => {
             if (options.sample && event?.type === 'waiting' && firstFrame != null) stalls++;
             if (video.videoWidth && video.videoHeight && (!(options.verify || options.allLevels) || video.readyState>=2)) {
@@ -205,7 +209,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                 if (options.sample) {
                     firstFrame ??= Math.round(performance.now() - started);
                     firstTime ??= video.currentTime;
-                    if (video.paused || video.currentTime - firstTime < 0.8) return;
+                    if (video.paused || video.currentTime - firstTime < (options.sampleSeconds || 0.8)) return;
                     Object.assign(dimensions, {ms:firstFrame, stalls, playing:true});
                 }
                 finish(dimensions);
@@ -214,7 +218,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         let timer = setTimeout(cancel, timeoutMs);
         signal?.addEventListener('abort', cancel, { once: true });
         for (const event of events) video.addEventListener(event, check);
-        video.onerror = cancel;
+        video.onerror = () => fail(video.error?.code===3 ? 'decode' : 'media');
         try {
             const Hls = window.Hls;
             if (useHls && Hls?.isSupported?.()) {
@@ -229,7 +233,12 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                     }
                 };
                 hls = new Hls(config);
-                hls.on(Hls.Events.ERROR, (_, data) => { if (data?.fatal) cancel(); });
+                hls.on(Hls.Events.ERROR, (_, data) => {
+                    if (!data?.fatal) return;
+                    const code=data.response?.code;
+                    fail(code===451 ? 'region' : code===403 ? 'denied' : code===404 || code===410 ? 'missing'
+                        : data.type==='mediaError' ? 'decode' : /timeout/i.test(data.details) ? 'timeout' : 'network');
+                });
                 if (options.live) hls.on(Hls.Events.LEVEL_LOADED, (_,data) => {
                     if (data?.details?.live===false) finish(null);
                 });

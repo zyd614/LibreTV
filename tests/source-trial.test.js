@@ -346,3 +346,66 @@ test('单源试播失败后补一条已解码的备用线路，选择结果保�
     assert.equal(state.choice[0],'88');
     assert.deepEqual(Array.from(state.choice[3].alternatives,v=>v.vod_id),['123','88']);
 });
+
+function reports(at=Date.now()) {
+    const success=[{id:'3',code:'ok',width:1920,height:1080,ms:1700}];
+    return [1,0].map(days=>({
+        scope:'actions',time:new Date(at-days*86400000).toISOString(),
+        samples:{mdzy:success,ruyi:success,jisu:days?[{id:'1',code:'timeout'}]:
+            [{id:'2',code:'network'},{id:'1',code:'timeout'}]}
+    }));
+}
+
+test('抽查仅在同一环境跨日复查与另一部都失败时降权，恢复和超期即解除',()=>{
+    const {trial}=page();
+    const parse=history=>trial.summarize(history).sources.get('jisu');
+    const now=Date.now();
+    const report=trial.summarize(reports(now),now);
+    assert.deepEqual([report.total,report.passed,report.reviewed,report.days],[4,2,1,2]);
+    assert.equal(report.sources.get('jisu').lower,true);
+    assert.equal(parse(reports().slice(-1)).lower,false);
+    assert.equal(parse(reports(now-3*86400000)).lower,false);
+    assert.equal(trial.summarize(reports(now-9*86400000)),undefined);
+    for (const change of [
+        list=>list[0].scope='local',
+        list=>list[1].samples.jisu.pop(),
+        list=>list[1].samples.jisu[1].id='7',
+        list=>list[1].samples.jisu[1].code='ok',
+        list=>list[1].samples.jisu[0].code='denied',
+        list=>list[1].samples.jisu[0].code='episode',
+        list=>list[1].samples.jisu[0].code='decode',
+        list=>list[1].samples.mdzy=[{id:'4',code:'timeout'}],
+        list=>list[0].time=list[1].time
+    ]) {
+        const history=reports();
+        change(history);
+        assert.equal(parse(history).lower,false);
+    }
+});
+
+test('抽查数据只调整试播前顺序，手动选择、本机成功、解码实测优先',async()=>{
+    const {trial,tab}=page();
+    let reads=0;
+    tab.AbortSignal=AbortSignal;
+    tab.fetch=async()=>{reads++;return reply(reports());};
+    await Promise.all([trial.loadReport(),trial.loadReport()]);
+    assert.equal(reads,1);
+    const order=()=>trial.order({key:'jisu',ms:0},{key:'mdzy',ms:0});
+    assert.ok(order()>0);
+    assert.ok(trial.order({key:'jisu',ms:400},{key:'mdzy',ms:1000})<0);
+    assert.ok(trial.compare({...sample,key:'jisu',ms:400},{...sample,key:'mdzy',ms:1000})<0);
+    assert.equal(tab.window.TVSettings.paused('jisu'),false);
+    tab.window.TVSettings.playback('jisu','1',sample);
+    assert.equal(order(),0);
+    assert.equal(trial.demoted('custom_0'),false);
+});
+
+test('巡检文件丢失或损坏时仍能正常选源',async()=>{
+    for (const response of [async()=>{throw Error('offline');},async()=>reply({}),async()=>reply([null])]) {
+        const {trial,tab}=page();
+        tab.AbortSignal=AbortSignal;
+        tab.fetch=response;
+        assert.equal(await trial.loadReport(),undefined);
+        assert.equal(trial.demoted('jisu'),false);
+    }
+});

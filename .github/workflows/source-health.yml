@@ -1,0 +1,71 @@
+name: Playback samples
+on:
+  schedule:
+    # 北京时间 15:17。独立执行，不影响两个索引的发布。
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/source-health.yml'
+      - 'scripts/probe_sources.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-health-main
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    if: github.repository == 'zyd614/LibreTV' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check playback with Chrome
+        run: |
+          python -m pip install --disable-pip-version-check 'requests>=2.32.5,<3' 'playwright==1.58.0'
+          python -B -u scripts/probe_sources.py --actions --probe "$RUNNER_TEMP/report.json" --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playback-samples
+          path: ${{ runner.temp }}/report.json
+          retention-days: 8
+          if-no-files-found: error
+  publish:
+    needs: sample
+    # 代码推送只做实测，定时或手动运行时才更新站点报告。
+    if: github.event_name != 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: playback-samples
+          path: ${{ runner.temp }}/sample
+      - name: Validate and publish seven-day summary
+        run: |
+          python -m pip install --disable-pip-version-check 'requests>=2.32.5,<3'
+          python -B scripts/probe_sources.py --actions --publish "$RUNNER_TEMP/sample/report.json"
+          git add -- js/source-health.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh playback sample results"
+          git pull --rebase origin main
+          git push origin HEAD:main

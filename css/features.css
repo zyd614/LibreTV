@@ -85,6 +85,10 @@ body .action-primary, .feature-dialog button.action-primary {
 .feature-dialog .trial-list > small { text-align:left; max-width:none; }
 .feature-dialog .trial-site { flex-wrap:wrap; row-gap:0; padding-block:7px; }
 .feature-dialog .trial-site > small { order:1; flex:0 0 100%; max-width:100%; text-align:left; overflow-wrap:anywhere; }
+.source-report { margin:8px 0 16px; border-bottom:1px solid var(--line); padding:0 0 10px; font-size:14px; }
+.source-report summary { cursor:pointer; color:var(--accent); font-weight:600; }
+.source-report > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; padding:6px 0; }
+.source-report > div span:last-child { color:var(--subtle); font-size:13px; font-variant-numeric:tabular-nums; }
 .trial-selected { color:var(--subtle); font-size:13px; }
 .trial-selected input { accent-color:var(--accent); vertical-align:middle; }
 .trial-result { display:block; font-variant-numeric:tabular-nums; line-height:1.65; }

@@ -142,8 +142,8 @@ const API_SITES = {
         name: '厂长资源'
     },
     muji: {
-        api: 'https://mujiziyuan00.com/api.php/provide/vod',
-        mirror: 'https://mujiziyuan01.com/api.php/provide/vod',
+        api: 'https://mujiziyuan00.com/api.php/provide/vod/',
+        mirror: 'https://mujiziyuan01.com/api.php/provide/vod/',
         name: '母鸡资源'
     },
     lovedan: {
