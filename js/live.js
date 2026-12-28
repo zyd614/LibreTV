@@ -309,7 +309,8 @@
         };
     }
 
-    async function readLiveManifest(url, timeoutMs = 3500, signal) {
+    async function readLiveManifest(url, timeoutMs = 3500, signal, channel) {
+        if (channel?.httpsUrl && !Library.web(url)) return null;
         if (typeof fetch !== 'function') return null;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -317,6 +318,7 @@
             const response = await fetch(url, {
                 cache: 'no-store',
                 credentials: 'omit',
+                referrerPolicy: channel?.httpsUrl ? 'no-referrer' : undefined,
                 signal: signal && controller ? AbortSignal.any([controller.signal,signal]) : controller?.signal
             });
             if (!response.ok) return null;
@@ -330,14 +332,14 @@
         }
     }
 
-    async function inspectLiveManifest(url,signal) {
-        const first = await readLiveManifest(url,3500,signal);
+    async function inspectLiveManifest(url,signal,channel) {
+        const first = await readLiveManifest(url,3500,signal,channel);
         if (!first) return null;
         if (first.endList || first.vod) return { ok: false, reason: 'vod', manifest: first };
         if (!first.isMaster || !first.variant) return { ok: true, manifest: first };
         let childUrl;
         try { childUrl = new URL(first.variant, first.url).href; } catch { return null; }
-        const child = await readLiveManifest(childUrl,3500,signal);
+        const child = await readLiveManifest(childUrl,3500,signal,channel);
         if (!child) return null;
         if (child.endList || child.vod) return { ok: false, reason: 'vod', manifest: child };
         return { ok: true, manifest: child };
@@ -383,10 +385,10 @@
                 monitor=setTimeout(check,interval);
                 return;
             }
-            let next=await readLiveManifest(previous.url,5000,request?.signal);
+            let next=await readLiveManifest(previous.url,5000,request?.signal,channel);
             // 子清单的临时地址可能过期，重新读取主清单确认后再判定失效。
             if (!next && id===generation && previous.url!==url) {
-                const refreshed=await inspectLiveManifest(url,request?.signal);
+                const refreshed=await inspectLiveManifest(url,request?.signal,channel);
                 next=refreshed?.manifest;
             }
             if (id!==generation) return;
@@ -467,6 +469,7 @@
     };
 
     function stop() {
+        cancelHttps();
         generation++;
         clearTimeout(timeout);
         clearTimeout(monitor);
@@ -509,6 +512,9 @@
         byId('liveRetry').hidden = !retry;
     }
 
+    function displayName(channel) {
+        return channel.httpsUrl ? channel.name.replace(/\((\d{3,4}[pi])\)/i,'（源标 $1）') : channel.name;
+    }
     async function play(channel,retry=false) {
         if (!channel) return;
         stop();
@@ -517,9 +523,9 @@
         const old = selected;
         selected = channel;
         extra?.change(old, selected);
-        byId('liveName').textContent = channel.name;
+        byId('liveName').textContent = displayName(channel);
         for (const row of list.children) {
-            row.setAttribute('aria-current', String(row.channel === channel));
+            (row.classList?.contains('live-http') ? row.firstElementChild : row).setAttribute('aria-current', String(row.channel === channel));
         }
         if (!channel.url) {
             notice('此频道在官方直播页播放', false, channel);
@@ -533,7 +539,7 @@
         render(true);
         let manifestInfo = null;
         if (!channel.flv && mediaType !== 'flv') {
-            manifestInfo = await inspectLiveManifest(url,request?.signal);
+            manifestInfo = await inspectLiveManifest(url,request?.signal,channel);
             if (id !== generation) return;
             if (channel.fallback && !backup && (!manifestInfo?.ok || !currentWindow(manifestInfo.manifest,channel)))
                 return play(channel,true);
@@ -625,7 +631,16 @@
             const Hls = await loadHlsLibrary();
             if (id !== generation) return;
             if (Hls?.isSupported()) {
-                const hls = new Hls({ backBufferLength: 15, maxBufferLength: 15, capLevelToPlayerSize: false });
+                const options={ backBufferLength: 15, maxBufferLength: 15, capLevelToPlayerSize: false };
+                if (channel.httpsUrl) {
+                    // 升级后的播放请求与探测一致，使用 Fetch，不携带站点地址和凭据。
+                    options.progressive=true;
+                    options.fetchSetup=(context,init)=>{
+                        if (!Library.web(context.url)) throw new Error('无效的 HTTPS 媒体地址');
+                        return new Request(context.url,{...init,credentials:'omit',referrerPolicy:'no-referrer'});
+                    };
+                }
+                const hls = new Hls(options);
                 instance = hls;
                 disposeQuality = bindVideoQuality(video, hls, 'live', 'liveQualityHeight');
                 hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail(); });
@@ -652,6 +667,31 @@
 
     const directories=byId('liveDirectories'),directoryInfo=byId('liveDirectoryInfo');
     let directory=null, siteDirect=directOnly.checked, directoryDirect=false;
+    let trying;
+    function cancelHttps() {
+        trying?.controller.abort();
+        trying=null;
+    }
+    async function tryHttps(channel) {
+        if (trying?.channel===channel) return;
+        cancelHttps();
+        const task=trying={channel,controller:new AbortController()};
+        const timer=setTimeout(()=>task.controller.abort(),9000);
+        render(true);
+        try {
+            await extra.checkHttps(channel,task.controller.signal);
+        } catch { /* 原直播不受影响，右侧保留复制入口 */ }
+        finally { clearTimeout(timer); }
+        if (trying!==task) return;
+        trying=null;
+        if (task.controller.signal.aborted || !channel.url) {
+            channel.httpsFailed=true;
+            render(true);
+            directoryInfo.textContent='此线路的 HTTPS 暂未连通，可重试或复制原地址。';
+            return;
+        }
+        return play(channel);
+    }
     function leaveDirectory() {
         if (directory) directOnly.checked=siteDirect;
         directory=null;
@@ -667,6 +707,7 @@
             const data=await Feeds.directory(source);
             if (directory!==view) return;
             view.items=data.items;
+            for (const item of view.items) if (item.httpsUrl) extra?.restoreHttps(item);
             view.stale=data.stale;
         } catch {
             view.error=true;
@@ -702,6 +743,7 @@
     }
 
     function render(preserve = false) {
+        if (preserve!==true) cancelHttps();
         const scroll = preserve === true ? list.scrollTop : 0;
 
         for (const button of groups.children) {
@@ -719,7 +761,7 @@
         const group = byId('liveSubscriptionGroup');
         const visible = directory ? directory.items : group.value ? custom : activeGroup === '卫视' ? satelliteChannels : channels.concat(custom);
         const source=group.value?.startsWith('feed:') ? group.value.slice(5) : '';
-        let hiddenLinks = 0;
+        let hiddenLinks = 0, candidates=0;
         filtered = visible.filter(channel => {
             if (!directory) {
                 if (source) {
@@ -734,17 +776,20 @@
             } else if (keyword && !channel.name.toLowerCase().includes(keyword) &&
                 !channel.alias?.toLowerCase().includes(keyword) && !channel.tvg?.toLowerCase().includes(keyword) &&
                 !(directory && channel.group.toLowerCase().includes(keyword))) return false;
+            if (!channel.url && channel.httpsUrl) candidates++;
             if (!channel.url && directOnly.checked) { hiddenLinks++; return false; }
             return true;
         });
         byId('liveCount').textContent = filtered.length + ' 个频道';
         if (directory) {
             const playable=filtered.reduce((sum,c)=>sum+Number(!!c.url),0);
+            const counts=[playable+' 条站内线路'];
+            if (candidates) counts.push(candidates+' 条可试 HTTPS'+(directOnly.checked?'（已隐藏）':''));
+            const external=filtered.length+hiddenLinks-playable-candidates;
+            if (external) counts.push(external+' 条仅复制');
             directoryInfo.textContent=directory.loading ? '正在加载 '+directory.source.name+'…' :
                 directory.error ? '目录读取失败，请再点一次'+directory.source.name+'重试。' :
-                (directory.stale?'上次缓存 · ':'')+(playable===0 && filtered.length?'这些线路需外部播放器，点频道复制地址':playable+' 条可在本站尝试'+
-                (hiddenLinks ? ' · 另有 '+hiddenLinks+' 条需外部播放器' :
-                    playable<filtered.length?' · 其余可复制到外部播放器':''));
+                (directory.stale?'上次缓存 · ':'')+counts.join(' · ');
         }
         byId('liveMeasure').hidden=!!directory || activeGroup!=='4K' || !!group.value || !filtered.some(c=>c.url && c.uhd);
         if (preserve!==true) extra?.leaveQuality();
@@ -756,7 +801,7 @@
 
     function renderWindow(scroll) {
         const focused=document.activeElement;
-        const keep=focused && focused.parentElement===list && focused.channel;
+        const keep=focused && list.contains?.(focused) && focused.channel;
         const large = filtered.length > 200;
         firstRow = large ? Math.max(0, Math.floor(scroll / rowHeight) - 12) : 0;
         const end = large ? Math.min(firstRow+64,filtered.length) : filtered.length;
@@ -778,7 +823,10 @@
                 row.target = '_blank';
                 row.rel = 'noopener noreferrer';
             }
-            if (channel.playerUrl) {
+            if (channel.httpsUrl && !channel.url) {
+                row.title='自动尝试同地址 HTTPS，成功后站内播放';
+                row.onclick=()=>tryHttps(channel);
+            } else if (channel.playerUrl && !channel.url) {
                 row.title=channel.reason+' · 点击复制到外部播放器';
                 row.onclick=()=>copyAddress(channel.playerUrl,'已复制频道地址');
             } else if (!external) row.onclick = () => play(channel);
@@ -790,7 +838,9 @@
             const sample=measured(channel);
             const current=channel===selected;
             const loop=channel.loop || channel.custom && /轮播|輪播/.test(channel.group);
-            if (channel.playerUrl) badge.textContent=channel.reason+' · 复制';
+            if (channel.httpsUrl && !channel.url) badge.textContent=trying?.channel===channel?'检测中…':
+                channel.httpsFailed || check==='未连通'?'重试 HTTPS':'试 HTTPS';
+            else if (channel.playerUrl && !channel.url) badge.textContent=channel.reason+' · 复制';
             else if (external) badge.textContent = channel.group === '卫视' ? '央视频 ↗' : '央视网 ↗';
             else if (channel.liveState==='vod') badge.textContent='回放或已结束';
             else if (channel.liveState==='stale') badge.textContent='未更新';
@@ -801,11 +851,12 @@
             } else if (loop) badge.textContent='节目轮播';
             else if (current && channel.liveState==='live') badge.textContent=edgeTime!==null?'信号已核时':'持续更新';
             else if (current && channel.liveState==='checking') badge.textContent='检查中';
+            else if (channel.httpsUrl) badge.textContent='HTTPS 直连';
             else if (check) badge.textContent=check;
             else if (channel.uhd) badge.textContent='源标 4K';
             else badge.textContent=channel.group==='卫视' ? '待核实' : channel.group;
             if (check && !external) badge.title='信号检测 · '+check;
-            const name=(extra?.favorite(channel) ? '★ ' : '')+channel.name;
+            const name=(extra?.favorite(channel) ? '★ ' : '')+displayName(channel);
             if (directory) {
                 const title=document.createElement('span');
                 title.className='directory-title';
@@ -813,13 +864,28 @@
                 title.title=channel.alias || name;
                 row.append(number,title,badge);
             } else row.append(number,name,badge);
-            list.append(row);
+            if (channel.httpsUrl) {
+                const wrapper=document.createElement('div');
+                wrapper.className='live-http';
+                wrapper.channel=channel;
+                const copy=document.createElement('button');
+                copy.type='button';
+                copy.className='live-copy';
+                copy.textContent='复制';
+                copy.setAttribute('aria-label','复制'+channel.name+'的原 HTTP 地址');
+                copy.channel=channel;
+                copy.onclick=()=>copyAddress(channel.playerUrl,'已复制 HTTP 地址');
+                wrapper.append(row,copy);
+                list.append(wrapper);
+            } else list.append(row);
         });
         list.scrollTop = scroll;
         // 检测及收藏会重建列表，保留正在浏览的频道。
         if (keep) {
-            const next=Array.from(list.children).find(row=>row.channel===keep);
-            (next || list.firstElementChild || search).focus({preventScroll:true});
+            const next=Array.from(list.children).find(row=>row.channel===keep) || list.firstElementChild;
+            const target=next?.classList.contains('live-http') ?
+                (focused.classList.contains('live-copy')?next.lastElementChild:next.firstElementChild) : next;
+            (target || search).focus({preventScroll:true});
         }
     }
 

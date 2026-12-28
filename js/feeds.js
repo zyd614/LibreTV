@@ -9,6 +9,9 @@ const Feeds = (() => {
     ].map(([name,path])=>({name,url:'https://iptv-org.github.io/iptv/'+path+'.m3u'}));
     const preset=url=>presets.find(p=>p.url===url);
     const names={
+        ChifengComprehensiveNewsChanel:'赤峰新闻综合',DongguanComprehensiveNewsChannel:'东莞新闻综合',
+        HarbinComprehensiveNewsChannel:'哈尔滨新闻综合',HarbinMovieChannel:'哈尔滨影视',HarbinLifestyleChannel:'哈尔滨生活',
+        SipingTV:'四平电视台',TonghuaTV:'通化电视台',
         BeijingSatelliteTV:'北京卫视',BingtuanSatelliteTV:'兵团卫视',HunanTV:'湖南卫视',GuangzhouTV:'广州综合',
         JiangsuSatelliteTV:'江苏卫视',JiangxiTV:'江西卫视',LiaoningTV:'辽宁卫视',HeilongjiangTV:'黑龙江卫视',
         NeiMonggolTV:'内蒙古卫视',NingxiaSatelliteChannel:'宁夏卫视',QinghaiTV:'青海卫视',
@@ -42,7 +45,7 @@ const Feeds = (() => {
         for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
         return 'feed_' + (n >>> 0).toString(36);
     };
-    // 浏览完整目录时，非网页线路仅供复制，永不交给视频、代理或探测器。
+    // 原始 HTTP 地址只供复制。只尝试同地址的 HTTPS，不代理、不更换主机或猜测端口。
     function externalLine(value, special) {
         const raw=value.split('|')[0];
         if (!/^(?:https?|rtmp|srt):\/\//i.test(raw) || !web(raw.replace(/^\w+:/,'https:'))) return;
@@ -50,7 +53,13 @@ const Feeds = (() => {
         const protocol=u.protocol.slice(0,-1).toUpperCase();
         const reason=protocol!=='HTTPS' ? protocol : special ? '专用播放器' :
             /\.mpd$/i.test(u.pathname) ? 'DASH' : '外部播放';
-        return {playerUrl:raw,reason};
+        const item={playerUrl:raw,reason};
+        if (protocol==='HTTP' && !special && !/\.(?:mpd|mp4|mkv|mp3|aac|ts)$/i.test(u.pathname)) {
+            u.protocol='https:';
+            item.httpsUrl=web(u.href);
+            item.flv=/\.flv$/i.test(u.pathname);
+        }
+        return item;
     }
     function playlist(text, base = '', epg = '', full = false) {
         const curated=!!preset(base);
@@ -206,12 +215,12 @@ const Feeds = (() => {
     async function loadDirectory(source) {
         const key='iptv-org:'+source.url;
         const cached=await Library.get(key);
-        if (cached?.items?.length && Date.now()-cached.updated<86400000) return cached;
+        if (cached?.version===2 && cached.items?.length && Date.now()-cached.updated<86400000) return cached;
         try {
             const items=playlist(await fetchText(source.url),source.url,'',true);
             if (!items.length || items.length>20000) throw new Error('目录大小异常');
             items.sort((a,b)=>Number(!!b.url)-Number(!!a.url));
-            const data={items,updated:Date.now()};
+            const data={items,updated:Date.now(),version:2};
             try { await Library.put(key,data); } catch { /* 无持久存储时仍允许浏览 */ }
             return data;
         } catch (e) {

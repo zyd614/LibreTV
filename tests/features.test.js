@@ -557,3 +557,96 @@ test('直接打开频道目录不写入订阅，合并并发请求，过期更�
     assert.equal(feeds.feeds.length,0);
     assert.throws(()=>feeds.directory({url:'https://example.org/file'}),/未知频道目录/);
 });
+
+test('HTTP 目录项保留复制地址，只生成原站 HTTPS 候选，不猜端口也不替换已有订阅',()=>{
+    const feeds=page().run('Feeds');
+    const text=['#EXTM3U',
+        '#EXTINF:-1,一','http://media.example.org:80/channel.m3u8?sig=abc%2B12',
+        '#EXTINF:-1,二','http://media.example.org:8000/channel.flv',
+        '#EXTINF:-1,三','#EXTVLCOPT:http-user-agent=player','http://media.example.org/other.m3u8',
+        '#EXTINF:-1,四','http://media.example.org/other.m3u8|Referer=home',
+        '#EXTINF:-1,五','http://media.example.org/tv.mpd',
+        '#EXTINF:-1,六','rtmp://media.example.org/test',
+        '#EXTINF:-1,七','http://127.0.0.1/private',
+        '#EXTINF:-1,八','http://user:pass@media.example.org/secret'].join('\n');
+    const source=feeds.presets[0].url;
+    const rows=feeds.playlist(text,source,'',true);
+    assert.equal(rows.length,5);
+    assert.equal(rows[0].playerUrl,'http://media.example.org:80/channel.m3u8?sig=abc%2B12');
+    assert.equal(rows[0].httpsUrl,'https://media.example.org/channel.m3u8?sig=abc%2B12');
+    assert.equal(rows[1].httpsUrl,'https://media.example.org:8000/channel.flv');
+    assert.equal(rows[1].flv,true);
+    assert.ok(rows.every(r=>!r.url));
+    assert.ok(rows.slice(2).every(r=>!r.httpsUrl));
+    assert.equal(feeds.playlist(text,source).length,0);
+});
+
+function httpsProbe() {
+    const {tab,run}=page(), ids={},calls=[];
+    tab.document.getElementById=id=>ids[id]??={addEventListener(){}};
+    tab.performance={now:()=>10};
+    tab.TextDecoder=TextDecoder;
+    const channel={name:'测试',playerUrl:'http://media.example.org/live.m3u8',httpsUrl:'https://media.example.org/live.m3u8'};
+    const responses=new Map([
+        ['/live.m3u8','#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=123\nhd/level.m3u8'],
+        ['/hd/level.m3u8','#EXTM3U\n#EXTINF:4,\nclip.ts'],
+        ['/hd/clip.ts','payload']
+    ]);
+    tab.fetch=async(url,options)=>{
+        calls.push([url,options]);
+        const value=responses.get(new URL(url).pathname);
+        if (value===undefined) throw new Error('unreachable');
+        const response=new Response(value);
+        Object.defineProperty(response,'url',{value:url});
+        return response;
+    };
+    const tools=run('LiveTools').mount(()=>[channel],()=>channel,()=>{},()=>{},{
+        parseLiveManifest:()=>({targetDuration:5}),currentWindow:()=>true
+    });
+    return {channel,responses,calls,tools,ids};
+}
+
+test('原站 HTTPS 清单和分片读取成功才升级，原地址可复制，跨目录复用成功结果',async()=>{
+    const {channel,calls,tools}=httpsProbe();
+    const other={...channel};
+    await tools.checkHttps(channel,new AbortController().signal);
+    assert.equal(channel.url,channel.httpsUrl);
+    assert.ok(channel.playerUrl.startsWith('http://'));
+    assert.deepEqual(calls.map(([url])=>url),[channel.httpsUrl,'https://media.example.org/hd/level.m3u8','https://media.example.org/hd/clip.ts']);
+    assert.ok(calls.every(([,options])=>options.credentials==='omit' && options.referrerPolicy==='no-referrer'));
+    tools.restoreHttps(other);
+    assert.equal(other.url,channel.httpsUrl);
+});
+
+test('拒绝点播、HTTP 子清单和分片、无效响应和已取消的升级',async()=>{
+    for (const input of ['<html>wrong</html>','#EXTM3U\n#EXT-X-ENDLIST\n#EXTINF:4,\nclip.ts',
+        '#EXTM3U\n#EXTINF:4,\nhttp://media.example.org/clip.ts',
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://media.example.org/live.m3u8',
+        '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="http://media.example.org/key"\n#EXTINF:4,\nclip.ts']) {
+        const {channel,responses,calls,tools}=httpsProbe();
+        responses.set('/live.m3u8',input);
+        await assert.rejects(tools.checkHttps(channel,new AbortController().signal));
+        assert.equal(channel.url,undefined);
+        assert.equal(calls.length,1);
+    }
+    const {channel,responses,tools}=httpsProbe();
+    responses.set('/hd/clip.ts','');
+    await assert.rejects(tools.checkHttps(channel,new AbortController().signal));
+    assert.equal(channel.url,undefined);
+    responses.set('/hd/clip.ts','data');
+    const cancel=new AbortController();
+    const pending=tools.checkHttps(channel,cancel.signal);
+    cancel.abort();
+    await pending;
+    assert.equal(channel.url,undefined);
+});
+
+test('直播批量检测同时测试 HTTP 候选的 HTTPS 地址，成功的 FLV 可直接播放',async()=>{
+    const {channel,responses,calls,ids}=httpsProbe();
+    Object.assign(channel,{flv:true,httpsUrl:'https://media.example.org/live.flv',playerUrl:'http://media.example.org/live.flv'});
+    responses.set('/live.flv','FLVvideo');
+    await ids.liveProbe.onclick();
+    assert.equal(channel.url,channel.httpsUrl);
+    assert.equal(calls[0][0],channel.httpsUrl);
+    assert.equal(ids.liveProbeState.textContent,'1/1 可达');
+});

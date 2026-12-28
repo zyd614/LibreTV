@@ -217,6 +217,11 @@ html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
 #liveDialog #liveDirectories button[aria-pressed=true] { background:#006453; color:#fff; }
 #liveDialog #liveList .directory-line small { max-width:45%; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
 #liveDirectoryInfo { color:var(--subtle); font-size:12px; padding:0 12px 4px; }
+#liveDialog #liveList > .live-http { padding:0; gap:2px; }
+#liveList .live-http button { color:var(--ink); font:inherit; }
+#liveList .live-http .directory-line { min-width:0; flex:1; display:flex; gap:8px; align-items:center; padding:11px 6px; border-radius:7px; }
+#liveList .live-http .live-copy { color:var(--accent); font-size:12px; padding:10px 7px; flex-shrink:0; }
+#liveList .live-http button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 #liveList .directory-line .number { width:36px; flex-shrink:0; }
 #liveList .directory-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #liveDialog .live-guide { overflow-y:auto; }

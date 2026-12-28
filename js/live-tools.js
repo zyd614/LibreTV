@@ -3,7 +3,7 @@ const LiveTools = (() => {
     const favorites = new Set(read('liveFavorites', []));
     const status = read('liveHealth', {});
     // 原来的标清地址仍是收藏标识，升级默认线路后保留原有收藏。
-    const key = channel => channel.favoriteId || channel.fallback || channel.url || channel.playerUrl || channel.page;
+    const key = channel => channel.favoriteId || channel.fallback || channel.playerUrl || channel.url || channel.page;
     let version = 0;
     function xmlTime(value) {
         const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*([+-]\d{4})?/.exec(value);
@@ -171,7 +171,7 @@ const LiveTools = (() => {
         await waitForSegment(sample.due-performance.now(),signal);
         if (signal.aborted) return;
         const {before,channel,url}=sample;
-        const next=await tools.readLiveManifest(url,6000,signal);
+        const next=await tools.readLiveManifest(url,6000,signal,channel);
         if (signal.aborted) return;
         if (!next) return '复查失败';
         if (next.vod || next.endList) return '已结束';
@@ -180,15 +180,19 @@ const LiveTools = (() => {
     }
     async function probe(channel, signal, tools) {
         const options = { signal, referrerPolicy:'no-referrer', credentials:'omit',cache:'no-store' };
-        let url = channel.url, sample;
+        let url = channel.httpsUrl || channel.url, sample;
+        if (!web(url)) throw new Error('无效的直播地址');
         if (!channel.flv && !/\.flv(?:[?#]|$)/i.test(url)) {
             for (let n=0; n<3; ++n) {
                 const response = await fetch(url,options);
+                if (!web(response.url)) throw new Error('无效的清单地址');
                 const text = await Library.readText(response, 1024*1024);
                 if (!text.trimStart().startsWith('#EXTM3U') || /#EXT-X-ENDLIST\b|#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(text))
                     throw new Error('非直播清单');
                 const paths=text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
                 const media=text.includes('#EXTINF:');
+                if (channel.httpsUrl && (paths.some(path=>!web(path,response.url)) ||
+                    /^#EXT-X-[^\r\n]*\bURI="http:\/\//mi.test(text))) throw new Error('清单仍需 HTTP');
                 if (media) {
                     const before=tools.parseLiveManifest(text);
                     if (!tools.currentWindow(before,channel)) throw new Error('清单过期');
@@ -204,12 +208,39 @@ const LiveTools = (() => {
             }
         }
         const segment = await fetch(url,options);
-        if (!segment.ok || /text\/html/.test(segment.headers.get('content-type'))) throw new Error('无分片');
+        if (!segment.ok || !web(segment.url) || /text\/html|application\/(?:json|xml)/i.test(segment.headers.get('content-type'))) throw new Error('无分片');
         const reader = segment.body.getReader();
         try {
             const chunk = await reader.read();
             if (!chunk.value?.byteLength) throw new Error('分片为空');
+            if (channel.httpsUrl && channel.flv && String.fromCharCode(...chunk.value.slice(0,3))!=='FLV')
+                throw new Error('无效的 FLV');
         } finally { await reader.cancel(); }
+        return sample;
+    }
+    // 只在本浏览器短时复用检测结果。原地址保留用于复制、收藏和换网络后重试。
+    const verified=new Map();
+    function restoreHttps(channel) {
+        if (channel.httpsUrl && Date.now()-verified.get(channel.httpsUrl)<300000) channel.url=channel.httpsUrl;
+    }
+    async function checkLine(channel,signal,tools) {
+        let sample;
+        try {
+            sample=await probe(channel,signal,tools);
+        } catch (error) {
+            if (channel.httpsUrl && !signal.aborted) {
+                verified.delete(channel.httpsUrl);
+                channel.httpsFailed=true;
+                if (!channel.liveState || channel.liveState==='offline') delete channel.url;
+            }
+            if (!channel.fallback || signal.aborted) throw error;
+            return probe({...channel,url:channel.fallback},signal,tools);
+        }
+        if (channel.httpsUrl && !signal.aborted) {
+            verified.set(channel.httpsUrl,Date.now());
+            channel.url=channel.httpsUrl;
+            delete channel.httpsFailed;
+        }
         return sample;
     }
     function mount(getList, getSelected, redraw, tune, tools) {
@@ -291,7 +322,7 @@ const LiveTools = (() => {
         id('liveProbe').onclick = async () => {
             if (measuring) return;
             if (job) return cancel();
-            const targets = getList().filter(c => c.url);
+            const targets = getList().filter(c => c.url || c.httpsUrl);
             if (!targets.length) return;
             if (targets.length>probeLimit) {
                 id('liveProbeState').textContent='请先筛选至 '+probeLimit+' 台以内';
@@ -314,11 +345,7 @@ const LiveTools = (() => {
                 const timer = setTimeout(off,9000);
                 let ms = 0, sample, label;
                 try {
-                    try { sample=await probe(channel,task.signal,tools); }
-                    catch (error) {
-                        if (!channel.fallback || task.signal.aborted) throw error;
-                        sample=await probe({...channel,url:channel.fallback},task.signal,tools);
-                    }
+                    sample=await checkLine(channel,task.signal,tools);
                     ms = Math.max(1,Math.round(performance.now()-start));
                 }
                 catch (err) {
@@ -329,6 +356,7 @@ const LiveTools = (() => {
                 status[key(channel)]={ms,at:Date.now(),label};
                 if (ms && sample) pending.push({...sample,key:key(channel)});
                 if (ms) ++ok;
+                if (ms && channel.httpsUrl) redraw();
                 output.textContent = (++finished)+'/'+targets.length+' · 可达 '+ok;
             },job.signal);
             if (pending.length && !job.signal.aborted) {
@@ -354,6 +382,8 @@ const LiveTools = (() => {
         };
         return {
             leaveQuality,
+            restoreHttps,
+            checkHttps:(channel,signal)=>checkLine(channel,signal,tools),
             time(at) {
                 programTime=at;
                 renderGuide?.();

@@ -422,3 +422,43 @@ test('直接浏览公共目录时隔离站内筛选，迟到的响应不会切�
     assert.equal(storage.get('liveDirectOnly'),'true');
     assert.equal(ids.liveCopyList.hidden,true);
 });
+
+test('切走目录取消 HTTPS 试播，检测失败不打断当前节目，成功才交给播放器',async()=>{
+    const source={name:'中国频道'}, channel={name:'试播',custom:true,group:'综合',
+        playerUrl:'http://public.example.org/live.m3u8',httpsUrl:'https://public.example.org/live.m3u8'};
+    let resolveCheck,signal,action='delay',started=0;
+    const extra={leaveQuality(){},time(){},change(){},visible:()=>true,favorite:()=>false,label:()=>'',restoreHttps(){},
+        async checkHttps(c,s) {
+            signal=s;
+            if (action==='delay') await new Promise(resolve=>resolveCheck=resolve);
+            if (action==='fail') throw new Error('断网');
+            if (!s.aborted) c.url=c.httpsUrl;
+        }};
+    const {ids,select}=channelList('true',{
+        Feeds:{live:[],presets:[source],directory:async()=>({items:[channel]})},
+        LiveTools:{mount:()=>extra},AbortController,clearTimeout(){},setTimeout(){},
+        Library:{web:url=>url.startsWith('https://')?url:''},
+        detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},
+        fetch:async()=>({ok:true,text:async()=>'#EXTM3U\n#EXTINF:6,\nseg.ts'})
+    });
+    Object.assign(ids.liveVideo,{src:'https://public.example.org/old.m3u8',pause(){},load(){},
+        canPlayType:()=> 'maybe',play:async()=>{started++;}});
+    const browse=ids.liveDirectories.children[0].onclick;
+    await browse();
+    const click=()=>ids.liveList.children[0].children[0].onclick();
+    const pending=click();
+    select('卫视');
+    assert.equal(signal.aborted,true);
+    resolveCheck();
+    await pending;
+    assert.equal(started,0);
+    await browse();
+    action='fail';
+    await click();
+    assert.equal(ids.liveVideo.src,'https://public.example.org/old.m3u8');
+    assert.match(ids.liveDirectoryInfo.textContent,/原地址/);
+    action='ok';
+    await click();
+    assert.equal(started,1);
+    assert.equal(ids.liveVideo.src,channel.httpsUrl);
+});

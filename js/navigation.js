@@ -88,7 +88,7 @@ if (typeof document!=='undefined') {
             if (keyboard && !this.dataset.started) {
                 this.dataset.started='1';
                 queueMicrotask(()=>{
-                    if (this.open) focus(this.querySelector('#liveList [aria-current=true]') || byId('liveList').firstElementChild);
+                    if (this.open) focus(this.querySelector('#liveList [aria-current=true]') || this.querySelector('#liveList button, #liveList a'));
                 });
             }
         });
@@ -121,7 +121,10 @@ if (typeof document!=='undefined') {
                 if (from.id==='tvPlayback' && key==='ArrowDown') return byId('openQuality');
             }
             if (from.closest('#liveList') && (key==='ArrowUp'||key==='ArrowDown')) {
-                const sibling=key==='ArrowUp'?from.previousElementSibling:from.nextElementSibling;
+                const line=from.closest('.live-http') || from;
+                const sibling=key==='ArrowUp'?line.previousElementSibling:line.nextElementSibling;
+                if (sibling?.classList.contains('live-http')) return from.classList.contains('live-copy') ?
+                    sibling.lastElementChild : sibling.firstElementChild;
                 if (sibling) return sibling;
             }
             const rect=from.getBoundingClientRect();
