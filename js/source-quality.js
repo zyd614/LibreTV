@@ -105,31 +105,47 @@ const SourceQuality = (() => {
             if (site.detail) params.set('customDetail',site.detail);
         }
         const response = await fetch('/api/detail?'+params,{signal});
-        if (!response.ok || signal.aborted) return;
-        const {episodes, videoInfo = {}, extraLines = []} = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok) {
+            if (film.allLines) throw Error('线路详情请求失败');
+            return;
+        }
+        const {code, episodes, videoInfo = {}, extraLines = []} = await response.json();
+        if (film.allLines && code>=400) throw Error('线路详情请求失败');
         if (!matches(film,hit,videoInfo) || signal.aborted) return;
         if (film.kind && film.kind!=='其他') {
             const kind=mediaKind({type_name:videoInfo.type || hit.type_name,source_code:key,vod_remarks:videoInfo.remarks});
             if (kind!=='其他' && kind!==film.kind) return;
         }
         const lines = [{episodes, episodeNumbers:videoInfo.episodeNumbers, episodeLabels:videoInfo.episodeLabels,
-                sourceIndex:videoInfo.play_source_index},
+                sourceIndex:videoInfo.play_source_index, sourceLabel:videoInfo.play_source_name},
             ...extraLines];
         const choices = [];
-        for (const line of lines) {
+        for (const [position,line] of lines.entries()) {
+            if (!Array.isArray(line?.episodes) || !line.episodes.length) continue;
+            const sourceIndex=Number.isInteger(line.sourceIndex) && line.sourceIndex>=0 ? line.sourceIndex : position;
             const data = {episodes:line.episodes, videoInfo:{...videoInfo,
-                episodeNumbers:line.episodeNumbers, episodeLabels:line.episodeLabels, play_source_index:line.sourceIndex}};
-            let index;
-            if (film.preview && data.episodes?.length) {
+                episodeNumbers:line.episodeNumbers, episodeLabels:line.episodeLabels,
+                play_source_index:sourceIndex, play_source_name:line.sourceLabel}};
+            let index, missingFirst=false;
+            if (film.preview) {
                 const numbers=line.episodeNumbers;
                 index=numbers?.some(n=>n>0) ? numbers.indexOf(1) : 0;
                 if (numbers?.[index]===1 && numbers.lastIndexOf(1)!==index) continue;
+                // 手动选集可以看缺首集的线路，智能试播和自动换源仍严格匹配集号。
+                if (index<0 && film.allLines && film.kind==='剧集' && numbers.length===data.episodes.length &&
+                    numbers.every(n=>Number.isInteger(n) && n>1) && new Set(numbers).size===numbers.length) {
+                    index=numbers.reduce((min,n,i)=>n<numbers[min]?i:min,0);
+                    missingFirst=true;
+                }
             } else index=episodeIndex(film,data);
             if (index < 0) continue;
             const url = data.episodes[index];
-            if (!/^https?:\/\//i.test(url) || url===film.url || choices.some(item=>item.url===url)) continue;
-            const name = lines.length > 1 ? site.name+' · 线路'+(line.sourceIndex+1) : site.name;
-            choices.push({...entry,name,data,index,url});
+            if (!/^https?:\/\//i.test(url) || url===film.url) continue;
+            // 两条剧集线路可能只有首集相同。手动展开时由列表按整份剧集地址去重。
+            if (!film.allLines && choices.some(item=>item.url===url)) continue;
+            const name = lines.length > 1 ? site.name+' · 线路'+(sourceIndex+1) : site.name;
+            choices.push({...entry,name,data,index,url,missingFirst});
         }
         return choices;
     }

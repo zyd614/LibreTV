@@ -231,3 +231,18 @@ test('高档虚标时使用实际解码宽高，省流量和取消时不额外�
     await measure();
     assert.equal(trials,1);
 });
+
+test('保留 HLS 之外的 MP4 和 WebM 直链，过滤网页并让播放标签跟随所选线路',async()=>{
+    const {tab,api}=setup();
+    tab.API_SITES={a:{name:'线路甲'}};
+    const picked=tab.pickBestPlaySource({
+        vod_play_from:'web$$$mp4$$$m3u8$$$webm',
+        vod_play_url:['https://test/page','https://test/a.mp4?t=1','https://test/b.m3u8','https://test/c.webm'].join('$$$')
+    });
+    assert.equal(picked.sourceIndex,2);
+    tab.fetch=async()=>({ok:true,json:async()=>({episodes:picked.episodes,extraLines:picked.extraLines,
+        videoInfo:{play_source_name:picked.sourceLabel,play_source_index:picked.sourceIndex}})});
+    const entries=await api.discover('a',{...film,preview:true,allLines:true},new AbortController().signal);
+    assert.deepEqual(Array.from(entries,e=>e.data.videoInfo.play_source_name),['m3u8','mp4','webm']);
+    assert.deepEqual(Array.from(entries,e=>e.url),['https://test/b.m3u8','https://test/a.mp4?t=1','https://test/c.webm']);
+});

@@ -75,21 +75,31 @@ const SourceTrial = (() => {
         if (!hit?.source_code || hit.vod_id==null || hit.source_code.startsWith('custom_')) return;
         return JSON.stringify([hit.source_code,String(hit.vod_id),hit.vod_name,String(hit.vod_year||'')]);
     }
-    function remember(hit,sample) {
+    function remember(hit,sample,line=sample) {
         const id=trialId(hit);
         if (!id) return;
+        // 同一编号可能同时提供高清和超高清。重测失败只清除这条地址的记录。
+        const samples=trials.get(id) || new Map();
         trials.delete(id);
-        if (!sample?.playing || !sample.decoded || !sample.width || !sample.height) return;
-        const {width,height,ms}=sample;
-        trials.set(id,{width,height,ms,at:Date.now()});
+        const url=line?.url || '';
+        samples.delete(url);
+        if (sample?.playing && sample.decoded && sample.width && sample.height) {
+            const {width,height,ms}=sample;
+            samples.set(url,{width,height,ms,at:Date.now()});
+            if (samples.size>12) samples.delete(samples.keys().next().value);
+        } else if (!url) return;
+        if (samples.size) trials.set(id,samples);
         if (trials.size>300) trials.delete(trials.keys().next().value);
     }
-    function measured(hit) {
+    function measured(hit,line) {
         let highest;
         for (const item of hit.alternatives||[hit]) {
-            const sample=trials.get(trialId(item));
-            if (!sample || Date.now()-sample.at>=900000) continue;
-            if (!highest || sample.width*sample.height>highest.width*highest.height) highest=sample;
+            const samples=trials.get(trialId(item));
+            if (!samples) continue;
+            for (const sample of line ? [samples.get(line.url)] : samples.values()) {
+                if (!sample || Date.now()-sample.at>=900000) continue;
+                if (!highest || sample.width*sample.height>highest.width*highest.height) highest=sample;
+            }
         }
         return highest;
     }
@@ -184,7 +194,7 @@ const SourceTrial = (() => {
             if (!candidate) TVSettings.playback(key,hit.vod_id,best);
             return best;
         }
-        if (!candidate && !signal.aborted) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
+        if (!candidate && !signal.aborted) { remember(hit,null,line); TVSettings.playback(key,hit.vod_id,null); }
     }
 
     function titles(raw) {

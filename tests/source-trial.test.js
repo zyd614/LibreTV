@@ -316,7 +316,12 @@ function choicePage() {
     const state={};
     const node=()=>({
         children:[],classList:{toggle(){}},setAttribute(){},addEventListener(){},
-        append(...children){this.children.push(...children);},
+        append(...children){
+            this.children.push(...children);
+            for (const child of children) {
+                if (typeof child==='object') child.remove=()=>this.children.splice(this.children.indexOf(child),1);
+            }
+        },
         replaceChildren(...children){this.children=children;}
     });
     tab.document.createElement=node;
@@ -373,10 +378,11 @@ test('全部线路保留同站多条地址，排除错年与重复链接，按�
     };
     tab.probeDecodedResolution=async url=>{probes.push(url);return {...sample,decoded:true};};
     tab.showSourceChoices(film);
-    const [, ,list,more]=state.content.children;
+    const [bar, ,list]=state.content.children;
+    const more=bar.children[1];
     assert.equal(more.textContent,'全部线路');
     await more.onclick();
-    assert.deepEqual(queries.sort(),['hongniu','mdzy','ruyi']);
+    assert.deepEqual(queries.sort(),['bfzy','hongniu','mdzy','ruyi']);
     assert.equal(list.children.length,3);
     assert.deepEqual(probes,[]);
     const second=list.children.find(row=>row.children[0].children[0].endsWith('线路2'));
@@ -392,6 +398,7 @@ test('展开全部线路时取消自动试播，迟到的结果不能改掉所�
     const {tab,state}=choicePage();
     const primary={...hit,type_name:'动作片',source_code:'bfzy'};
     tab.selectedAPIs=['bfzy'];
+    tab.searchByAPIAndKeyWord=async()=>[primary];
     tab.fetch=async()=>reply({
         episodes:['https://media.example/first'],
         videoInfo:{title,year:2025,type:'动作片',play_source_index:0},
@@ -404,7 +411,8 @@ test('展开全部线路时取消自动试播，迟到的结果不能改掉所�
     };
     tab.showSourceChoices({...primary,alternatives:[primary]});
     await new Promise(resolve=>setImmediate(resolve));
-    const [, ,list,more]=state.content.children;
+    const [bar, ,list]=state.content.children;
+    const more=bar.children[1];
     await more.onclick();
     assert.equal(probeSignal.aborted,true);
     finish({...sample,decoded:true});
@@ -413,6 +421,131 @@ test('展开全部线路时取消自动试播，迟到的结果不能改掉所�
     assert.equal(list.children[1].children[1].disabled,false);
     list.children[1].children[0].onclick();
     assert.equal(state.choice[4].episodes[0],'https://media.example/second');
+});
+
+test('全部线路核对已知站和新站的所有同片编号，跳过失效编号、重复编号、错年、剧集和续作',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    const edition=(key,id)=>({...primary,source_code:key,vod_id:id});
+    tab.searchByAPIAndKeyWord=async key=>key==='bfzy' ? [primary,edition(key,'55'),edition(key,55)] :
+        [edition(key,'60'),edition(key,'61'),edition(key,'62'),{...edition(key,'63'),vod_year:'2003'},
+            {...edition(key,'64'),type_name:'国产剧'},{...edition(key,'65'),vod_name:title+'2'},edition(key,'66')];
+    const requested=[];
+    tab.fetch=async path=>{
+        const id=new URL(path,'https://test').searchParams.get('id');
+        requested.push(id);
+        if (id==='60') throw Error('超时');
+        return reply({episodes:['https://media.example/'+id],videoInfo:{
+            title:id==='66'?title+'外传':title,type:'动作片',year:2025
+        }});
+    };
+    await tab.showSourceChoices({...primary,alternatives:[primary,{...primary}]},null,null,{allLines:true});
+    const [,status,list]=state.content.children;
+    assert.deepEqual(requested.sort(),['123','55','60','61','62','66']);
+    assert.match(status.textContent,/1 个未查全/);
+    assert.equal(list.children.length,4);
+    const last=list.children.filter(row=>row.children[0].children[0]==='如意资源').at(-1);
+    last.children[0].onclick();
+    assert.equal(state.choice[0],'62');
+    assert.equal(state.choice[4].episodes[0],'https://media.example/62');
+    assert.deepEqual(Array.from(state.choice[3].alternatives,r=>r.vod_id).sort(),['123','55','61','62']);
+});
+
+test('慢返回的已知站仍优先于重复线路，同一站内多条线路共用一个影片编号',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    const other={...primary,source_code:'hongniu'};
+    tab.selectedAPIs=['bfzy','hongniu','ruyi'];
+    tab.searchByAPIAndKeyWord=async key=>[{...primary,source_code:key}];
+    tab.fetch=async path=>{
+        const key=new URL(path,'https://test').searchParams.get('source');
+        if (key==='bfzy') await new Promise(resolve=>setImmediate(resolve));
+        return reply({episodes:['https://media.example/same'],videoInfo:{title,type:'动作片',year:2025},
+            extraLines:[{episodes:['https://media.example/other'],sourceIndex:1}]});
+    };
+    await tab.showSourceChoices({...primary,alternatives:[primary,other]},null,null,{allLines:true});
+    const [bar,,list]=state.content.children;
+    assert.equal(bar.children[0].textContent,'2 条线路');
+    assert.equal(list.children.length,2);
+    list.children[1].children[0].onclick();
+    assert.equal(state.choice[2],'bfzy');
+    assert.equal(state.choice[3].alternatives.length,1);
+    assert.equal(state.choice[4].episodes[0],'https://media.example/other');
+    assert.equal(state.choice[4].videoInfo.source_name,'暴风资源 · 线路2');
+});
+
+test('首集相同但后续地址不同的线路可以独立选集，缺首集只允许手选',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,type_name:'国产剧',source_code:'bfzy'};
+    tab.selectedAPIs=['bfzy'];
+    tab.searchByAPIAndKeyWord=async()=>[primary];
+    const [a,b,c,d]=['1','2','2b','3'].map(id=>'https://media.example/'+id);
+    tab.fetch=async()=>reply({episodes:[a,b],videoInfo:{title,type:'国产剧',year:2025,episodeNumbers:[1,2]},
+        extraLines:[{episodes:[a,c],episodeNumbers:[1,2]},{episodes:[d,c],episodeNumbers:[3,2]}]});
+    const probes=[];
+    tab.probeDecodedResolution=async url=>{probes.push(url);return {...sample,decoded:true};};
+    const open=()=>tab.showSourceChoices({...primary,alternatives:[primary]},null,null,{allLines:true});
+    await open();
+    const [bar,,list]=state.content.children;
+    assert.equal(list.children.length,3);
+    const partial=list.children[2];
+    assert.match(partial.children[0].children[1].textContent,/缺首集 · 从第 2 集起/);
+    await partial.children[1].onclick();
+    assert.deepEqual(probes,[c]);
+    await bar.children[3].onclick();
+    assert.deepEqual(Array.from(state.choice[4].episodes),[a,b]);
+    await open();
+    state.content.children[2].children[1].children[0].onclick();
+    assert.deepEqual(Array.from(state.choice[4].episodes),[a,c]);
+});
+
+test('同编号两条线路的画质分开记忆，重测失败不抹去另一路的解码尺寸',async()=>{
+    const {tab,trial,state}=choicePage();
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    tab.selectedAPIs=['bfzy'];
+    tab.searchByAPIAndKeyWord=async()=>[primary];
+    const hd='https://media.example/hd',uhd='https://media.example/uhd';
+    tab.fetch=async()=>reply({episodes:[hd],videoInfo:{title,year:2025,type:'动作片'},
+        extraLines:[{episodes:[uhd],sourceIndex:1}]});
+    tab.probeDecodedResolution=async url=>({...sample,decoded:true,...(url===uhd?{width:3840,height:2160}:{})});
+    const open=()=>tab.showSourceChoices({...primary,alternatives:[primary]},null,null,{allLines:true});
+    await open();
+    const [row1,row2]=state.content.children[2].children;
+    await row2.children[1].onclick();
+    await row1.children[1].onclick();
+    assert.equal(trial.measured(primary).height,2160);
+    await open();
+    const [first,second]=state.content.children[2].children;
+    assert.equal(first.children[1].textContent,'上次 1920×1080');
+    assert.equal(second.children[1].textContent,'上次 3840×2160');
+    tab.probeDecodedResolution=async()=>({playing:false});
+    await second.children[1].onclick();
+    assert.equal(trial.measured(primary,{url:uhd}),undefined);
+    assert.equal(trial.measured(primary).height,1080);
+    assert.equal(trial.measured(primary,{url:hd+'2'}),undefined);
+});
+
+test('片库和关键词搜索互相补足，同站同编号只取一次详情，纯目录源不发关键词请求',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,type_name:'动作片',source_code:'bfzy'};
+    const extra={...primary,vod_id:'12'};
+    const indexed={...primary,source_code:'wsy'};
+    tab.selectedAPIs=['bfzy','wsy'];
+    const searches=[],details=[];
+    let lookups=0;
+    tab.OpenCatalog={lookup:async()=>{lookups++;return [primary,extra,indexed];}};
+    tab.searchByAPIAndKeyWord=async key=>{searches.push(key);return [extra,{...extra,vod_id:'13'}];};
+    tab.fetch=async path=>{
+        const params=new URL(path,'https://test').searchParams;
+        const id=params.get('source')+'-'+params.get('id');
+        details.push(id);
+        return reply({episodes:['https://media.example/'+id],videoInfo:{title,type:'动作片',year:2025}});
+    };
+    await tab.showSourceChoices({...primary,alternatives:[primary]},null,null,{allLines:true});
+    assert.equal(lookups,1);
+    assert.deepEqual(searches,['bfzy']);
+    assert.deepEqual(details.sort(),['bfzy-12','bfzy-123','bfzy-13','wsy-123']);
+    assert.equal(state.content.children[2].children.length,4);
 });
 
 function reports(at=Date.now()) {

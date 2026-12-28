@@ -157,7 +157,7 @@ const SearchPages = (() => {
     return {read};
 })();
 
-async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, refresh=false, firstPage=false } = {}) {
+async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, refresh=false, firstPage=false, reusePages=false } = {}) {
     if (signal?.aborted) return [];
     if (API_SITES[apiId]?.indexOnly) {
         if (typeof OpenCatalog==='undefined') return [];
@@ -204,7 +204,8 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
             const path = page === 1
                 ? config.path + encodedQuery
                 : config.pagePath.replace('{query}', encodedQuery).replace('{page}', page);
-            const share=!isCustom && !apiId.startsWith('feed_') && !site.adult && !site.qualitySource && !site.custom && (!!onPage || firstPage);
+            const share=!isCustom && !apiId.startsWith('feed_') && !site.adult && !site.qualitySource && !site.custom &&
+                (!!onPage || firstPage || reusePages);
             if (!share) network=true;
             const data = share
                 ? await SearchPages.read(site,path,config.headers,controller.signal,refresh,()=>{network=true;})

@@ -42,13 +42,15 @@ function pickBestPlaySource(videoDetail) {
         const hls = direct || /m3u8|hls/i.test(playFroms[index] || '');
         const score = getExplicitQualityScore(sourceLabel) ||
             getExplicitQualityScore(playSource.split('#', 1)[0].split('?')[0]);
-        return { episodes, episodeNumbers:entries.map(entry=>entry.number),
+        const file = episodes.every(url => /\.(?:mp4|m4v|webm)(?:[?#]|$)/i.test(url));
+        return { episodes, episodeNumbers:entries.map(entry=>entry.number), file,
             episodeLabels:entries.map(entry=>entry.version), sourceIndex: index, sourceLabel, hls, score };
     }).filter(source => source.episodes.length);
 
-    candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || b.score - a.score || a.sourceIndex - b.sourceIndex);
+    candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || Number(b.file) - Number(a.file) ||
+        b.score - a.score || a.sourceIndex - b.sourceIndex);
     const first = candidates[0] || { episodes: [], sourceIndex: -1, sourceLabel: '' };
-    const extraLines = candidates.slice(1).filter(line => line.hls);
+    const extraLines = candidates.slice(1).filter(line => line.hls || line.file);
     return {...first, extraLines};
 }
 
