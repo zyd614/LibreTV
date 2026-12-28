@@ -96,7 +96,9 @@ if (typeof document!=='undefined') {
 
         function back(root) {
             if (document.fullscreenElement || document.querySelector('.art-fullscreen-web')) return false;
-            if (root.tagName==='DIALOG') root.close();
+            const expanded=root.id==='liveDialog' && root.querySelector('#livePicker [aria-expanded=true]');
+            if (expanded) { expanded.click(); expanded.focus({preventScroll:true}); }
+            else if (root.tagName==='DIALOG') root.close();
             else if (root.id==='modal') closeModal();
             else if (panels.includes(root)) root.classList.remove('show');
             else if (root.id==='messageBoxModal') byId('closeBoxModal')?.click();

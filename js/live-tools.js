@@ -180,18 +180,19 @@ const LiveTools = (() => {
     }
     async function probe(channel, signal, tools) {
         const options = { signal, referrerPolicy:'no-referrer', credentials:'omit',cache:'no-store' };
+        const accept=(value,base)=>Library.mediaAddress(value,base,channel.directHttp);
         let url = channel.httpsUrl || channel.url, sample;
-        if (!web(url)) throw new Error('无效的直播地址');
+        if (!accept(url)) throw new Error('无效的直播地址');
         if (!channel.flv && !/\.flv(?:[?#]|$)/i.test(url)) {
             for (let n=0; n<3; ++n) {
                 const response = await fetch(url,options);
-                if (!web(response.url)) throw new Error('无效的清单地址');
+                if (!accept(response.url)) throw new Error('无效的清单地址');
                 const text = await Library.readText(response, 1024*1024);
                 if (!text.trimStart().startsWith('#EXTM3U') || /#EXT-X-ENDLIST\b|#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(text))
                     throw new Error('非直播清单');
                 const paths=text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
                 const media=text.includes('#EXTINF:');
-                if (channel.httpsUrl && (paths.some(path=>!web(path,response.url)) ||
+                if (channel.httpsUrl && (paths.some(path=>!accept(path,response.url)) ||
                     /^#EXT-X-[^\r\n]*\bURI="http:\/\//mi.test(text))) throw new Error('清单仍需 HTTP');
                 if (media) {
                     const before=tools.parseLiveManifest(text);
@@ -202,18 +203,18 @@ const LiveTools = (() => {
                 if (!media && n===2) throw new Error('未找到媒体清单');
                 const path=media ? paths.at(-1) : paths[0];
                 if (!path) throw new Error('缺少分片');
-                url = web(path, response.url);
+                url = accept(path, response.url);
                 if (!url) throw new Error('缺少分片');
                 if (media) break;
             }
         }
         const segment = await fetch(url,options);
-        if (!segment.ok || !web(segment.url) || /text\/html|application\/(?:json|xml)/i.test(segment.headers.get('content-type'))) throw new Error('无分片');
+        if (!segment.ok || !accept(segment.url) || /text\/html|application\/(?:json|xml)/i.test(segment.headers.get('content-type'))) throw new Error('无分片');
         const reader = segment.body.getReader();
         try {
             const chunk = await reader.read();
             if (!chunk.value?.byteLength) throw new Error('分片为空');
-            if (channel.httpsUrl && channel.flv && String.fromCharCode(...chunk.value.slice(0,3))!=='FLV')
+            if ((channel.httpsUrl || channel.directHttp) && channel.flv && String.fromCharCode(...chunk.value.slice(0,3))!=='FLV')
                 throw new Error('无效的 FLV');
         } finally { await reader.cancel(); }
         return sample;
@@ -245,7 +246,7 @@ const LiveTools = (() => {
     }
     function mount(getList, getSelected, redraw, tune, tools) {
         const id = s => document.getElementById(s);
-        let filterFav = false;
+        let filterFav = false, previousFav;
         let previous;
         const fav = id('liveFavorite');
         function drawFavorite() {
@@ -383,7 +384,12 @@ const LiveTools = (() => {
         return {
             leaveQuality,
             restoreHttps,
-            checkHttps:(channel,signal)=>checkLine(channel,signal,tools),
+            searching(active) {
+                if (active) { previousFav=filterFav; filterFav=false; }
+                else filterFav=previousFav;
+                id('liveFavorites').setAttribute('aria-pressed',String(filterFav));
+            },
+            checkLine:(channel,signal)=>checkLine(channel,signal,tools),
             time(at) {
                 programTime=at;
                 renderGuide?.();

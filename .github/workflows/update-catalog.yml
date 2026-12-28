@@ -28,7 +28,7 @@ jobs:
           python -m pip install --disable-pip-version-check 'requests>=2.32.5,<3'
           python tests/test_crawl_catalog.py
       - name: Update recent releases and rotate older pages
-        run: python -u scripts/crawl-catalog.py --daily
+        run: python -u scripts/crawl-catalog.py --daily --cards js/catalog-cards.json
       - name: Validate index and refresh version
         run: |
           python scripts/check_site.py --before-publish catalog
@@ -36,7 +36,7 @@ jobs:
           node scripts/build-assets.mjs --versions-only
       - name: Publish catalog
         run: |
-          git add -- js/catalog.json index.html
+          git add -- js/catalog.json js/catalog-cards.json index.html
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

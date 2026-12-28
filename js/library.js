@@ -44,12 +44,14 @@ const Library = (() => {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     }
-    function web(value, base) {
+    // HTTP 仅在用户主动选择直播原址时启用。其他调用（含订阅、海报）始终要求 HTTPS。
+    function web(value, base) { return mediaAddress(value,base,false); }
+    function mediaAddress(value, base, allowHttp=false) {
         if (typeof value !== 'string' || !value.trim()) return '';
         try {
             const u = new URL(value, base);
             const host = u.hostname.toLowerCase().replace(/\.$/, '');
-            if (u.protocol !== 'https:' || u.username || u.password || !host.includes('.') ||
+            if ((u.protocol !== 'https:' && !(allowHttp===true && u.protocol==='http:')) || u.username || u.password || !host.includes('.') ||
                 /^(?:0|10|127|169\.254|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[78]\d|9\d|1[01]\d|12[0-7])|22[4-9]|23\d)\./.test(host) ||
                 /\.(?:local|localhost|internal|lan)$/.test(host)) return '';
             return u.href;
@@ -115,7 +117,7 @@ const Library = (() => {
         save('viewingHistory',items);
     }
     function clear() { return storage('clear'); }
-    return { get, put, remove, read, save, web, plain, element, button, download, loadScript, pool, readText, history, clear, cover };
+    return { get, put, remove, read, save, web, mediaAddress, plain, element, button, download, loadScript, pool, readText, history, clear, cover };
 
 })();
 

@@ -279,3 +279,25 @@ test('片名加年份只有版本或相似标题时补查在线源，普通关�
     assert.ok(lib.needsOnline('没有结果',[]));
     assert.equal(lib.needsOnline(' ',[]),false);
 });
+
+test('卡片按原名、类别和年份匹配，热度、高分都优先保留片名命中顺序',()=>{
+    const {lib}=setup();
+    const index={
+        '海边\t2007\t电影':['https://media.example.org/07.webp','甲',9.1,85],
+        '海边\t2025\t电影':['https://media.example.org/25.jpg','乙',6.9,66],
+        '海边\t2025\t剧集':['','丙',0,120],
+        '海边新传\t2025\t电影':['','丁',9.8,1000]
+    };
+    const film={vod_name:'海边',vod_year:'2025',kind:'电影',searchRank:0};
+    const classic={...film,vod_year:'2007'};
+    const series={...film,kind:'剧集'};
+    const related={...film,vod_name:'海边新传',searchRank:1};
+    const rows=[film,classic,series,related];
+    assert.equal(lib.cardData(film,index).actors,'乙');
+    assert.equal(lib.cardData({...classic,vod_name:'海边（修复）',originalTitle:'海边'},index).score,9.1);
+    assert.equal(lib.cardData(series,index).image,'');
+    assert.equal(lib.cardData({...film,vod_year:'2024'},index).score,0);
+    assert.deepEqual(lib.arrange(rows,'最热',index),[series,classic,film,related]);
+    assert.deepEqual(lib.arrange(rows,'高分好评',index),[classic,related]);
+    assert.deepEqual(lib.arrange(rows,'最新',index),[film,classic,series,related]);
+});

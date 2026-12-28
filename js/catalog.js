@@ -57,7 +57,7 @@ const OpenCatalog = (() => {
                     for (const [id,name,year,kind,type,area,remarks,alias] of rows) {
                         if (!name || !kinds.includes(kind) || !/^[\w-]+$/.test(id)) continue;
                         const title=listingTitle(name,type);
-                        const item={vod_id:id,vod_name:title,vod_year:year,kind,type_name:type,vod_sub:alias,
+                        const item={vod_id:id,originalTitle:name,vod_name:title,vod_year:year,kind,type_name:type,vod_sub:alias,
                             vod_area:area,vod_remarks:remarks,source_code:source,source_name:site.name,indexed:true,
                             searchTitle:normalizeSearchTitle(title),searchAliases:alias?searchAliases(alias):noAliases,
                             genre:'',region:''};
@@ -282,6 +282,54 @@ const OpenCatalog = (() => {
         return [episode,...tags].filter(Boolean).join(' · ');
     }
 
+    // 展示资料按原始片名、年份、类别匹配，搜索和播放不依赖这个文件。
+    let cardRequest,cardIndex={},cardStamp=0;
+    function loadCards() {
+        if (!nav.dataset.cards) return;
+        if (!cardRequest || Date.now()-cardStamp>900000) {
+            cardStamp=Date.now();
+            cardRequest=fetch('/'+nav.dataset.cards,{signal:AbortSignal.timeout(10000)})
+                .then(r=>{ if (!r.ok) throw Error(); return r.json(); })
+                .then(data=>{if (data && typeof data==='object') cardIndex=data;})
+                .catch(()=>{cardRequest=null;});
+        }
+        return cardRequest;
+    }
+    function cardKey(entry) {
+        return [entry.originalTitle || entry.vod_name,entry.vod_year,entry.kind].join('\t');
+    }
+    function cardData(item,index=cardIndex) {
+        let image='',actors='',score=0,hits=0;
+        for (const entry of item.alternatives || [item]) {
+            const row=index[cardKey(entry)] || [];
+            image ||= Library.web(entry.vod_pic) || Library.web(row[0]);
+            actors ||= Library.plain(entry.vod_actor || row[1],54);
+            const rating=Number(entry.vod_douban_score) || Number(row[2]);
+            if (!score && rating>0 && rating<=10) score=rating;
+            hits=Math.max(hits,Number(entry.vod_hits)||0,Number(row[3])||0);
+        }
+        return {image,actors,score,hits};
+    }
+    function arrange(rows,order,index=cardIndex) {
+        if (order==='最新') return rows;
+        const ranks=new Map();
+        const key=order==='高分好评'?'score':'hits';
+        for (const row of rows) {
+            let rank=0;
+            for (const entry of row.alternatives || [row]) {
+                const data=index[cardKey(entry)];
+                if (key==='hits') rank=Math.max(rank,Number(entry.vod_hits)||0,Number(data?.[3])||0);
+                else {
+                    const score=Number(entry.vod_douban_score)||Number(data?.[2]);
+                    if (score>0 && score<=10) { rank=score;break; }
+                }
+            }
+            ranks.set(row,rank);
+        }
+        return rows.filter(row=>key!=='score' || ranks.get(row)>=7)
+            .sort((a,b)=>a.searchRank-b.searchRank || ranks.get(b)-ranks.get(a));
+    }
+
     function open(initial) {
         window.ensurePasswordProtection();
         const {modal,content}=featureDialog('影视资源库');
@@ -320,7 +368,14 @@ const OpenCatalog = (() => {
             else render(false);
         });
         const note=element('p',undefined,'feature-help');
-        content.append(tabs,form,filters,toolbar,list,more,note);
+        let order='最热',expanded=false;
+        const head=element('div',undefined,'catalog-head');
+        const choices=element('div',undefined,'catalog-choices');
+        const toggle=button('展开',()=>{expanded=!expanded;drawFilters();});
+        toggle.className='catalog-expand';
+        toolbar.append(toggle);
+        head.append(tabs,form);
+        content.append(head,filters,choices,toolbar,list,more,note);
         const enabled=TVSettings.active(selectedAPIs);
         const active=new Set(enabled);
         let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
@@ -371,50 +426,80 @@ const OpenCatalog = (() => {
             return row;
         }
         function filmRow(item) {
-            const row=element('div',undefined,'catalog-entry');
-            // 选源弹窗叠在片库上方，取消后保留原列表、焦点和滚动位置。
-            const view=button(item.vod_name,()=>showSourceChoices(item,modal,paint));
+            const view=button('',()=>showSourceChoices(item,modal,paint));
+            view.className='catalog-film';
             view.dataset.film=JSON.stringify([item.vod_name,item.vod_year,item.kind]);
-            const details=element('small');
+            const data=cardData(item);
+            const poster=element('span',undefined,'catalog-poster');
+            const title=element('strong',item.vod_name);
+            const fallback=element('span',item.vod_name,'catalog-initial');
+            fallback.setAttribute('aria-hidden','true');
+            poster.append(fallback);
+            const url=data.image || window.HomeFilms?.cover(item);
+            if (url) {
+                const image=element('img');
+                image.alt='';
+                image.loading='lazy';
+                image.decoding='async';
+                image.referrerPolicy='no-referrer';
+                image.onload=()=>poster.classList.add('loaded');
+                Library.cover(image,url,undefined,()=>image.remove());
+                poster.append(image);
+            }
+            if (item.vod_year) poster.append(element('span',item.vod_year,'catalog-date'));
+            if (data.score) {
+                const score=element('span',data.score.toFixed(1),'catalog-score');
+                score.title='片源提供的评分';
+                poster.append(score);
+            }
+            const quality=element('span',undefined,'catalog-badge');
+            poster.append(quality);
             function paint() {
                 const measured=SourceTrial.measured(item);
-                const quality=measured ? '试播 '+SourceQuality.size(measured)
+                quality.textContent=measured ? '实测 '+SourceQuality.size(measured)
                     : item.alternatives.some(v=>getQualityTags(v).includes('4K'))?'源标 4K':'';
-                const meta=[item.vod_year,item.kind,genreOf(item),regionOf(item),listingRemarks(item),quality];
-                details.textContent=[...new Set(meta.filter(v=>v && v!=='其他电影'))].join(' · ');
+                quality.hidden=!quality.textContent;
             }
             paint();
-            view.append(details);
-            const sources=item.alternatives.map(v=>v.source_name);
-            const count=element('span',(sources.length===1?sources[0]:sources.length+' 条线路')+' ›');
-            count.title=sources.join('、');
-            row.append(view,count);
-            return row;
+            const genre=genreOf(item);
+            const area=regionOf(item);
+            const label=genre && genre!=='其他电影'?genre:item.kind;
+            const remarks=listingRemarks(item);
+            const subtitle=data.actors || [area,label,remarks].filter(Boolean).join(' · ');
+            const meta=element('span',subtitle,'catalog-cast');
+            const facts=element('span',undefined,'catalog-facts');
+            const sites=item.alternatives.map(v=>v.source_name);
+            facts.append(element('span',label),element('span',sites.length+' 条线路'));
+            view.append(poster,title,meta,facts);
+            view.title=[item.vod_name,item.vod_year,area,label,remarks,data.actors,sites.join('、')].filter(Boolean).join(' · ');
+            return view;
         }
+
         function render(reset=true) {
             const external=mode==='网盘';
             if (reset) {
                 list.replaceChildren();
                 list.scrollTop=used=0;
                 if (external) visible=entries.filter(x=>(!drive.value || x.drive===drive.value) && shareQuality(x.name,quality.value));
-                else visible=browse(mode,input.value,year.value,type.value,region.value,online);
+                else visible=arrange(browse(mode,input.value,year.value,type.value,region.value,online),order);
             }
             const page=visible.slice(used,used+45);
             list.append(...page.map(external?shareRow:filmRow));
             used+=page.length;
             more.hidden=used>=visible.length && !(external && channel.value==='live' && [...cursors.values()].some(Boolean));
             if (!visible.length) {
-                const filtered=external ? drive.value || quality.value : year.value || type.value || region.value;
+                const filtered=external ? drive.value || quality.value : year.value || type.value || region.value || order==='高分好评';
                 const empty=element('div',undefined,'catalog-empty');
                 empty.append(element('p',filtered?'没有符合筛选条件的结果':external?'未找到相关分享':'片库中暂无匹配结果'));
                 if (filtered) empty.append(button('清除筛选',()=>{
                     year.value=type.value=region.value=drive.value=quality.value='';
+                    if (!external) { order='最热';drawFilters(); }
                     render();
                 }));
                 list.replaceChildren(empty);
             }
             if (external) info.textContent=visible.length+' 个分享'+shareStatus;
-            else info.textContent=visible.length+' 部 · 已展示 '+used+' 部'+status;
+            else info.textContent=visible.length+' 部'+status;
         }
         async function queryLive(reset) {
             cancel();
@@ -475,6 +560,75 @@ const OpenCatalog = (() => {
                 return queryLive(true);
             }
         }
+        function drawFilters() {
+            choices.replaceChildren();
+            const sortRow=element('div',undefined,'catalog-sort');
+            for (const name of ['最热','最新','高分好评']) {
+                const option=button(name,()=>{
+                    order=name;
+                    drawFilters();
+                    render();
+                    sortFocus(name);
+                });
+                option.setAttribute('aria-pressed',String(order===name));
+                option.title=name==='最热'?'按片源报告的点击量排序':name==='最新'?'按上映年份排序':'片源提供的评分达到 7 分，按分数排序';
+                sortRow.append(option);
+            }
+            function sortFocus(name) {
+                Array.from(choices.querySelectorAll('.catalog-sort button')).find(b=>b.textContent===name)?.focus({preventScroll:true});
+            }
+            const clear=button('重置',()=>{
+                type.value=year.value=region.value='';
+                order='最热';
+                drawFilters();render();
+                sortFocus(order);
+            });
+            clear.className='catalog-clear';
+            clear.hidden=!(type.value || year.value || region.value || order!=='最热');
+            sortRow.append(clear);
+            choices.append(sortRow);
+            for (const [name,select] of [['类型',type],['地区',region],['年份',year]]) {
+                const line=element('div',undefined,'catalog-facet');
+                line.setAttribute('role','group');
+                line.setAttribute('aria-label',name);
+                line.hidden=name==='年份' && !expanded && !year.value;
+                const options=element('div',undefined,'catalog-values');
+                function option(value,label) {
+                    const b=button(label,()=>{
+                        select.value=select.value===value?'':value;
+                        drawFilters();
+                        render();
+                        const current=choices.querySelector('[aria-label="'+name+'"] [aria-pressed=true]');
+                        current?.focus({preventScroll:true});
+                    });
+                    b.setAttribute('aria-pressed',String(select.value===value));
+                    if (!value) b.title='全部'+name;
+                    return b;
+                }
+                const all=Array.from(select.options).slice(1);
+                if (name==='类型' && mode==='电影') {
+                    const priority=['动作片','喜剧片','爱情片','科幻片','犯罪片','剧情片','恐怖片','动画电影','战争片','悬疑片','灾难片','奇幻片'];
+                    const rank=v=>priority.includes(v.value)?priority.indexOf(v.value):priority.length;
+                    all.sort((a,b)=>rank(a)-rank(b));
+                }
+                const shown=expanded?all:all.slice(0,18);
+                if (select.value && !shown.includes(select.selectedOptions[0])) shown.push(select.selectedOptions[0]);
+                for (const {value} of shown) {
+                    const label=name==='类型' && mode==='电影' ? value.replace(/^(.{2,})片$/,'$1').replace(/^动画电影$/,'动画') :
+                        value==='中国大陆'?'内地':value;
+                    options.append(option(value,label));
+                }
+                line.append(option('',name),options);
+                if (all.length) choices.append(line);
+            }
+            choices.classList.toggle('expanded',expanded);
+            for (const selected of choices.querySelectorAll('.catalog-values [aria-pressed=true]')) {
+                if (!expanded) selected.parentNode.scrollLeft=selected.offsetLeft-8;
+            }
+            toggle.textContent=expanded?'收起':'展开';
+            toggle.setAttribute('aria-expanded',String(expanded));
+        }
+
         function markTabs() {
             for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.dataset.kind===mode));
         }
@@ -493,6 +647,7 @@ const OpenCatalog = (() => {
             if (preserve && years.includes(oldYear)) year.value=oldYear;
             if (preserve && types.includes(oldType)) type.value=oldType;
             if (preserve && regions.includes(oldRegion)) region.value=oldRegion;
+            drawFilters();
         }
         async function switchTo(target,term='') {
             const changeArea=(mode==='网盘')!==(target==='网盘');
@@ -503,7 +658,13 @@ const OpenCatalog = (() => {
             clearTimeout(timer);
             if (changeArea) { cancel();online=[];status=''; }
             mode=target;
+            order='最热';
+            expanded=false;
+            modal.scrollTop=0;
             const external=mode==='网盘';
+            modal.classList.toggle('poster-catalog',!external);
+            filters.hidden=!external;
+            choices.hidden=toggle.hidden=external;
             markTabs();
             list.replaceChildren();
             year.hidden=type.hidden=region.hidden=external;
@@ -528,11 +689,17 @@ const OpenCatalog = (() => {
             if (!loaded) {
                 info.textContent='正在加载片库…';
                 try {
+                    const cards=loadCards();
                     const {entries:all}=await load();
                     if (!modal.open || mode==='网盘' || loaded) return;
                     items=all.filter(x=>active.has(x.source_code));
                     browse=catalogView(items);
                     loaded=true;
+                    // 即使海报服务很慢，也可先查片名、选来源。资料到达后保留浏览位置。
+                    const before=cardIndex;
+                    cards?.then(()=>{
+                        if (modal.open && mode!=='网盘' && cardIndex!==before) refreshFilms();
+                    });
                 } catch { if (!request) status=' · 片库暂不可用，可使用全站搜'; }
             }
             if (!modal.open || mode==='网盘') return;
@@ -546,6 +713,18 @@ const OpenCatalog = (() => {
                 // 用户可能在首次片库加载完成前就已经输入了片名。
                 clearTimeout(timer);
                 timer=setTimeout(querySites,650);
+            }
+        }
+        function refreshFilms() {
+            const scroll=modal.scrollTop,limit=used;
+            const selected=list.contains(document.activeElement) && document.activeElement.dataset.film;
+            render();
+            while (used<Math.min(limit,visible.length)) render(false);
+            modal.scrollTop=scroll;
+            if (selected) {
+                const match=Array.from(list.querySelectorAll('[data-film]')).find(b=>b.dataset.film===selected);
+                (match || list.querySelector('button') || input).focus({preventScroll:true});
+                match?.scrollIntoView({block:'nearest'});
             }
         }
         async function querySites() {
@@ -565,16 +744,7 @@ const OpenCatalog = (() => {
             const update=()=>{
                 if (job.signal.aborted) return;
                 status=done===sources.length?' · '+answered+' 个站点响应':' · 查询中 '+done+'/'+sources.length;
-                const scroll=list.scrollTop,limit=used;
-                const selected=list.contains(document.activeElement) && document.activeElement.dataset.film;
-                render();
-                while (used<Math.min(limit,visible.length)) render(false);
-                list.scrollTop=scroll;
-                if (selected) {
-                    const match=Array.from(list.querySelectorAll('[data-film]')).find(b=>b.dataset.film===selected);
-                    (match || list.querySelector('button') || input).focus({preventScroll:true});
-                    match?.scrollIntoView({block:'nearest'});
-                }
+                refreshFilms();
             };
             update();
             await searchSites(sources,job.signal,async key=>{
@@ -618,8 +788,13 @@ const OpenCatalog = (() => {
             online=[];status='';
             mode=input.value.trim()?'全部':(initial==='网盘'?'电影':initial);
             markTabs();
+            const reset=order!=='最热' || year.value || type.value || region.value;
+            order='最热';
             if (previous!==mode || hadOnline) resetFilters();
-            else year.value=type.value=region.value='';
+            else if (reset) {
+                year.value=type.value=region.value='';
+                drawFilters();
+            }
             render();
             if (loaded && needsOnline(input.value,visible)) timer=setTimeout(querySites,650);
         }
@@ -653,5 +828,5 @@ const OpenCatalog = (() => {
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,recent,needsOnline,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
+    return {lookup,open,group,cardData,arrange,recent,needsOnline,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();

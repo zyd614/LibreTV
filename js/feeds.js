@@ -45,7 +45,7 @@ const Feeds = (() => {
         for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
         return 'feed_' + (n >>> 0).toString(36);
     };
-    // 原始 HTTP 地址只供复制。只尝试同地址的 HTTPS，不代理、不更换主机或猜测端口。
+    // 默认尝试同地址的 HTTPS。保留 HTTP 原址供手动直连或复制。
     function externalLine(value, special) {
         const raw=value.split('|')[0];
         if (!/^(?:https?|rtmp|srt):\/\//i.test(raw) || !web(raw.replace(/^\w+:/,'https:'))) return;

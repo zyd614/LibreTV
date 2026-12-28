@@ -14,6 +14,24 @@ movie = dict(vod_id=11, vod_name='海边', type_name='剧情片', vod_year='2001
 
 
 class CatalogTests(unittest.TestCase):
+    def test_cards_are_plain_metadata_and_expire_with_catalog(self):
+        details = catalog['card_details']
+        card = details(dict(movie, vod_pic='http://img.example.org/film.webp', vod_actor='甲/乙,甲,未知,丙,丁',
+                            vod_hits='183', vod_douban_score='8.3'))
+        self.assertEqual(card, ['https://img.example.org/film.webp', '甲 乙 丙', 8.3, 183])
+        for url in ('http://10.0.0.1/a.jpg', 'https://user:pass@img.example.org/a.jpg',
+                    'https://img.example.org/a.png?token=test', 'https://example.org/abc.m3u8'):
+            self.assertEqual(details(dict(movie, vod_pic=url, vod_douban_score=12, vod_hits=-1)), ['', '', 0, 0])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'cards.json'
+            row = extract(movie, 'wsy')
+            key = catalog['card_key'](row)
+            self.assertEqual(key, '海边\t2001\t电影')
+            catalog['save_cards'](path, {'wsy': [row]}, {key: card, 'old': card})
+            self.assertEqual(json.loads(path.read_text('utf8')), {key: card})
+            catalog['save_cards'](path, {'wsy': []}, {})
+            self.assertEqual(json.loads(path.read_text('utf8')), {})
+
     def test_classification(self):
         for category, remarks, kind in [
             ('香港剧', '完结', '剧集'), ('台剧', '更新', '剧集'),
@@ -89,7 +107,7 @@ class CatalogTests(unittest.TestCase):
             original = json.dumps({'wsy': [extract(movie, 'wsy')]})
             path.write_text(original, encoding='utf8')
             with patch.object(sys, 'argv', ['crawl', '--daily', '--sites', 'wsy', '--output', str(path)]), \
-                    patch.dict(main.__globals__, collect=lambda job: ('wsy', [])):
+                    patch.dict(main.__globals__, collect=lambda job: ('wsy', [], {})):
                 with self.assertRaises(SystemExit):
                     main()
             self.assertEqual(path.read_text('utf8'), original)

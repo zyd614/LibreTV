@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 
@@ -98,6 +98,54 @@ def extract(item, site):
     return row + ['/'.join(aliases)] if aliases else row
 
 
+# 片库首屏只加载紧凑索引。海报、演职员与排序数据单独生成，进入资源库才读取。
+def card_key(row):
+    return '\t'.join(row[1:4])
+
+
+def card_details(entry):
+    raw = str(entry.get('vod_pic') or '').strip()
+    poster = ''
+    try:
+        url = urlsplit(raw)
+        host = (url.hostname or '').rstrip('.').lower()
+        if (url.scheme in ('https', 'http') and '.' in host and not url.username and not url.password
+                and not url.query and not url.fragment and len(raw) < 420
+                and not re.search(r'[\s<>\\"]', raw) and not host.endswith(('.internal', '.local', '.lan'))
+                and not re.fullmatch(r'[\d.]+', host) and re.search(r'\.(jpe?g|png|webp|avif)$', url.path, re.I)):
+            poster = url._replace(scheme='https').geturl()
+    except ValueError:
+        pass
+    cast = []
+    for value in re.split(r'[,，/、|;；]', str(entry.get('vod_actor') or '')):
+        name = clean(value, 32)
+        if (name and name not in cast and not SKIP.search(name)
+                and not re.search(r'内详|不详|未知|暂无|待定|[<>@]|null|none|https?:|www\.|微信|加群', name, re.I)):
+            cast.append(name)
+        if len(cast) == 3:
+            break
+    raw_score = str(entry.get('vod_douban_score') or '')
+    score = float(raw_score) if re.fullmatch(r'\d{1,2}(\.\d{1,2})?', raw_score) else 0
+    raw_hits = str(entry.get('vod_hits') or '')
+    hits = int(raw_hits) if re.fullmatch(r'\d{1,10}', raw_hits) else 0
+    return [poster, ' '.join(cast)[:54], round(score, 1) if 0 < score <= 10 else 0, hits]
+
+
+def save_cards(path, catalog, updates):
+    known = {card_key(row) for site, rows in catalog.items() if site != '_meta' for row in rows}
+    previous = json.loads(path.read_text('utf8')) if path.exists() else {}
+    cards = {k: v for k, v in previous.items() if k in known}
+    for key, value in updates.items():
+        if key not in known:
+            continue
+        old = cards.get(key, ['', '', 0, 0])
+        cards[key] = [v or old[i] for i, v in enumerate(value)]
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(cards, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf8')
+    tmp.replace(path)
+    print('海报资料', len(cards), '条', flush=True)
+
+
 def plan(types, number, pages, day):
     # 每天读取最近更新的混合列表，再轮换分类的首页和历史页。
     categories = [c for c in types if isinstance(c, dict) and c.get('type_name') in TYPES
@@ -134,7 +182,7 @@ def movie_pages(types, number, pages, site):
 
 def collect(job):
     number, key, pages, day, movies = job
-    result = {}
+    result, cards = {}, {}
     with requests.Session() as client:
         def get(**params):
             time.sleep(0.5)
@@ -152,7 +200,7 @@ def collect(job):
                 raise ValueError('分类数据异常')
         except (ValueError, KeyError, TypeError, requests.RequestException):
             print(key, '未取得分类', flush=True)
-            return key, []
+            return key, [], {}
         failure = 0
         counts = {}
         targets = movie_pages(types, number, pages, key) if movies else plan(types, number, pages, day)
@@ -168,6 +216,7 @@ def collect(job):
                     row = extract(item, key)
                     if row and (not movies or (row[3] == '电影' and movie_listing(row[1], row[6]))):
                         result.setdefault(row[0], row)
+                        cards.setdefault(card_key(row), card_details(item))
                 if data.get('pagecount'):
                     counts[category] = int(data['pagecount'])
                 failure = 0
@@ -176,7 +225,7 @@ def collect(job):
             if failure >= 3:
                 break
         print(key, '取得', len(result), '条线路', flush=True)
-        return key, list(result.values())
+        return key, list(result.values()), cards
 
 
 def merge(old, data, now):
@@ -214,6 +263,7 @@ def merge(old, data, now):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sites', default=DEFAULTS)
+    parser.add_argument('--cards', type=Path, help='同步更新片库展示资料')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--daily', action='store_true', help='读取近期更新并轮换补录历史分类')
     mode.add_argument('--movies', action='store_true', help='仅补录常规电影目录，按站错开页码')
@@ -225,12 +275,24 @@ def main():
         parser.error('请使用已配置的公开 HTTPS 采集站编号')
     day = datetime.now(CHINA).date().toordinal() if args.daily else None
     with ThreadPoolExecutor(max_workers=6) as executor:
-        data = dict(executor.map(collect, [(i, k, args.pages, day, args.movies) for i, k in enumerate(sites)]))
+        jobs = [(i, k, args.pages, day, args.movies) for i, k in enumerate(sites)]
+        data, cards = {}, {}
+        for site, rows, details in executor.map(collect, jobs):
+            data[site] = rows
+            for key, entry in details.items():
+                if key not in cards:
+                    cards[key] = entry
+                else:
+                    current = cards[key]
+                    current[:3] = [v or entry[i] for i, v in enumerate(current[:3])]
+                    current[3] = max(current[3], entry[3])
     old = json.loads(args.output.read_text('utf8')) if args.output.exists() else {}
     result = merge(old, data, datetime.now(CHINA).isoformat(timespec='seconds'))
     temp = args.output.with_suffix('.tmp')
     temp.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
     temp.replace(args.output)
+    if args.cards:
+        save_cards(args.cards, result, cards)
     result.pop('_meta')
     print('本次更新', sum(bool(rows) for rows in data.values()), '来源', len(result), '线路', sum(map(len, result.values())), '去重片目', len({
         (row[1].casefold(), row[2], row[3]) for items in result.values() for row in items

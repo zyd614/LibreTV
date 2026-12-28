@@ -63,15 +63,47 @@ body:has(#liveDialog[open]) { overflow: hidden; }
 #liveControl { display: none; color: #485e7b; font-size: 13px; }
 #liveSelect { padding: 8px; max-width: 142px; color: #173970; background: #eaf1fc; border-radius: 8px; }
 .live-guide { contain: size; display: flex; flex-direction: column; background: #f5f8fe; min-height: 0; }
-#liveGroups { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 8px; border-bottom: 1px solid #e0e8f3; }
-#liveGroups button {
-    white-space: nowrap;
-    font-size: 14px;
-    padding: 6px 0;
-    border-radius: 8px;
-    color: #536483;
+#livePicker { flex:none; border-bottom:1px solid var(--line); }
+#livePicker nav:not([hidden]) { display:grid; gap:2px; }
+#liveGroups { grid-template-columns:repeat(5,minmax(0,1fr)); padding:6px; }
+#livePicker .live-filter { padding:2px 10px 8px; gap:8px; }
+#livePicker .live-filter button { padding-inline:4px; font-size:13px; color:var(--ink); }
+#livePicker #liveSearch { width:0; }
+#liveDialog #liveCount { margin-left:auto; font-size:12px; }
+#liveDialog #liveProbeState:empty { display:none; }
+#liveDialog .guide-options { padding-top:5px; }
+#livePicker button {
+    min-height:34px;
+    white-space:nowrap;
+    font-size:14px;
+    padding:5px 0;
+    border-radius:5px;
+    color:var(--subtle);
 }
-#liveGroups [aria-pressed=true] { background: #dfeaff; color: #1d54d0; }
+#livePicker [aria-expanded]::after {
+    content:"";
+    display:inline-block;
+    width:6px;
+    height:6px;
+    margin:0 1px 3px 6px;
+    border-right:1.5px solid;
+    border-bottom:1.5px solid;
+    transform:rotate(45deg);
+}
+#livePicker [aria-expanded=true]::after { transform:rotate(225deg); margin-bottom:0; }
+#livePicker nav[hidden] { display:none; }
+#livePicker nav:not(#liveGroups) {
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    padding:5px 0;
+    margin:0 7px;
+    border-top:1px solid var(--line);
+}
+#livePicker #liveDirectories button { font-size:13px; }
+#livePicker button:is(:hover,[aria-expanded=true],[aria-pressed=true],[data-active=true]) {
+    color:var(--accent);
+    background:color-mix(in srgb,var(--accent) 9%,transparent);
+}
+#livePicker [aria-pressed=true], #livePicker [data-active=true] { font-weight:600; }
 #liveBackup { text-decoration: underline; text-underline-offset: 4px; }
 .live-filter { display: flex; align-items: center; gap: 12px; padding: 9px 14px; }
 #liveSearch {

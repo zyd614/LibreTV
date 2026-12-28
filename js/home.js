@@ -75,7 +75,6 @@ window.HomeFilms = (() => {
         mounted=true;
         draw();
         id('nextPicks').onclick=()=>{start=(start+(matchMedia("(max-width:630px)").matches?3:4))%picks.length;draw();};
-        id('moreMovies').onclick=()=>OpenCatalog.open('电影');
         await arrivals();
     }
     async function arrivals() {

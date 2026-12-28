@@ -17,12 +17,13 @@
     <link rel="stylesheet" href="css/utilities.css?v=1ab9e89880">
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
-    <link rel="stylesheet" href="css/live.css?v=56bc3b11a7">
+    <link rel="stylesheet" href="css/live.css?v=ede3e10d21">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
-    <link rel="stylesheet" href="css/features.css?v=4f250dbd22">
+    <link rel="stylesheet" href="css/features.css?v=ee66f9ae4b">
+    <link rel="stylesheet" href="css/catalog.css?v=749d94e4c0">
     <link rel="stylesheet" href="css/home.css?v=1c242b18cd">
     <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
-    <link rel="stylesheet" href="css/navigation.css?v=1ba5ef9a45">
+    <link rel="stylesheet" href="css/navigation.css?v=0b4f3894b4">
     <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
 <body class="page-bg text-white">
@@ -224,7 +225,7 @@
     </header>
     <div class="home-shell container mx-auto flex flex-col">
         <div class="flex-1 flex flex-col">
-            <nav class="catalog-links" aria-label="浏览影视资源" data-catalog="js/catalog.json?v=6a42dee620">
+            <nav class="catalog-links" aria-label="浏览影视资源" data-cards="js/catalog-cards.json?v=339845084c" data-catalog="js/catalog.json?v=6a42dee620">
                 <button type="button" data-shelf="电影">电影</button>
                 <button type="button" data-shelf="剧集">剧集</button>
                 <button type="button" data-shelf="动漫">动漫</button>
@@ -247,7 +248,6 @@
                         <section class="new-arrivals" aria-labelledby="arrivalsTitle">
                             <div class="desk-title">
                                 <h2 id="arrivalsTitle">片库新片</h2>
-                                <button type="button" id="moreMovies">全部电影 <span aria-hidden="true">›</span></button>
                             </div>
                             <ol id="arrivalList"></ol>
                         </section>
@@ -483,19 +483,24 @@
                 </div>
             </section>
             <section class="live-guide" aria-label="频道列表">
-                <nav id="liveGroups" aria-label="频道分类"></nav>
-                <nav id="liveDirectories" aria-label="IPTV-org 频道目录"></nav>
-                <div class="live-filter">
-                    <input type="search" id="liveSearch" placeholder="查找频道" aria-label="查找当前分类的频道" autocomplete="off">
-                    <label class="live-direct"><input id="liveDirectOnly" type="checkbox" checked>仅站内</label>
-                    <span id="liveCount" role="status"></span>
+                <div id="livePicker">
+                    <nav id="liveGroups" aria-label="频道分类"></nav>
+                    <div class="live-filter">
+                        <input type="search" id="liveSearch" placeholder="搜索全部频道" aria-label="搜索全部频道" autocomplete="off">
+                        <button id="liveFilterToggle" type="button">筛选</button>
+                        <button id="liveDirectoryToggle" type="button">目录</button>
+                    </div>
+                    <nav id="liveMoreGroups" aria-label="筛选频道" hidden></nav>
+                    <nav id="liveDirectories" aria-label="IPTV-org 频道目录" hidden></nav>
                 </div>
                 <div class="guide-options">
-                    <button id="liveFavorites" aria-pressed="false">只看收藏</button>
+                    <label class="live-direct"><input id="liveDirectOnly" type="checkbox" checked>仅站内</label>
+                    <button id="liveFavorites" aria-pressed="false">收藏</button>
                     <button id="liveProbe" title="检测当前列表的直连和 HTTP 线路的 HTTPS 地址，读取分片并复查直播清单更新">检测</button>
                     <button id="liveMeasure" hidden title="逐台静音试播当前 4K 列表，检测实际解码分辨率，会消耗流量">测画质</button>
                     <button id="liveExport" title="导出当前筛选的直连频道">导出 M3U</button>
                     <button id="liveCopyList" title="复制 IPTV-org 完整清单链接，供其他播放器订阅" hidden>复制整表</button>
+                    <span id="liveCount" role="status"></span>
                     <span id="liveProbeState" role="status"></span>
                 </div>
                 <select id="liveSubscriptionGroup" aria-label="订阅分组" hidden></select>
@@ -531,9 +536,9 @@
     <script src="js/config.js?v=baf93102db"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
-    <script src="js/library.js?v=e3eb7f9f2b"></script>
+    <script src="js/library.js?v=c4f21a0bfe"></script>
     <script src="js/quality-sources.js?v=263d564b7b"></script>
-    <script src="js/feeds.js?v=506d946fdb"></script>
+    <script src="js/feeds.js?v=fe47312734"></script>
     <script src="js/ui.js?v=04a7563b25"></script>
     <script src="js/api.js?v=130c8ee0bc"></script>
     <script src="js/douban.js?v=d7be9721e3"></script>
@@ -570,10 +575,10 @@
     <script src="js/player-tracks.js?v=05bbb7aae2"></script>
     <script src="js/drive-library.js?v=ec67070ba8"></script>
     <script src="js/drive-playback.js?v=85621ae3c9"></script>
-    <script src="js/catalog.js?v=654f8cbf7b"></script>
-    <script src="js/home.js?v=82331b6240"></script>
-    <script src="js/live-tools.js?v=797291e9ef"></script>
-    <script src="js/live.js?v=eac59e10e7"></script>
-    <script src="js/navigation.js?v=7384b73235"></script>
+    <script src="js/catalog.js?v=1fb92149ba"></script>
+    <script src="js/home.js?v=173417ffdd"></script>
+    <script src="js/live-tools.js?v=99f2e1caa4"></script>
+    <script src="js/live.js?v=b77dc2280b"></script>
+    <script src="js/navigation.js?v=947fa29b2d"></script>
 </body>
 </html>

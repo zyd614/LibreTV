@@ -609,7 +609,7 @@ function httpsProbe() {
 test('原站 HTTPS 清单和分片读取成功才升级，原地址可复制，跨目录复用成功结果',async()=>{
     const {channel,calls,tools}=httpsProbe();
     const other={...channel};
-    await tools.checkHttps(channel,new AbortController().signal);
+    await tools.checkLine(channel,new AbortController().signal);
     assert.equal(channel.url,channel.httpsUrl);
     assert.ok(channel.playerUrl.startsWith('http://'));
     assert.deepEqual(calls.map(([url])=>url),[channel.httpsUrl,'https://media.example.org/hd/level.m3u8','https://media.example.org/hd/clip.ts']);
@@ -625,17 +625,17 @@ test('拒绝点播、HTTP 子清单和分片、无效响应和已取消的升级
         '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="http://media.example.org/key"\n#EXTINF:4,\nclip.ts']) {
         const {channel,responses,calls,tools}=httpsProbe();
         responses.set('/live.m3u8',input);
-        await assert.rejects(tools.checkHttps(channel,new AbortController().signal));
+        await assert.rejects(tools.checkLine(channel,new AbortController().signal));
         assert.equal(channel.url,undefined);
         assert.equal(calls.length,1);
     }
     const {channel,responses,tools}=httpsProbe();
     responses.set('/hd/clip.ts','');
-    await assert.rejects(tools.checkHttps(channel,new AbortController().signal));
+    await assert.rejects(tools.checkLine(channel,new AbortController().signal));
     assert.equal(channel.url,undefined);
     responses.set('/hd/clip.ts','data');
     const cancel=new AbortController();
-    const pending=tools.checkHttps(channel,cancel.signal);
+    const pending=tools.checkLine(channel,cancel.signal);
     cancel.abort();
     await pending;
     assert.equal(channel.url,undefined);
@@ -649,4 +649,23 @@ test('直播批量检测同时测试 HTTP 候选的 HTTPS 地址，成功的 FLV
     assert.equal(channel.url,channel.httpsUrl);
     assert.equal(calls[0][0],channel.httpsUrl);
     assert.equal(ids.liveProbeState.textContent,'1/1 可达');
+});
+
+test('仅手动 HTTP 试播可取原始清单和分片，不会放宽通用校验或写入 HTTPS 缓存',async()=>{
+    const {channel,calls,tools,responses}=httpsProbe();
+    const raw={...channel,url:channel.playerUrl,directHttp:true,httpsUrl:undefined};
+    const check=c=>tools.checkLine(c,new AbortController().signal);
+    await assert.rejects(check({...raw,directHttp:false}));
+    assert.equal(calls.length,0);
+    await check(raw);
+    assert.deepEqual(calls.map(([url])=>url),[channel.playerUrl,'http://media.example.org/hd/level.m3u8','http://media.example.org/hd/clip.ts']);
+    assert.ok(calls.every(([,options])=>options.credentials==='omit' && options.referrerPolicy==='no-referrer'));
+    tools.restoreHttps(channel);
+    assert.equal(channel.url,undefined);
+    for (const bad of ['http://localhost/a','http://127.0.0.1/x','http://192.168.1.2/a','http://x:y@media.example.org/a','file:///tmp/a']) {
+        calls.length=0;
+        responses.set('/live.m3u8','#EXTM3U\n#EXTINF:5,\n'+bad);
+        await assert.rejects(check(raw));
+        assert.equal(calls.length,1);
+    }
 });

@@ -31,7 +31,9 @@ function channelList(saved, playback = {}) {
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
     vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {} }, ...playback });
     const select = group => {
-        ids.liveGroups.children.find(tab => tab.textContent === group).onclick();
+        const extra=ids.liveMoreGroups.children.find(tab=>tab.textContent===group);
+        if (extra) ids.liveFilterToggle.onclick();
+        (extra || ids.liveGroups.children.find(tab=>tab.textContent===group)).onclick();
         // 含官网入口的列表超过 200 个频道时，滚动读取其余虚拟行。
         if (ids.liveList.dataset.windowed==='true') {
             const rows=new Map();
@@ -93,7 +95,7 @@ test('按名称搜索卫视，切换分类时清空关键词', () => {
     select('卫视');
     ids.liveSearch.value = ' 湖南 ';
     ids.liveSearch.oninput();
-    assert.deepEqual(ids.liveList.children.map(row => row.dataset.name), ['湖南卫视']);
+    assert.ok(ids.liveList.children.some(row=>row.dataset.name==='湖南卫视'));
     ids.liveSearch.value = '不存在的频道';
     ids.liveSearch.oninput();
     assert.equal(ids.liveEmpty.hidden, false);
@@ -110,12 +112,18 @@ test('默认只列出可站内播放的频道，取消筛选可查看官方入�
     assert.ok(stations.includes('贵州卫视') && stations.includes('广东卫视'));
     ids.liveSearch.value = '湖南卫视';
     ids.liveSearch.oninput();
-    assert.equal(ids.liveList.childElementCount, 0);
-    assert.match(ids.liveEmpty.textContent, /官网入口/);
+    assert.equal(ids.liveList.children[0].tag, 'a');
+    ids.liveDirectOnly.checked=true;
+    ids.liveDirectOnly.onchange();
+    assert.equal(ids.liveList.childElementCount,0);
+    assert.match(ids.liveEmpty.textContent,/仅站内/);
+    ids.liveSearch.value='';
+    ids.liveSearch.oninput();
+    assert.equal(ids.liveDirectOnly.checked,true);
     ids.liveDirectOnly.checked = false;
     ids.liveDirectOnly.onchange();
     assert.equal(storage.get('liveDirectOnly'), 'false');
-    assert.equal(ids.liveList.children[0].tag, 'a');
+    assert.ok(ids.liveList.children.some(row=>row.tag==='a'));
     assert.ok(select('全部').length > direct.length);
 });
 
@@ -387,7 +395,7 @@ test('全部去重，订阅内仍能按来源和原名找回同一频道',()=>{
         ids.liveSubscriptionGroup.onchange();
         ids.liveSearch.value='america';
         ids.liveSearch.oninput();
-        assert.equal(ids.liveList.children.length,key==='news'?0:1);
+        assert.ok(ids.liveList.children.some(r=>r.channel===channel));
     }
 });
 
@@ -409,9 +417,8 @@ test('直接浏览公共目录时隔离站内筛选，迟到的响应不会切�
     assert.equal(ids.liveList.children.length,2);
     ids.liveSearch.value='cctv1';
     ids.liveSearch.oninput();
-    assert.equal(ids.liveList.children.length,1);
-    assert.equal(ids.liveList.children[0].dataset.name,'CCTV-1 央视');
-    assert.equal(ids.liveList.children[0].href,undefined);
+    assert.equal(ids.liveList.children.length,2);
+    assert.ok(ids.liveList.children.every(r=>r.dataset.name.startsWith('CCTV-1 ')));
     ids.liveDirectOnly.checked=true;
     ids.liveDirectOnly.onchange();
     assert.equal(ids.liveList.children.length,0);
@@ -428,7 +435,7 @@ test('切走目录取消 HTTPS 试播，检测失败不打断当前节目，成�
         playerUrl:'http://public.example.org/live.m3u8',httpsUrl:'https://public.example.org/live.m3u8'};
     let resolveCheck,signal,action='delay',started=0;
     const extra={leaveQuality(){},time(){},change(){},visible:()=>true,favorite:()=>false,label:()=>'',restoreHttps(){},
-        async checkHttps(c,s) {
+        async checkLine(c,s) {
             signal=s;
             if (action==='delay') await new Promise(resolve=>resolveCheck=resolve);
             if (action==='fail') throw new Error('断网');
@@ -461,4 +468,32 @@ test('切走目录取消 HTTPS 试播，检测失败不打断当前节目，成�
     await click();
     assert.equal(started,1);
     assert.equal(ids.liveVideo.src,channel.httpsUrl);
+});
+
+test('直播只显示五个主分类，搜索跨四个目录和订阅去重，清空恢复原筛选',async()=>{
+    const presets=['中国频道','中文频道','新闻频道','全球频道'].map(name=>({name}));
+    const fetched=[];
+    const Feeds={live:[{name:'订阅测试',alias:'TestWorld Studio',group:'综合',url:'https://media.example.org/m.m3u8'}],
+        presets,async directory(source){
+            fetched.push(source.name);
+            return {items:[{name:'TestWorld News',url:'https://media.example.org/world.m3u8',group:'新闻'},
+                ...source===presets[3]?[{name:'TestWorld One',playerUrl:'http://media.example.org/one.m3u8',httpsUrl:'https://media.example.org/one.m3u8'}]:[]]};
+        }};
+    const {ids,select}=channelList('true',{Feeds});
+    const original=select('央视').map(x=>x.channel.name);
+    assert.deepEqual(ids.liveGroups.children.map(b=>b.textContent),['全部','央视','卫视','地方','海外']);
+    assert.equal(fetched.length,0);
+    ids.liveSearch.value='testworld';
+    await ids.liveSearch.oninput();
+    assert.equal(fetched.length,4);
+    assert.equal(ids.liveDirectOnly.checked,false);
+    assert.deepEqual(ids.liveList.children.map(x=>x.channel.name),['订阅测试','TestWorld News','TestWorld One']);
+    ids.liveSearch.value='testworld one';
+    await ids.liveSearch.oninput();
+    assert.equal(fetched.length,4);
+    assert.equal(ids.liveList.children.length,1);
+    ids.liveSearch.value='';
+    await ids.liveSearch.oninput();
+    assert.equal(ids.liveDirectOnly.checked,true);
+    assert.deepEqual(ids.liveList.children.map(x=>x.channel.name),original);
 });

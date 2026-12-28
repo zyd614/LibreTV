@@ -37,10 +37,10 @@ html[data-tv] :is(button,a,input,select,[tabindex],summary):focus-visible {
 @media (min-width:850px) {
     html[data-tv] .masthead-inner { grid-template-columns:auto minmax(150px,430px) auto; gap:18px; }
     html[data-tv] :is(.catalog-links,.site-tools,.desk-title,.screen-tools,.feature-dialog,.episode-nav,.episode-tools,.cinema-header) button,
-    html[data-tv] :is(#searchInput,.feature-dialog input,.feature-dialog select,#liveSearch,#liveList>*,.film-index strong,#liveGroups button) {
+    html[data-tv] :is(#searchInput,.feature-dialog input,.feature-dialog select,#liveSearch,#liveList>*,.film-index strong,#livePicker button) {
         font-size:18px;
     }
-    html[data-tv] :is(.catalog-links,.screen-tools,.feature-dialog,#liveGroups,#episodesGrid) button { min-height:44px; }
+    html[data-tv] :is(.catalog-links,.screen-tools,.feature-dialog,#livePicker,#episodesGrid) button { min-height:44px; }
     html[data-tv] :is(.pick strong,#results .film-result h3,#cinemaDesk .desk-title h2) { font-size:22px; }
     html[data-tv] :is(.pick small,.film-index small,#results .film-result p,#results .film-result .source-count,.feature-dialog .feature-help,.catalog-entry small,#liveList small) { font-size:16px; }
     html[data-tv] :is(.film-panel summary,#goBack,.source-line button,#openLive,#douban-tags button,#doubanArea .type-btn) { font-size:17px; }
