@@ -286,7 +286,7 @@ const LiveTools = (() => {
         measure.onclick=async()=>{
             if (measuring) return measuring.abort();
             if (job) return;
-            const targets=getList().filter(c=>c.url && c.uhd && !c.custom);
+            const targets=getList().filter(c=>c.url && c.uhd);
             if (!targets.length) return;
             const output=id('liveProbeState');
             const {signal}=measuring=new AbortController();

@@ -531,7 +531,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
         const choices=element('div',undefined,'feed-presets');
         const presets=element('section',undefined,'feed-catalog');
         presets.append(element('strong','IPTV-org 频道订阅'),choices,
-            element('small','完整目录在电视直播页直接查看。这里可把 HTTPS 直播候选加入常用列表，间隔 24 小时后打开直播时更新。'));
+            element('small','四份频道清单已自动并入直播分类。手动订阅可另存 HTTPS 线路，间隔 24 小时后打开直播时更新。'));
         form.innerHTML='<label>订阅名称<input name="label" placeholder="我的频道"></label>'+
             '<label>订阅或直播地址<input name="url" type="url" placeholder="https://… M3U / JSON / M3U8 / FLV"></label>'+
             '<label>节目单（可选）<input name="guide" type="url" placeholder="XMLTV .xml 或 .xml.gz"></label>'+
@@ -551,7 +551,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,exclude=[]}={
                     if (feed) await Feeds.change(feed);
                     else await Feeds.add({...source,days:1});
                     const item=Feeds.feeds.find(f=>f.url===source.url);
-                    return source.name+'已启用 · '+item.count+' 条候选。打开电视直播，在订阅分组里查看。';
+                    return source.name+'已启用 · '+item.count+' 条候选。打开电视直播，点“目录”按来源查看。';
                 }));
                 btn.disabled=!!feed?.enabled;
                 btn.title=source.url;

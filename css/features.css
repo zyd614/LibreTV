@@ -44,7 +44,7 @@ body .action-primary, .feature-dialog button.action-primary {
 #openManager { width:100%; margin:0 0 15px; }
 .version-actions { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
 .version-actions button:not(.action-primary) { font-size:14px; text-decoration:underline; text-underline-offset:3px; }
-.feature-dialog input:not([type=checkbox]), #historySearch, #liveSubscriptionGroup {
+.feature-dialog input:not([type=checkbox]), #historySearch {
     padding:8px 10px;
     border:1px solid var(--line);
     background:var(--sheet,#fff);
@@ -210,7 +210,6 @@ html[data-theme=dark] .drive-dialog .catalog-query button { color:#102824; }
 .guide-options { gap:9px; padding: 0 12px 6px; }
 .guide-options button, #liveProbeState { font-size:12px; padding:3px 0; }
 #liveProbeState { margin-left:auto; }
-#liveSubscriptionGroup { margin:0 10px 5px; padding:4px; max-width:95%; }
 #liveDialog #liveList .directory-line small { max-width:45%; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
 #liveDirectoryInfo { color:var(--subtle); font-size:12px; padding:0 12px 4px; }
 #liveDialog #liveList > .live-http { padding:0; gap:2px; }

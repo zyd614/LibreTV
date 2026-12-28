@@ -20,6 +20,7 @@ function channelList(saved, playback = {}) {
         setAttribute(key, value) { this[key] = value; }
         removeAttribute(key) { delete this[key]; }
         addEventListener() {}
+        showModal() { this.open=true; }
     }
     const ids = {};
     const document = {
@@ -29,7 +30,7 @@ function channelList(saved, playback = {}) {
     };
     const storage = new Map([['liveDirectOnly', saved]]);
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
-    vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {} }, ...playback });
+    vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback });
     const select = group => {
         const extra=ids.liveMoreGroups.children.find(tab=>tab.textContent===group);
         if (extra) ids.liveFilterToggle.onclick();
@@ -41,7 +42,7 @@ function channelList(saved, playback = {}) {
             for (let i=0;i<total;i+=40) {
                 ids.liveList.scrollTop=i*46;
                 ids.liveList.onscroll();
-                for (const row of ids.liveList.children) rows.set(row.children[0].textContent,row);
+                for (const row of ids.liveList.children) rows.set(row.className==='live-http'?row.children[0].children[0].textContent:row.children[0].textContent,row);
             }
             assert.equal(rows.size,total);
             return [...rows.values()];
@@ -385,18 +386,55 @@ test('4K 分类在解码前标记来源声明，兼容档只显示实际尺寸',
     assert.equal(ids.liveMeasure.hidden,true);
 });
 
-test('全部去重，订阅内仍能按来源和原名找回同一频道',()=>{
+test('订阅在目录中按来源查看，主分类去重，保留原频道名检索',async()=>{
     const channel={name:'美洲测试台',url:'https://h5cul1yar48um3t.wcetv.com/hls/cctv4.m3u8',
         alias:'CCTV-4 America',group:'General',feedIds:['cn','zho'],custom:true};
-    const {ids,select}=channelList('true',{Feeds:{live:[channel]}});
+    const feeds=['cn','zho'].map(id=>({id,name:id,count:1,enabled:true}));
+    const {ids,select}=channelList('true',{Feeds:{live:[channel],feeds}});
+    assert.equal(ids.liveSubscriptionGroup,undefined);
     assert.equal(select('全部').filter(row=>row.channel.url===channel.url).length,1);
-    for (const key of ['cn','zho','news']) {
-        ids.liveSubscriptionGroup.value='feed:'+key;
-        ids.liveSubscriptionGroup.onchange();
+    assert.equal(ids.liveDirectories.children.length,2);
+    for (const source of ids.liveDirectories.children) {
+        await source.onclick();
+        assert.equal(ids.liveList.children[0].channel,channel);
+        assert.equal(ids.liveCopyList.hidden,true);
         ids.liveSearch.value='america';
         ids.liveSearch.oninput();
         assert.ok(ids.liveList.children.some(r=>r.channel===channel));
     }
+});
+
+test('打开直播自动合并四个目录，地区与节目类型共存，保留不同线路，按来源不重复拉取',async()=>{
+    const presets=['中国频道','中文频道','新闻频道','全球频道'].map((name,i)=>({name,url:'https://tv.example.org/'+i+'.m3u'}));
+    const cctv={name:'CCTV-1 央视',tvg:'CCTV1.cn@SD',group:'综合',custom:true,
+        playerUrl:'http://tv.example.org/1.m3u8',httpsUrl:'https://tv.example.org/1.m3u8'};
+    const local={name:'地方新闻频道',tvg:'MyTown.cn@HD',group:'新闻·综合',url:'https://tv.example.org/local.m3u8'};
+    const station={name:'测试卫视',tvg:'Demo.cn@HD',group:'综合',url:'https://tv.example.org/sat.m3u8'};
+    const foreign={name:'国际测试',tvg:'MyWorld.us@HD',group:'综合',url:'https://tv.example.org/foreign.m3u8'};
+    const alt={...cctv,name:'CCTV-1 高清',playerUrl:'http://tv.example.org/hd.m3u8',httpsUrl:'https://tv.example.org/hd.m3u8'};
+    const rows=[[cctv,local,station],[station,alt],[foreign],[{...cctv},local,foreign]];
+    const requests=[];
+    const Feeds={live:[],presets,directory:async source=>{
+        requests.push(source);
+        return {items:rows[presets.indexOf(source)]};
+    }};
+    const {ids,select}=channelList('true',{Feeds,detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,
+        bindVideoQuality(){},setTimeout(){},clearTimeout(){}});
+    Object.assign(ids.liveVideo,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{}});
+    assert.equal(requests.length,0);
+    await ids.openLive.onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests.length,4);
+    const inGroup=(name,c)=>select(name).some(row=>row.channel===c);
+    assert.equal(select('全部').filter(r=>r.channel.playerUrl===cctv.playerUrl).length,1);
+    assert.ok(inGroup('央视',cctv) && inGroup('央视',alt));
+    assert.ok(inGroup('卫视',station) && !inGroup('地方',station));
+    assert.ok(inGroup('地方',local) && inGroup('新闻',local));
+    assert.ok(inGroup('海外',foreign) && inGroup('新闻',foreign));
+    await ids.liveDirectories.children[2].onclick();
+    assert.equal(ids.liveList.children.length,1);
+    assert.equal(ids.liveList.children[0].channel,foreign);
+    assert.equal(requests.length,4);
 });
 
 test('直接浏览公共目录时隔离站内筛选，迟到的响应不会切走频道，央视按编号精确搜索',async()=>{

@@ -330,25 +330,26 @@ const OpenCatalog = (() => {
             .sort((a,b)=>a.searchRank-b.searchRank || ranks.get(b)-ranks.get(a));
     }
 
-    function open(initial) {
+    function open(initial,initialTerm='') {
         window.ensurePasswordProtection();
-        const {modal,content}=featureDialog('影视资源库');
-        modal.classList.add('catalog-dialog');
+        const external=initial==='网盘';
+        const {modal,content}=featureDialog(external?'网盘资源库':'影视资源库',initialTerm?'返回网盘':'关闭');
+        modal.classList.add('catalog-dialog',external?'share-catalog':'poster-catalog');
         const tabs=element('nav',undefined,'feature-tabs');
         const form=element('form',undefined,'catalog-query');
         const input=element('input');
         input.type='search';
-        input.placeholder='输入片名';
-        input.setAttribute('aria-label','片库搜索');
-        if (initial==='网盘') input.value=document.getElementById('searchInput').value.trim();
-        const submit=element('button','全站搜');
+        input.placeholder=external?'搜索网盘资源':'片名或别名，可加年份';
+        input.setAttribute('aria-label',external?'网盘搜索':'片库搜索');
+        input.value=external?document.getElementById('searchInput').value.trim():initialTerm;
+        const submit=element('button',external?'查找':'全站搜');
         submit.type='submit';
         form.append(input,submit);
         const filters=element('div',undefined,'catalog-filters');
         const year=element('select'),type=element('select'),region=element('select'),drive=element('select'),channel=element('select');
         for (const [select,label] of [[year,'年份'],[type,'类型'],[region,'地区'],[channel,'分享范围'],[drive,'网盘']]) {
             select.setAttribute('aria-label',label);
-            filters.append(select);
+            if (select===channel || select===drive) filters.append(select);
         }
         drive.append(new Option('所有网盘',''),...[...new Set(drives.values())].map(v=>new Option(v,v)));
         channel.append(new Option('每日收录','daily'),new Option('实时查询','live'));
@@ -358,13 +359,11 @@ const OpenCatalog = (() => {
         filters.append(quality);
         const info=element('p',undefined,'feature-help');
         const toolbar=element('div',undefined,'catalog-status');
-        const playFile=button('播放文件或直链',()=>DrivePlayback.open());
-        const back=button('返回网盘',()=>switchTo('网盘'));
-        toolbar.append(info,back,playFile);
+        toolbar.append(info);
         info.setAttribute('role','status');
         const list=element('div',undefined,'catalog-list');
         const more=button('加载更多',()=>{
-            if (mode==='网盘' && channel.value==='live' && used>=visible.length) queryLive(false);
+            if (external && channel.value==='live' && used>=visible.length) queryLive(false);
             else render(false);
         });
         const note=element('p',undefined,'feature-help');
@@ -373,15 +372,21 @@ const OpenCatalog = (() => {
         const choices=element('div',undefined,'catalog-choices');
         const toggle=button('展开',()=>{expanded=!expanded;drawFilters();});
         toggle.className='catalog-expand';
-        toolbar.append(toggle);
-        head.append(tabs,form);
-        content.append(head,filters,choices,toolbar,list,more,note);
-        const enabled=TVSettings.active(selectedAPIs);
+        if (external) {
+            toolbar.append(button('播放文件或直链',()=>DrivePlayback.open()));
+            note.textContent='北京时间 06:17 开始更新。画质和提取码见原帖。';
+            content.append(form,filters,toolbar,list,more,note);
+        } else {
+            toolbar.append(toggle);
+            head.append(tabs,form);
+            content.append(head,choices,toolbar,list,more,note);
+        }
+        const enabled=external?[]:TVSettings.active(selectedAPIs);
         const active=new Set(enabled);
         let mode,items=[],entries=[],visible=[],used=0,request,query='',cursors=new Map();
         const filterCache=new Map();
         let browse=catalogView(items);
-        let daily,shareStatus='',status='',timer,online=[],loaded=false,previousShares;
+        let daily,shareStatus='',status='',timer,online=[],loaded=false;
         function cancel() {
             clearTimeout(timer);
             request?.abort();
@@ -389,7 +394,7 @@ const OpenCatalog = (() => {
         }
         modal.addEventListener('close',()=>{
             cancel();
-            if (['#library','#shares'].includes(location.hash)) history.replaceState(history.state,'',location.pathname+location.search);
+            if (!initialTerm && location.hash===(external?'#shares':'#library')) history.replaceState(history.state,'',location.pathname+location.search);
         },{once:true});
         function shareRow(item) {
             const row=element('div',undefined,'catalog-entry');
@@ -402,27 +407,27 @@ const OpenCatalog = (() => {
             };
             const term=shareQuery(item.name);
             const label=term || item.name;
-            const open=item.url ? link(label,item.url) : button(label,async()=>{
-                open.disabled=true;
+            const resource=item.url ? link(label,item.url) : button(label,async()=>{
+                resource.disabled=true;
                 detail.textContent='正在读取原帖…';
                 try {
                     const result=await resolveShare(item,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]));
                     Object.assign(item,result);
                     row.replaceWith(shareRow(item));
                 } catch {
-                    open.disabled=false;
+                    resource.disabled=false;
                     detail.textContent='暂时无法获取，点此重试或查看原帖';
                 }
             });
             const detail=element('small',[(item.url?'打开':'获取')+item.drive+(item.url?' ↗':'链接'),item.date].filter(Boolean).join(' · '));
-            open.title=item.name;
+            resource.title=item.name;
             const facts=shareFacts(item.name);
-            if (facts) open.append(element('small',facts,'share-facts'));
-            open.append(detail);
+            if (facts) resource.append(element('small',facts,'share-facts'));
+            resource.append(detail);
             const actions=element('div',undefined,'share-actions');
-            if (term) actions.append(button('搜同名',()=>switchTo('全部',term)));
+            if (term) actions.append(button('搜同名',()=>open('全部',term)));
             actions.append(link('原帖 ↗',item.original));
-            row.append(open,actions);
+            row.append(resource,actions);
             return row;
         }
         function filmRow(item) {
@@ -476,7 +481,6 @@ const OpenCatalog = (() => {
         }
 
         function render(reset=true) {
-            const external=mode==='网盘';
             if (reset) {
                 list.replaceChildren();
                 list.scrollTop=used=0;
@@ -650,59 +654,31 @@ const OpenCatalog = (() => {
             drawFilters();
         }
         async function switchTo(target,term='') {
-            const changeArea=(mode==='网盘')!==(target==='网盘');
-            if (changeArea && mode==='网盘') {
-                previousShares=term ? {text:input.value,used,scroll:list.scrollTop} : null;
-            }
-            if (mode && changeArea) input.value=term;
             clearTimeout(timer);
-            if (changeArea) { cancel();online=[];status=''; }
             mode=target;
             order='最热';
             expanded=false;
             modal.scrollTop=0;
-            const external=mode==='网盘';
-            modal.classList.toggle('poster-catalog',!external);
-            filters.hidden=!external;
-            choices.hidden=toggle.hidden=external;
             markTabs();
             list.replaceChildren();
-            year.hidden=type.hidden=region.hidden=external;
-            playFile.hidden=quality.hidden=drive.hidden=channel.hidden=!external;
-            back.hidden=external || !previousShares;
-            modal.querySelector('h2').textContent=external?'网盘与社区':'影视资源库';
-            modal.setAttribute('aria-label',modal.querySelector('h2').textContent);
             more.hidden=true;
-            submit.textContent=external?'查找':'全站搜';
-            input.placeholder=external?'搜索分享片名':'片名或别名，可加年份';
-            note.textContent=external?'北京时间 06:17 开始更新。画质和提取码见原帖。':'';
-            if (external && previousShares) {
-                request=new AbortController();
-                input.value=previousShares.text;
-                render();
-                while (used<Math.min(previousShares.used,visible.length)) render(false);
-                list.scrollTop=previousShares.scroll;
-                previousShares=null;
-                return;
-            }
-            if (external) return queryShares(true);
             if (!loaded) {
                 info.textContent='正在加载片库…';
                 try {
                     const cards=loadCards();
                     const {entries:all}=await load();
-                    if (!modal.open || mode==='网盘' || loaded) return;
+                    if (!modal.open || loaded) return;
                     items=all.filter(x=>active.has(x.source_code));
                     browse=catalogView(items);
                     loaded=true;
                     // 即使海报服务很慢，也可先查片名、选来源。资料到达后保留浏览位置。
                     const before=cardIndex;
                     cards?.then(()=>{
-                        if (modal.open && mode!=='网盘' && cardIndex!==before) refreshFilms();
+                        if (modal.open && cardIndex!==before) refreshFilms();
                     });
                 } catch { if (!request) status=' · 片库暂不可用，可使用全站搜'; }
             }
-            if (!modal.open || mode==='网盘') return;
+            if (!modal.open) return;
             note.textContent=(loaded && stamp?'片库更新于 '+stamp+'（北京时间）。':'')+'点“全站搜”可查更多片源。';
             resetFilters();
             render();
@@ -764,12 +740,22 @@ const OpenCatalog = (() => {
             if (!job.signal.aborted) resetFilters(true);
             update();
         }
-        for (const kind of ['全部',...kinds,'网盘']) {
+        if (external) {
+            form.onsubmit=e=>{e.preventDefault();queryShares(true);};
+            input.oninput=event=>{
+                if (!event.isComposing && channel.value==='daily' && daily) queryShares();
+            };
+            input.oncompositionend=()=>input.oninput({});
+            channel.onchange=()=>queryShares(true);
+            drive.onchange=quality.onchange=()=>render();
+            return queryShares(true);
+        }
+        for (const kind of ['全部',...kinds]) {
             const tab=button(kind,()=>switchTo(kind));
             tab.dataset.kind=kind;
             tabs.append(tab);
         }
-        form.onsubmit=e=>{e.preventDefault();if (mode==='网盘') queryShares(true); else querySites();};
+        form.onsubmit=e=>{e.preventDefault();querySites();};
         // 输入法组词期间不请求站点。若最后一个 input 已在组词内触发，结束后补一次查询。
         input.addEventListener('compositionstart',()=>clearTimeout(timer));
         input.addEventListener('compositionend',()=>{ clearTimeout(timer); timer=setTimeout(typed,0); });
@@ -779,14 +765,10 @@ const OpenCatalog = (() => {
             typed();
         };
         function typed() {
-            if (mode==='网盘') {
-                if (channel.value==='daily' && daily) queryShares();
-                return;
-            }
             cancel();
             const previous=mode,hadOnline=online.length>0;
             online=[];status='';
-            mode=input.value.trim()?'全部':(initial==='网盘'?'电影':initial);
+            mode=input.value.trim()?'全部':initial;
             markTabs();
             const reset=order!=='最热' || year.value || type.value || region.value;
             order='最热';
@@ -798,12 +780,11 @@ const OpenCatalog = (() => {
             render();
             if (loaded && needsOnline(input.value,visible)) timer=setTimeout(querySites,650);
         }
-        channel.onchange=()=>queryShares(true);
-        year.onchange=type.onchange=region.onchange=drive.onchange=quality.onchange=()=>{
+        year.onchange=type.onchange=region.onchange=()=>{
             clearTimeout(timer);
             render();
         };
-        switchTo(initial);
+        switchTo(initial,initialTerm);
     }
     for (const tab of nav.querySelectorAll('button')) tab.onclick=()=>open(tab.dataset.shelf);
     // 站内片单按上映年份和可选来源数排列，不把收录量称作播放量。

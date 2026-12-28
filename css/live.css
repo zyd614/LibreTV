@@ -98,7 +98,8 @@ body:has(#liveDialog[open]) { overflow: hidden; }
     margin:0 7px;
     border-top:1px solid var(--line);
 }
-#livePicker #liveDirectories button { font-size:13px; }
+#livePicker #liveDirectories { max-height:min(26dvh,168px); overflow-y:auto; }
+#livePicker #liveDirectories button { font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #livePicker button:is(:hover,[aria-expanded=true],[aria-pressed=true],[data-active=true]) {
     color:var(--accent);
     background:color-mix(in srgb,var(--accent) 9%,transparent);
