@@ -71,6 +71,28 @@ class CatalogTests(unittest.TestCase):
         self.assertGreater(len({p for day in days for t, p in day if t == 1 and p > 1}), 1)
         self.assertEqual(list(plan(types[:1], 1, 2, None)), [(1, 1), (1, 3)])
 
+    def test_daily_refresh_without_categories_uses_only_recent_pages(self):
+        with patch('requests.Session') as session, patch('time.sleep'):
+            get = session.return_value.__enter__.return_value.get
+            response = get.return_value.__enter__.return_value
+            page = json.dumps({'list': [movie, dict(movie, type_name='预告', vod_id=12)]}).encode()
+            response.iter_content.side_effect = [[b'{}'], [page], [page], [page]]
+            _, rows, cards = catalog['collect']((0, 'lovedan', 3, 7, False))
+            self.assertEqual(rows, [extract(movie, 'lovedan')])
+            self.assertEqual(len(cards), 1)
+            self.assertEqual([call.args[0].split('?')[1] for call in get.call_args_list],
+                             ['ac=list&pg=1', 'ac=videolist&pg=1', 'ac=videolist&pg=2', 'ac=videolist&pg=3'])
+
+    def test_daily_outage_keeps_previous_source_timestamp(self):
+        with patch('requests.Session') as session, patch('time.sleep'):
+            session.return_value.__enter__.return_value.get.side_effect = catalog['requests'].Timeout()
+            site, rows, cards = catalog['collect']((0, 'lovedan', 3, 7, False))
+            self.assertEqual((rows, cards), ([], {}))
+            old = {site: [extract(movie, site)], '_meta': {'sources': {site: 'yesterday'}}}
+            saved = merge(old, {site: rows, 'wsy': [extract(movie, 'wsy')]}, 'today')
+            self.assertEqual(saved[site], old[site])
+            self.assertEqual(saved['_meta']['sources'][site], 'yesterday')
+
     def test_movie_pages_stagger_sources_and_skip_non_movies(self):
         names = ['动作片', '国产剧', '短片', '4K电影', '动画片', '动作', '电影解说']
         types = [dict(type_id=i, type_name=t) for i, t in enumerate(names, 1)]

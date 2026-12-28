@@ -199,8 +199,12 @@ def collect(job):
             if not isinstance(types, list):
                 raise ValueError('分类数据异常')
         except (ValueError, KeyError, TypeError, requests.RequestException):
-            print(key, '未取得分类', flush=True)
-            return key, [], {}
+            if day is None or movies:
+                print(key, '未取得分类', flush=True)
+                return key, [], {}
+            # 每日最新列表不需要分类编号，仍可按每条记录自己的类型校验。
+            print(key, '未取得分类，仅更新最新列表', flush=True)
+            types = []
         failure = 0
         counts = {}
         targets = movie_pages(types, number, pages, key) if movies else plan(types, number, pages, day)
