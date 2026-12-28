@@ -32,9 +32,12 @@ function channelList(saved, playback = {}) {
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
     vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback });
     const select = group => {
-        const extra=ids.liveMoreGroups.children.find(tab=>tab.textContent===group);
-        if (extra) ids.liveFilterToggle.onclick();
-        (extra || ids.liveGroups.children.find(tab=>tab.textContent===group)).onclick();
+        const tab=ids.liveGroups.children.find(tab=>tab.textContent===group);
+        if (tab) tab.onclick();
+        else {
+            ids.liveSearch.value=group;
+            ids.liveSearch.oninput();
+        }
         // 含官网入口的列表超过 200 个频道时，滚动读取其余虚拟行。
         if (ids.liveList.dataset.windowed==='true') {
             const rows=new Map();
@@ -360,7 +363,7 @@ test('画面延迟取当前分片的时间和播放位置，换台后立即清�
     assert.doesNotMatch(ids.liveState.textContent,/画面约慢/);
 });
 
-test('4K 分类在解码前标记来源声明，兼容档只显示实际尺寸',async()=>{
+test('搜索 4K 在解码前标记来源声明，兼容档只显示实际尺寸',async()=>{
     const {ids,select}=channelList(undefined,{
         detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,bindVideoQuality(){},clearTimeout(){},setTimeout(){},
         isUHD:s=>s.width>=3840 && s.height>=2160
@@ -392,6 +395,8 @@ test('订阅在目录中按来源查看，主分类去重，保留原频道名�
     const feeds=['cn','zho'].map(id=>({id,name:id,count:1,enabled:true}));
     const {ids,select}=channelList('true',{Feeds:{live:[channel],feeds}});
     assert.equal(ids.liveSubscriptionGroup,undefined);
+    assert.equal(ids.liveFilterToggle,undefined);
+    assert.equal(ids.liveMoreGroups,undefined);
     assert.equal(select('全部').filter(row=>row.channel.url===channel.url).length,1);
     assert.equal(ids.liveDirectories.children.length,2);
     for (const source of ids.liveDirectories.children) {

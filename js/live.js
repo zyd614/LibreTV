@@ -668,29 +668,23 @@
     }
 
     const directories=byId('liveDirectories'),directoryInfo=byId('liveDirectoryInfo');
-    const picker=byId('livePicker'),moreGroups=byId('liveMoreGroups');
+    const picker=byId('livePicker'),directoryButton=byId('liveDirectoryToggle');
     const quickGroups=['全部','央视','卫视','地方','海外'];
-    const moreButton=byId('liveFilterToggle'),directoryButton=byId('liveDirectoryToggle');
-    const panels=[[moreButton,moreGroups,'liveMoreGroups'],[directoryButton,directories,'liveDirectories']];
-    function setPanel(open) {
-        for (const [button,panel] of panels) {
-            panel.hidden=panel!==open;
-            button.setAttribute('aria-expanded',String(!panel.hidden));
-        }
+    function showDirectories(visible=false) {
+        directories.hidden=!visible;
+        directoryButton.setAttribute('aria-expanded',String(visible));
     }
-    for (const [button,panel,id] of panels) {
-        button.setAttribute('aria-controls',id);
-        button.onclick=event=>{
-            setPanel(panel.hidden ? panel : null);
-            if (event?.detail===0 && !panel.hidden)
-                (panel.querySelector('[aria-pressed=true]') || panel.firstElementChild)?.focus();
-        };
-    }
-    setPanel(null);
-    const dismiss=event=>{ if (!picker.contains(event.target) || event.target===search) setPanel(null); };
+    directoryButton.setAttribute('aria-controls','liveDirectories');
+    directoryButton.onclick=event=>{
+        showDirectories(directories.hidden);
+        if (event?.detail===0 && !directories.hidden)
+            (directories.querySelector('[aria-pressed=true]') || directories.firstElementChild)?.focus();
+    };
+    showDirectories();
+    const dismiss=event=>{ if (!picker.contains(event.target) || event.target===search) showDirectories(); };
     dialog.addEventListener('pointerdown',dismiss);
     dialog.addEventListener('focusin',dismiss);
-    dialog.addEventListener('close',()=>{setPanel(null);endSearch();});
+    dialog.addEventListener('close',()=>{showDirectories();endSearch();});
 
     let directory=null, siteDirect=directOnly.checked, directoryDirect=false;
     let trying,connectionError='';
@@ -820,7 +814,11 @@
         return directoryTask;
     }
     function searchAll(keyword) {
+        if (keyword==='4k') return groupsByName.get('4K') || [];
         const found=new Map();
+        if (topicGroups.includes(keyword)) {
+            for (const c of groupsByName.get(keyword) || []) found.set(address(c),c);
+        }
         const number=keyword.match(/^(?:cctv|央视)[\s-]*(\d+)$/)?.[1];
         function include(channel) {
             const code=cctvCode(channel);
@@ -844,7 +842,7 @@
     }
     async function browse(source) {
         endSearch();
-        setPanel(null);
+        showDirectories();
         directoryButton.focus?.({preventScroll:true});
         if (!directory) siteDirect=directOnly.checked;
         directOnly.checked=directoryDirect;
@@ -893,23 +891,14 @@
     }
     sourceButtons();
     rebuildGroups();
-    function matchesGroup(channel) {
-        return activeGroup==='全部' || !!groupsByName.get(activeGroup)?.includes(channel.original || channel);
-    }
-
     function render(preserve = false) {
         if (preserve!==true) cancelTrial();
         const scroll = preserve === true ? list.scrollTop : 0;
 
         const category=!searching && !directory;
-        const secondary=category && !quickGroups.includes(activeGroup);
-        for (const button of [...groups.children,...moreGroups.children]) {
-            if (button!==moreButton && button!==directoryButton)
-                button.setAttribute('aria-pressed',String(category && button.textContent===activeGroup));
+        for (const button of groups.children) {
+            button.setAttribute('aria-pressed',String(category && button.textContent===activeGroup));
         }
-        moreButton.textContent=secondary ? activeGroup : '筛选';
-        moreButton.dataset.active=String(secondary);
-        directoryButton.textContent='目录';
         directoryButton.dataset.active=String(!searching && !!directory);
         for (const button of directories.children) {
             button.setAttribute('aria-pressed',String(directory?.source===button.source));
@@ -940,7 +929,7 @@
                 directory.error ? '目录读取失败，请再点一次'+directory.source.name+'重试。' :
                 directory.source.name+' · '+(directory.stale?'上次缓存 · ':'')+counts.join(' · ');
         }
-        byId('liveMeasure').hidden=searching || !!directory || activeGroup!=='4K' || !filtered.some(c=>c.url && c.uhd);
+        byId('liveMeasure').hidden=!searching || keyword!=='4k' || !filtered.some(c=>c.url && c.uhd);
         if (connectionError) {
             directoryInfo.hidden=false;
             directoryInfo.textContent=connectionError;
@@ -999,7 +988,7 @@
             else if (channel.liveState==='vod') badge.textContent='回放或已结束';
             else if (channel.liveState==='stale') badge.textContent='未更新';
             else if (channel.liveState==='offline') badge.textContent='源不可用';
-            else if (sample && (activeGroup==='4K' || channel.uhd)) {
+            else if (sample && channel.uhd) {
                 badge.textContent=sample.failed ? '未测出尺寸' : '实测 '+sample.width+'×'+sample.height;
                 if (!sample.failed && isUHD(sample)) badge.className='uhd';
             } else if (loop) badge.textContent='节目轮播';
@@ -1089,33 +1078,33 @@
         }
         render();
     };
-    for (const group of [...quickGroups,'4K',...topicGroups]) {
-        const quick=quickGroups.includes(group);
+    for (const group of quickGroups) {
         const btn = document.createElement('button');
         btn.textContent = group;
         btn.onclick = () => {
-            setPanel(null);
-            if (!quick) moreButton.focus?.({preventScroll:true});
+            showDirectories();
             leaveDirectory();
             activeGroup = group;
             search.value = '';
             render();
         };
-        (quick ? groups : moreGroups).append(btn);
+        groups.append(btn);
     }
 
     function open(group = '全部') {
         try { window.ensurePasswordProtection(); } catch { return; }
-        setPanel(null);
+        showDirectories();
         leaveDirectory();
-        search.value = '';
-        activeGroup = group;
-        render();
+        activeGroup=group==='4K'?'全部':group;
+        search.value=group==='4K'?'4K':'';
+        if (search.value) search.oninput();
+        else render();
         if (!dialog.open) dialog.showModal();
         if (typeof Feeds!=='undefined') Feeds.openLive?.();
         loadDirectories();
-        const first = channels.find(channel => channel.url && matchesGroup(channel));
-        const resume = selected?.url && !selected.directHttp && matchesGroup(selected);
+        const options=groupsByName.get(group) || [];
+        const first=options.find(c=>c.url);
+        const resume=selected?.url && !selected.directHttp && options.includes(selected);
         return play(resume ? selected : first);
     }
 
