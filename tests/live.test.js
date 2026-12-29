@@ -19,7 +19,13 @@ function channelList(saved, playback = {}) {
         replaceChildren() { this.children = []; }
         setAttribute(key, value) { this[key] = value; }
         removeAttribute(key) { delete this[key]; }
-        addEventListener() {}
+        addEventListener(type, listener) {
+            this.listeners ??= {};
+            (this.listeners[type] ??= []).push(listener);
+        }
+        dispatchEvent(event) {
+            for (const listener of this.listeners?.[event.type] || []) listener(event);
+        }
         showModal() { this.open=true; }
     }
     const ids = {};
@@ -106,6 +112,49 @@ test('按名称搜索卫视，切换分类时清空关键词', () => {
     assert.ok(select('央视').length > 0);
     assert.equal(ids.liveEmpty.hidden, true);
     assert.equal(ids.liveSearch.value, '');
+});
+
+test('输入法选定一个字就搜索全部频道，末尾没有普通 input 也能更新', () => {
+    const {ids,select}=channelList('true');
+    const original=select('海外').map(r=>r.channel.name);
+    const input=ids.liveSearch;
+    input.value='zhe';
+    input.oninput({isComposing:true,data:'zhe'});
+    assert.deepEqual(ids.liveList.children.map(r=>r.channel.name),original);
+    input.value='浙';
+    input.dispatchEvent({type:'compositionend',data:'浙'});
+    const first=ids.liveList.children[0];
+    assert.equal(first.channel.name,'浙江卫视');
+    assert.equal(ids.liveDirectOnly.checked,false);
+    input.oninput({isComposing:false,data:'浙'});
+    assert.equal(ids.liveList.children[0],first);
+    input.value='';
+    input.oninput();
+    assert.equal(ids.liveDirectOnly.checked,true);
+    assert.deepEqual(ids.liveList.children.map(r=>r.channel.name),original);
+});
+
+test('单个汉字立即匹配，目录迟到不按临时拼音刷新，退格到单字仍有结果',async()=>{
+    let finish;
+    const Feeds={live:[],presets:[{name:'中国频道'}],directory:()=>new Promise(resolve=>{finish=resolve;})};
+    const {ids,select}=channelList('true',{Feeds});
+    select('央视');
+    const input=ids.liveSearch;
+    input.value='湖';
+    const loading=input.oninput({isComposing:true,data:'湖'});
+    assert.ok(ids.liveList.children.some(r=>r.channel.name==='湖南卫视'));
+    input.value='湖nan';
+    input.oninput({isComposing:true,data:'nan'});
+    const other={name:'湖畔频道',url:'https://example.org/lake.m3u8'};
+    finish({items:[other]});
+    await loading;
+    assert.ok(ids.liveList.children.some(r=>r.channel===other));
+    input.value='湖南';
+    input.dispatchEvent({type:'compositionend',data:'南'});
+    assert.ok(ids.liveList.children.length && ids.liveList.children.every(r=>r.channel.name.includes('湖南')));
+    input.value='湖';
+    input.oninput({inputType:'deleteContentBackward'});
+    assert.ok(ids.liveList.children.some(r=>r.channel===other));
 });
 
 test('默认只列出可站内播放的频道，取消筛选可查看官方入口', () => {

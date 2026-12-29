@@ -725,10 +725,10 @@
     const groupsByName=new Map();
     const address=c=>c.playerUrl || c.url || c.page;
     const order=c=>c.url?0:c.httpsUrl?1:2;
-    let searching=false,searchScroll=0,directoryTask,updatedAt=0,missingLists=0;
+    let keyword='',searchScroll=0,directoryTask,updatedAt=0,missingLists=0;
     function endSearch() {
-        if (!searching) return;
-        searching=false;
+        if (!keyword) return;
+        keyword='';
         extra?.searching?.(false);
         directOnly.checked=directory ? directoryDirect : siteDirect;
     }
@@ -805,11 +805,11 @@
                 const data=await readSource(source);
                 if (data.stale) missingLists++;
             } catch { missingLists++; }
-            if (searching || dialog.open && !directory) render(true);
+            if (keyword || dialog.open && !directory) render(true);
         })).finally(()=>{
             updatedAt=Date.now();
             directoryTask=null;
-            if (searching || dialog.open && !directory) render(true);
+            if (keyword || dialog.open && !directory) render(true);
         });
         return directoryTask;
     }
@@ -895,6 +895,7 @@
         if (preserve!==true) cancelTrial();
         const scroll = preserve === true ? list.scrollTop : 0;
 
+        const searching=!!keyword;
         const category=!searching && !directory;
         for (const button of groups.children) {
             button.setAttribute('aria-pressed',String(category && button.textContent===activeGroup));
@@ -904,7 +905,6 @@
             button.setAttribute('aria-pressed',String(directory?.source===button.source));
         }
         byId('liveCopyList').hidden=!directory?.source.url || !!directory?.source.id || searching;
-        const keyword=search.value.trim().toLowerCase();
         const visible=searching ? searchAll(keyword) : directory ? directory.items : groupsByName.get(activeGroup) || [];
         let hiddenLinks=0,candidates=0;
         filtered=visible.filter(channel=>{
@@ -956,7 +956,7 @@
         filtered.slice(firstRow,end).forEach(channel => {
             const external = !channel.url && !!channel.page;
             const row = document.createElement(external ? 'a' : 'button');
-            if (directory || searching || channel.custom || channel.playerUrl) row.className='directory-line';
+            if (directory || keyword || channel.custom || channel.playerUrl) row.className='directory-line';
             row.dataset.name = channel.name;
             row.channel = channel;
             row.setAttribute('aria-current', String((selected?.original || selected) === channel));
@@ -1051,15 +1051,16 @@
         rebuildGroups();
         if (dialog.open) render(true);
     });
-    search.oninput = event => {
-        if (event?.isComposing) return;
-        if (search.value.trim()) {
-            if (!searching) {
+    function updateSearch() {
+        const next=search.value.trim().toLowerCase();
+        if (next===keyword) return directoryTask;
+        if (next) {
+            if (!keyword) {
                 searchScroll=list.scrollTop || 0;
-                searching=true;
                 directOnly.checked=false;
                 extra?.searching?.(true);
             }
+            keyword=next;
             const loading=loadDirectories();
             render();
             return loading;
@@ -1067,10 +1068,16 @@
         endSearch();
         render();
         if (searchScroll) renderWindow(searchScroll);
+    }
+    search.oninput = event => {
+        // 拼音还在组字时保留上次结果，输入法给出汉字后即可显示匹配频道。
+        if (event?.isComposing && !/\p{Script=Han}/u.test(event.data ?? search.value)) return;
+        return updateSearch();
     };
-    search.oncompositionend=()=>search.oninput();
+    // 部分浏览器最后一次 input 仍标为组字中，选字结束后不会再发普通 input。
+    search.addEventListener('compositionend',updateSearch);
     directOnly.onchange = () => {
-        if (searching) return render();
+        if (keyword) return render();
         if (directory) directoryDirect=directOnly.checked;
         else {
             siteDirect=directOnly.checked;
