@@ -117,6 +117,21 @@ test('同一资源站的多线路按本集匹配，过滤网页、当前地址�
     assert.deepEqual([...result[0].data.videoInfo.episodeNumbers],[2,1]);
 });
 
+test('同一列表中的 HD 和 4K 支持正片换线，当前地址不作为备用或下一集',async()=>{
+    const {api,tab}=setup();
+    const line=tab.pickBestPlaySource({vod_play_url:'HD$https://test/plain.m3u8#4K$https://test/high.m3u8'});
+    tab.API_SITES={a:{name:'甲'}};
+    tab.fetch=async()=>({ok:true,json:async()=>({episodes:line.episodes,extraLines:line.extraLines,
+        videoInfo:{title:film.title,year:film.year,type:'电影',play_source_index:line.sourceIndex,
+            episodeNumbers:line.episodeNumbers,episodeLabels:line.episodeLabels}})});
+    const movie={...film,kind:'电影',number:0,index:0,count:1,url:'https://test/high.m3u8'};
+    const choices=await api.discover('a',movie,new AbortController().signal);
+    assert.equal(choices.length,1);
+    assert.equal(choices[0].url,'https://test/plain.m3u8');
+    assert.equal(choices[0].data.episodes.length,1);
+    assert.equal(choices[0].data.videoInfo.episodeLabels[0],'源标 HD');
+});
+
 test('首选失效或尺寸虚标时同档回退，不删除仍有效的其他档位', async () => {
     const {api} = setup();
     const entries = [{levels:[full,hd]},{levels:[full]},{levels:[full]}];

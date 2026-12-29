@@ -34,18 +34,36 @@ function pickBestPlaySource(videoDetail) {
     const playNotes = splitPlaySourceList(videoDetail.vod_play_note, true);
 
     // 同一站点经常同时给出网页播放器和 HLS。优先选播放器能直接读取的线路。
-    const candidates = playSources.map((playSource, index) => {
+    let nextIndex=playSources.length;
+    const candidates = playSources.flatMap((playSource, index) => {
         const sourceLabel = [playFroms[index], playNotes[index]].filter(Boolean).join(' ');
         const entries = episodeEntries(playSource);
-        const episodes = entries.map(entry=>entry.url);
-        const direct = episodes.some(url => /\.m3u8(?:[?#]|$)/i.test(url));
-        const hls = direct || /m3u8|hls/i.test(playFroms[index] || '');
-        const score = getExplicitQualityScore(sourceLabel) ||
-            getExplicitQualityScore(playSource.split('#', 1)[0].split('?')[0]);
-        const file = episodes.every(url => /\.(?:mp4|m4v|webm)(?:[?#]|$)/i.test(url));
-        return { episodes, episodeNumbers:entries.map(entry=>entry.number), file,
-            episodeLabels:entries.map(entry=>entry.version), sourceIndex: index, sourceLabel, hls, score };
-    }).filter(source => source.episodes.length);
+        if (!entries.length) return [];
+        function line(parts,sourceIndex,quality='') {
+            const episodes=parts.map(entry=>entry.url);
+            const direct=episodes.some(url=>/\.m3u8(?:[?#]|$)/i.test(url));
+            const hls=direct || /m3u8|hls/i.test(playFroms[index] || '');
+            const file=episodes.every(url=>/\.(?:mp4|m4v|webm)(?:[?#]|$)/i.test(url));
+            const score=quality ? getExplicitQualityScore(quality) : getExplicitQualityScore(sourceLabel) ||
+                getExplicitQualityScore(playSource.split('#',1)[0].split('?')[0]);
+            return {episodes,episodeNumbers:parts.map(entry=>entry.number),file,
+                episodeLabels:parts.map(entry=>quality?'源标 '+quality:entry.version),
+                sourceIndex,sourceLabel:quality?[sourceLabel,quality].filter(Boolean).join(' '):sourceLabel,
+                hls,score:quality && score===2160 && typeof prefer4K==='function' && !prefer4K() ? 0 : score};
+        }
+        // 一些电影把 HD 和 4K 写在同一组。严格限定独立画质名，避免拆散集号、语言和剪辑版。
+        if (entries.length>1 && entries.every(e=>/^(?:SD|HD|FHD|UHD|4K|480P|720P|1080P|2160P)$/i.test(e.version)) &&
+            new Set(entries.map(e=>getExplicitQualityScore(e.version))).size===entries.length) {
+            const seen=new Set(),variants=[];
+            for (const entry of entries) {
+                if (seen.has(entry.url)) continue;
+                seen.add(entry.url);
+                variants.push(line([entry],variants.length?nextIndex++:index,entry.version.toUpperCase()));
+            }
+            return variants;
+        }
+        return [line(entries,index)];
+    });
 
     candidates.sort((a, b) => Number(b.hls) - Number(a.hls) || Number(b.file) - Number(a.file) ||
         b.score - a.score || a.sourceIndex - b.sourceIndex);

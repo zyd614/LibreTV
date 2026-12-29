@@ -24,7 +24,10 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
     function lineDescription(item,entry) {
         const info=entry?.data.videoInfo;
         const version=info?.play_source_name ? {...item,vod_play_from:info.play_source_name,vod_play_note:''} : item;
-        const tags=getQualityTags(version).map(tag=>tag==='4K'?'源标 4K':tag);
+        const quality=info?.episodeLabels?.length===1 && info.episodeLabels[0]?.startsWith('源标 ') ?
+            info.episodeLabels[0] : '';
+        const tags=getQualityTags(version).filter(tag=>!quality || tag!=='4K').map(tag=>tag==='4K'?'源标 4K':tag);
+        if (quality) tags.push(quality);
         const first=entry?.missingFirst ? '缺首集 · 从第 '+info.episodeNumbers[entry.index]+' 集起' : '';
         return [item.type_name==='4K电影'?'电影':item.type_name,item.vod_year,...tags,listingRemarks(item),first]
             .filter(x => x && x!=='0').join(' · ');

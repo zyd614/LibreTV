@@ -33,6 +33,39 @@ test('choose a direct HLS stream over a web player without shifting empty slots'
     assert.equal(selected.episodes[0], 'https://example.org/watch.m3u8?t=100');
 });
 
+test('电影的 HD 和 4K 档是同一部的两条线路，省流量模式保留 HD 且编号稳定',()=>{
+    const ctx=playerContext();
+    const detail={
+        vod_play_from:'hls$$$backup',
+        vod_play_url:'HD$https://test/a.m3u8#4K$https://test/b.m3u8$$$正片$https://test/c.m3u8'
+    };
+    const high=ctx.pickBestPlaySource(detail);
+    assert.deepEqual([...high.episodes],['https://test/b.m3u8']);
+    assert.deepEqual([...high.episodeNumbers],[null]);
+    assert.deepEqual([...high.episodeLabels],['源标 4K']);
+    assert.equal(high.sourceIndex,2);
+    assert.deepEqual(Array.from(high.extraLines,x=>x.sourceIndex),[0,1]);
+    assert.equal(high.extraLines[0].episodeLabels[0],'源标 HD');
+    ctx.navigator={connection:{saveData:true}};
+    const normal=ctx.pickBestPlaySource(detail);
+    assert.equal(normal.sourceIndex,0);
+    assert.deepEqual([...normal.episodes],['https://test/a.m3u8']);
+    assert.equal(normal.extraLines.find(line=>line.sourceIndex===2).episodes[0],high.episodes[0]);
+});
+
+test('只拆分纯画质标签，语言、集数、上下部、重复档位和修复版都保留原有顺序',()=>{
+    const {pickBestPlaySource}=playerContext();
+    for (const labels of [['HD国语','4K粤语'],['第1集','第2集'],['上','下'],['HD','HD'],['高清修复版','4K'],['HD','4K','第3集']]) {
+        const vod_play_url=labels.map((label,i)=>label+'$https://test/'+i+'.m3u8').join('#');
+        const picked=pickBestPlaySource({vod_play_url});
+        assert.equal(picked.extraLines.length,0);
+        assert.equal(picked.episodes.length,labels.length);
+    }
+    const same=pickBestPlaySource({vod_play_url:'HD$https://test/a.m3u8#4K$https://test/a.m3u8'});
+    assert.equal(same.episodes.length,1);
+    assert.equal(same.extraLines.length,0);
+});
+
 test('resolution readout reflects decoded video dimensions', () => {
     const { formatVideoResolution } = playerContext();
     assert.equal(formatVideoResolution(3840, 2160), '4K · 3840×2160');
