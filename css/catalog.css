@@ -63,7 +63,7 @@
 .catalog-poster {
     display:grid;
     position:relative;
-    aspect-ratio:5/7;
+    aspect-ratio:2/3;
     overflow:hidden;
     isolation:isolate;
     border-radius:7px;

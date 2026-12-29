@@ -1,108 +1,227 @@
-// 选片海报来自现有片库的公开影片资料。点击后按片名和年份查询用户启用的源。
+// 首页只读每日片单。点击直接使用当前启用的线路，不重复请求全站搜索。
 window.HomeFilms = (() => {
-    const picks=[
-        ["浪浪山小妖怪", "2025", "於水", "https://www.mdzypic.com/upload/vod/20250807-1/493fb93e6156be9a47d164edf57f2fc6.jpg"],
-        ["F1：狂飙飞车", "2025", "约瑟夫·科辛斯基", "https://ps.ryzypics.com/upload/vod/20250822-1/eef09fefe937e1da5868a7b889c6e927.webp"],
-        ["镖人：风起大漠", "2026", "袁和平", "https://tu.iqiyizyimg.com/upload/vod/20260218-1/d72dbb94dfc70d9f8ca9a4c2987d9cb8.webp"],
-        ["沙丘2", "2024", "丹尼斯·维伦纽瓦", "https://pic3.yzzyimg.online/upload/vod/2024-03-04/17095302911.jpg"],
-        ["飞驰人生3", "2026", "韩寒", "https://www.mdzypic.com/upload/vod/20260218-1/f3947c403496f222b1efd1341b13425c.webp"],
-        ["疯狂动物城2", "2025", "杰拉德·布什、拜伦·霍华德", "https://hongniuzyimage.com/cover/e1df947cd91d0078e88bccc57ac8ad2e.jpg"],
-        ["捕风追影", "2025", "杨子", "https://image.jinyingimg.com/cover/d308e6b721da1a20041166e496f6f789.jpg"],
-        ["你想活出怎样的人生", "2023", "宫崎骏", "https://pic.jegms.com/upload/vod/20240420-7/23c25218fd5ae498c1d2b121d1361175.jpg"],
-        ["罗小黑战记2", "2025", "木头、顾杰", "https://www.mdzypic.com/upload/vod/20250725-1/fa5c33891d13f7f35902706f9ec1a23a.jpg"],
-        ["浪浪人生", "2025", "马林", "https://image.jinyingimg.com/cover/61480825d688cbcde8c23aafedc5c701.jpg"],
-        ["封神第二部：战火西岐", "2025", "乌尔善", "https://tu.iqiyizyimg.com/upload/vod/20250807-1/a5f0fd925fef4e65dded01db947948b5.jpg"],
-        ["头脑特工队2", "2024", "凯尔西·曼", "https://ynztctv.com/upload/vod/20240820-10/2303acd7c89367d6cb825fe81637c8fb.jpg"]
-    ];
     const {element,button}=Library;
     const id=name=>document.getElementById(name);
-    const covers=new Map(picks.map(([title,year,,url])=>[title+'|'+year,url]));
     const sources=()=>TVSettings.active(selectedAPIs);
-    let start=Math.floor((Date.now()+8*3600000)/86400000)%picks.length;
-    let mounted=false,revision=0,refreshTimer,edition=0;
+    const compact=matchMedia('(max-width:630px)');
+    const day=()=>Math.floor((Date.now()+8*3600000)/86400000);
+    const viewKey='libretv:home';
+    const covers=new Map();
+    let mounted=false,revision=0,refreshTimer,request,edition=0,offset=0,showAdded=false;
+    let shelf={picks:[],latest:[],added:[]};
 
+    function load() {
+        if (!request) {
+            request=fetch('/'+id('cinemaDesk').dataset.index,{signal:AbortSignal.timeout(8500)})
+                .then(async r=>{
+                    if (!r.ok) throw Error();
+                    const data=await r.json();
+                    if (!data?.films?.length || !Array.isArray(data.added)) throw Error();
+                    return data;
+                }).catch(error=>{request=null;throw error;});
+        }
+        return request;
+    }
+
+    // 只在推荐中避开同片的不同语言版。实际播放保留原始片名、编号和版本。
+    function selection(data,enabled,seed=day()) {
+        const active=new Set(enabled),seen=new Set(),latest=[],byKey=new Map();
+        for (const [name,year,genre,image,refs,raw] of data.films) {
+            const lines=[];
+            for (const [site,id,type,area,remarks,title] of refs) {
+                if (!active.has(site) || !API_SITES[site] || API_SITES[site].adult) continue;
+                const originalTitle=title || raw || name;
+                lines.push({source_code:site,source_name:API_SITES[site].name,vod_id:id,originalTitle,
+                    vod_name:listingTitle(originalTitle,type),vod_year:year,kind:'电影',type_name:type,
+                    vod_area:area,vod_remarks:remarks,indexed:true});
+            }
+            if (!lines.length) continue;
+            const film={...lines[0],genre,alternatives:lines,vod_pic:Library.web(image)};
+            byKey.set(searchGroupKey(film),film);
+            const key=normalizeSearchTitle(displayName(film)).replace(/(普通话|国语|日语|粤语|英语)版?$/,'');
+            if (seen.has(key)) continue;
+            seen.add(key);
+            latest.push(film);
+        }
+        const added=data.added.map(key=>byKey.get(key)).filter(Boolean);
+        const blocked=new Set([...added.slice(0,6),...latest.slice(0,6)]);
+        const candidates=latest.filter(f=>f.vod_pic && !blocked.has(f));
+        const picks=candidates.length>=12?candidates:latest.slice();
+        // 同一天重返首页保留顺序。每轮走完整个片单再从头开始。
+        for (let i=picks.length-1;i>0;i--) {
+            seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+            const j=seed%(i+1);
+            [picks[i],picks[j]]=[picks[j],picks[i]];
+        }
+        return {picks,latest,added};
+    }
+
+    function resume() {
+        const box=id('homeResume');
+        if (!mounted || !box) return;
+        const history=Library.read('viewingHistory',[]);
+        const record=Array.isArray(history) && history.find(item=>
+            typeof item?.title==='string' && item.title.trim() && /^\/?(?:player|watch)\.html\?/.test(item.url) &&
+            Number.isFinite(item.duration) && Number.isFinite(item.playbackPosition) &&
+            item.playbackPosition>10 && item.playbackPosition<item.duration*.95);
+        box.hidden=!record;
+        if (!record) return box.replaceChildren();
+        const {url,title,episodeIndex,playbackPosition,duration}=record;
+        const index=Number.isInteger(episodeIndex) && episodeIndex>=0?episodeIndex:0;
+        const open=button('',async()=>{
+            open.disabled=true;
+            try { await playFromHistory(url,title,index,playbackPosition,true); }
+            finally { open.disabled=false; }
+        });
+        const label=element('span','继续观看','resume-heading');
+        const name=element('strong',title);
+        const bar=element('progress');
+        bar.max=duration;
+        bar.value=playbackPosition;
+        bar.setAttribute('aria-label','播放进度');
+        const part=record.episodes?.length>1?'第 '+(record.episodeNumber || index+1)+' 集 · ':'';
+        open.append(label,name,bar,element('small',part+formatPlaybackTime(playbackPosition)));
+        open.title='继续观看 '+title+' · '+formatPlaybackTime(playbackPosition);
+        box.replaceChildren(open);
+    }
+
+    function displayName(film) {
+        const name=film.vod_name;
+        return film.vod_year && name.endsWith(film.vod_year) && !/^\d+$/.test(name) ?
+            name.slice(0,-4).trim() || name : name;
+    }
+    function poster(film,ready) {
+        const name=displayName(film);
+        const item=button('',()=>showSourceChoices(film));
+        item.className='pick';
+        const frame=element('span',undefined,'jacket');
+        const title=element('span',name);
+        title.setAttribute('aria-hidden','true');
+        frame.append(title);
+        if (film.vod_pic) {
+            const image=element('img');
+            image.alt='';
+            image.decoding='async';
+            image.referrerPolicy='no-referrer';
+            ready.push(new Promise(resolve=>{
+                image.onload=()=>{frame.classList.add('has-image');resolve();};
+                Library.cover(image,film.vod_pic,undefined,()=>{image.remove();resolve();});
+            }));
+            frame.append(image);
+        }
+        const meta=film.vod_year+' · '+film.genre;
+        item.append(frame,element('strong',name),element('small',meta));
+        item.title=name+' · '+meta;
+        return item;
+    }
+
+    const width=()=>compact.matches?3:4;
     async function draw() {
         const current=++edition;
-        const cards=[],ready=[];
-        const strip=id('posterRun');
-        for (let n=0;n<4;n++) {
-            const [name,year,director,url]=picks[(start+n)%picks.length];
-            const item=button('',()=>{
-                id('searchInput').value=name+' '+year;
-                toggleClearButton();
-                search();
-            });
-            item.className='pick';
-            const frame=element('span',undefined,'jacket');
-            const title=element('span',name);
-            title.setAttribute('aria-hidden','true');
-            const cover=element('img');
-            cover.alt='';
-            cover.decoding='async';
-            cover.referrerPolicy='no-referrer';
-            ready.push(new Promise(resolve=>{
-                cover.onload=()=>{ frame.classList.add('has-image'); resolve(); };
-                Library.cover(cover,url,undefined,resolve);
-            }));
-            frame.append(title,cover);
-            item.append(frame,element('strong',name),element('small',year+'　'+director));
-            item.title=name+' · '+year+' · '+director;
-            cards.push(item);
-        }
-        if (strip.childElementCount) {
-            // 换片时先保留当前画面一小会儿。连续点击只展示最后一组。
+        const strip=id('posterRun'),next=id('nextPicks'),ready=[];
+        const picks=shelf.picks.slice(offset,offset+width());
+        const cards=picks.map(f=>poster(f,ready));
+        next.disabled=shelf.picks.length<=width();
+        next.firstChild.textContent=offset && offset+width()>=shelf.picks.length?'从头看 ':'换一组 ';
+        if (strip.childElementCount && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
             let timer;
-            await Promise.race([Promise.all(ready),new Promise(resolve=>{timer=setTimeout(resolve,420);})]);
+            await Promise.race([Promise.all(ready),new Promise(resolve=>{timer=setTimeout(resolve,360);})]);
             clearTimeout(timer);
             if (current!==edition) return;
         }
         strip.replaceChildren(...cards);
+        strip.setAttribute('aria-busy','false');
     }
 
     function line(film,n) {
         const item=button('',()=>showSourceChoices(film));
-        const title=element('strong',film.vod_name);
-        title.title=film.vod_name;
+        const title=element('strong',displayName(film));
+        title.title=film.vod_name+' · '+film.vod_year;
         item.className='film-index';
         const number=element('span',String(n+1).padStart(2,'0'));
         number.setAttribute('aria-hidden','true');
-        item.append(number,title,element('small',film.genre||film.kind));
+        item.append(number,title,element('small',film.vod_year+' · '+(film.genre||film.kind)));
         return item;
     }
 
-    async function show() {
-        if (mounted || !window.isPasswordVerified() || window.isPasswordRequired()) return;
-        mounted=true;
-        draw();
-        id('nextPicks').onclick=()=>{start=(start+(matchMedia("(max-width:630px)").matches?3:4))%picks.length;draw();};
-        await arrivals();
+    function renderList(added) {
+        showAdded=added;
+        id('latestFilms').setAttribute('aria-pressed',String(!added));
+        id('addedFilms').setAttribute('aria-pressed',String(added));
+        const films=added?shelf.added:shelf.latest;
+        const rows=films.slice(0,6).map((film,n)=>{
+            const li=element('li');
+            li.append(line(film,n));
+            return li;
+        });
+        if (!rows.length) rows.push(element('li',added?'所选来源暂无新收录':'所选来源暂无新片','list-note'));
+        id('arrivalList').replaceChildren(...rows);
     }
-    async function arrivals() {
-        const list=id('arrivalList');
+
+    async function update() {
         const turn=++revision;
+        const strip=id('posterRun');
+        strip.setAttribute('aria-busy','true');
+        let failed=false;
         try {
-            const films=await OpenCatalog.recent(sources(),'电影');
+            const data=await load();
             if (turn!==revision) return;
-            list.replaceChildren(...films.map((film,n)=>{
-                const li=element('li');
-                li.append(line(film,n));
-                return li;
-            }));
-            if (!films.length) throw Error();
+            shelf=selection(data,sources());
         } catch {
             if (turn!==revision) return;
-            const li=element('li');
-            li.append(button('打开片库查找影片',()=>OpenCatalog.open('电影')));
-            list.replaceChildren(li);
+            failed=true;
+            shelf={latest:[],added:[],picks:[]};
         }
+        offset=0;
+        try {
+            const view=JSON.parse(sessionStorage.getItem(viewKey));
+            if (view?.day===day() && shelf.picks[view.offset]?.vod_name===view.first) {
+                offset=view.offset;
+                showAdded=view.added;
+            }
+        } catch { /* 不依赖会话存储 */ }
+        covers.clear();
+        for (const f of shelf.latest) covers.set(f.vod_name+'|'+f.vod_year,f.vod_pic);
+        renderList(showAdded);
+        if (shelf.picks.length) return draw();
+        const box=element('div',undefined,'pick-empty');
+        box.append(element('p',failed?'今日片单暂时无法加载':'所选来源暂时没有推荐电影'),
+            button(failed?'重新加载':'打开电影片库',failed?update:()=>OpenCatalog.open('电影')));
+        id('nextPicks').disabled=true;
+        strip.replaceChildren(box);
+        strip.setAttribute('aria-busy','false');
+    }
+
+    function show() {
+        if (!window.isPasswordVerified() || window.isPasswordRequired()) return;
+        if (mounted) return resume();
+        mounted=true;
+        resume();
+        window.addEventListener('pageshow',resume);
+        window.addEventListener('pagehide',()=>{
+            try {
+                sessionStorage.setItem(viewKey,JSON.stringify({day:day(),offset,added:showAdded,first:shelf.picks[offset]?.vod_name}));
+            } catch { /* 仅在当前页保留选片位置 */ }
+        });
+        window.addEventListener('storage',e=>{if (!e.key || e.key==='viewingHistory') resume();});
+        id('nextPicks').onclick=()=>{
+            offset+=width();
+            if (offset>=shelf.picks.length) offset=0;
+            draw();
+        };
+        compact.addEventListener('change',()=>{if (shelf.picks.length) draw();});
+        id('latestFilms').onclick=()=>renderList(false);
+        id('addedFilms').onclick=()=>renderList(true);
+        return update();
     }
 
     function refresh() {
         if (!mounted) return;
         clearTimeout(refreshTimer);
         revision++;
+        edition++;
         refreshTimer=setTimeout(()=>{
-            arrivals();
+            update();
             const container=id('douban-results');
             if (container.querySelector('.catalog-backup')) {
                 container.setAttribute('aria-busy','true');
@@ -116,10 +235,14 @@ window.HomeFilms = (() => {
         if (!current()) return;
         const kind=doubanMovieTvCurrentSwitch==='movie'?'电影':'剧集';
         let films=[];
-        // 备用片单每页 12 部。仅热门电影需要避开上方的 6 部新片。
-        const skip=kind==='电影' && tag==='热门' ? 6 : 0;
-        const start=Math.floor(offset/doubanPageSize)*12+skip;
-        try { films=await OpenCatalog.recent(sources(),kind,tag,start,12); } catch {}
+        const start=Math.floor(offset/doubanPageSize)*12;
+        try {
+            if (kind==='电影' && tag==='热门') {
+                const active=selection(await load(),sources());
+                const shown=new Set(active.picks.slice(0,width()));
+                films=active.latest.slice(6).filter(f=>!shown.has(f)).slice(start,start+12);
+            } else films=await OpenCatalog.recent(sources(),kind,tag,start,12);
+        } catch {}
         if (!current()) return;
         container.removeAttribute('aria-busy');
         const box=element('div',undefined,'catalog-backup');
@@ -135,5 +258,5 @@ window.HomeFilms = (() => {
         container.classList.remove('title-list');
         container.replaceChildren(box);
     }
-    return {show,refresh,fallback,cover:film=>covers.get(film.vod_name+'|'+film.vod_year)};
+    return {show,refresh,resume,fallback,selection,cover:film=>covers.get(film.vod_name+'|'+film.vod_year)};
 })();

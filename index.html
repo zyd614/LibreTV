@@ -20,9 +20,9 @@
     <link rel="stylesheet" href="css/live.css?v=6327ea1832">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
     <link rel="stylesheet" href="css/features.css?v=f5e3869a13">
-    <link rel="stylesheet" href="css/catalog.css?v=749d94e4c0">
-    <link rel="stylesheet" href="css/home.css?v=1c242b18cd">
-    <link rel="stylesheet" href="css/motion.css?v=7d9e868388">
+    <link rel="stylesheet" href="css/catalog.css?v=c60768bb16">
+    <link rel="stylesheet" href="css/home.css?v=ed5c95885a">
+    <link rel="stylesheet" href="css/motion.css?v=f7b2755241">
     <link rel="stylesheet" href="css/navigation.css?v=0b4f3894b4">
     <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
@@ -237,19 +237,21 @@
             <!-- 豆瓣热门推荐区域: 默认隐藏，现在位于搜索区域下方，调整宽度 -->
             <div id="doubanArea" class="w-full hidden">
                 <div class="mx-auto max-w-screen-xl px-2">
-                    <div id="cinemaDesk">
+                    <div id="homeResume" hidden></div>
+                    <div id="cinemaDesk" data-index="js/home-catalog.json?v=82602b1e2c">
                         <section aria-labelledby="pickTitle">
                             <div class="desk-title">
                                 <h2 id="pickTitle">今日选片</h2>
-                                <button type="button" id="nextPicks">换一组 <span aria-hidden="true">↻</span></button>
+                                <button type="button" id="nextPicks" disabled aria-controls="posterRun">换一组 <span aria-hidden="true">↻</span></button>
                             </div>
-                            <div id="posterRun"></div>
+                            <div id="posterRun" aria-live="polite" aria-busy="true"></div>
                         </section>
-                        <section class="new-arrivals" aria-labelledby="arrivalsTitle">
-                            <div class="desk-title">
-                                <h2 id="arrivalsTitle">片库新片</h2>
+                        <section class="new-arrivals" aria-label="电影更新">
+                            <div class="desk-title" role="group" aria-label="片单排序">
+                                <button type="button" id="latestFilms" aria-pressed="true" aria-controls="arrivalList" title="按影片上映年份排列">近期上映</button>
+                                <button type="button" id="addedFilms" aria-pressed="false" aria-controls="arrivalList" title="按片库新增批次排列">最近收录</button>
                             </div>
-                            <ol id="arrivalList"></ol>
+                            <ol id="arrivalList" aria-live="polite"></ol>
                         </section>
                     </div>
                     <div class="mb-4">
@@ -533,10 +535,10 @@
     <script src="js/config.js?v=f52ad3d7f6"></script>
     <script src="js/proxy-auth.js?v=e40f37108c"></script>
     <script src="js/customer_site.js?v=bd94200cec"></script>
-    <script src="js/library.js?v=c4f21a0bfe"></script>
+    <script src="js/library.js?v=723c2bafa3"></script>
     <script src="js/quality-sources.js?v=263d564b7b"></script>
     <script src="js/feeds.js?v=fe47312734"></script>
-    <script src="js/ui.js?v=f948918593"></script>
+    <script src="js/ui.js?v=bf35990575"></script>
     <script src="js/api.js?v=50628b42ae"></script>
     <script src="js/douban.js?v=d7be9721e3"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
@@ -573,7 +575,7 @@
     <script src="js/drive-library.js?v=ec67070ba8"></script>
     <script src="js/drive-playback.js?v=85621ae3c9"></script>
     <script src="js/catalog.js?v=f760b56625"></script>
-    <script src="js/home.js?v=173417ffdd"></script>
+    <script src="js/home.js?v=4fd1400168"></script>
     <script src="js/live-tools.js?v=7582994517"></script>
     <script src="js/live.js?v=2b63c086af"></script>
     <script src="js/navigation.js?v=afe6fe576f"></script>

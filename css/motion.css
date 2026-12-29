@@ -26,7 +26,7 @@
     .jacket.has-image img,.poster.has-image img { animation:reveal-cover 230ms ease-out; }
     #nextPicks span { transition:transform 300ms var(--ease-in-place); }
     #nextPicks:is(:hover,:focus-visible) span { transform:rotate(90deg); }
-    #arrivalList,#douban-results>.catalog-backup,.search-summary { animation:enter-sheet 235ms var(--ease-in-place); }
+    #arrivalList li,#douban-results>.catalog-backup,.search-summary { animation:enter-sheet 200ms var(--ease-in-place); }
     .history-panel,.settings-panel { transition:transform 240ms var(--ease-in-place),box-shadow 220ms ease-out; }
     #modal:not(.hidden)>div:first-child,#disclaimerModal>div:first-child { animation:enter-sheet 205ms var(--ease-in-place); }
     .choice-row.source-best { animation:reveal-cover 180ms ease-out; }

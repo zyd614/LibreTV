@@ -198,6 +198,7 @@ if (!localStorage.getItem('viewingHistory')) {
     Library.get('history').then(items => {
         if (Array.isArray(items) && !localStorage.getItem('viewingHistory')) {
             Library.save('viewingHistory',items);
+            window.HomeFilms?.resume();
             if (document.querySelector('#historyPanel.show')) loadViewingHistory();
         }
     });

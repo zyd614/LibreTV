@@ -1193,7 +1193,8 @@ function saveToHistory() {
     // 尝试从URL中获取参数
     const urlParams = new URLSearchParams(window.location.search);
     const sourceName = urlParams.get('source') || '';
-    const sourceCode = urlParams.get('source') || '';
+    const sourceCode = urlParams.get('source_code') || sourceName;
+    const meta=currentFilmInfo();
     const id_from_params = urlParams.get('id'); // Get video ID from player URL (passed as 'id')
 
     // 获取当前播放进度
@@ -1219,6 +1220,11 @@ function saveToHistory() {
         directVideoUrl: currentVideoUrl, // Current episode's direct URL
         url: `player.html?url=${encodeURIComponent(currentVideoUrl)}&title=${encodeURIComponent(currentVideoTitle)}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}&id=${encodeURIComponent(id_from_params || '')}&index=${currentEpisodeIndex}&position=${Math.floor(currentPosition || 0)}`,
         episodeIndex: currentEpisodeIndex,
+        episodeNumber:meta.episodeNumbers?.[currentEpisodeIndex],
+        episodeLabel:meta.episodeLabels?.[currentEpisodeIndex],
+        year:meta.year,
+        type:meta.type,
+        kind:mediaKind({source_code:sourceCode,type_name:meta.type,vod_remarks:meta.remarks}),
         sourceName: sourceName,
         vod_id: id_from_params || '', // Store the ID from params as vod_id in history item
         sourceCode: sourceCode,
@@ -1242,7 +1248,15 @@ function saveToHistory() {
         if (existingIndex !== -1) {
             // 存在则更新现有记录的当前集数、时间戳、播放进度和URL等
             const existingItem = history[existingIndex];
+            const sameEpisode=existingItem.episodeNumber && videoInfo.episodeNumber ?
+                existingItem.episodeNumber===videoInfo.episodeNumber : existingItem.episodeIndex===videoInfo.episodeIndex;
             existingItem.episodeIndex = videoInfo.episodeIndex;
+            for (const field of ['episodeNumber','episodeLabel']) {
+                existingItem[field]=videoInfo[field] || (sameEpisode ? existingItem[field] : undefined);
+            }
+            if (videoInfo.year) existingItem.year=videoInfo.year;
+            if (videoInfo.type) existingItem.type=videoInfo.type;
+            if (videoInfo.kind!=='其他') existingItem.kind=videoInfo.kind;
             existingItem.timestamp = videoInfo.timestamp;
             existingItem.sourceName = videoInfo.sourceName; // Should be consistent, but update just in case
             existingItem.sourceCode = videoInfo.sourceCode;
@@ -1253,8 +1267,8 @@ function saveToHistory() {
             existingItem.url = videoInfo.url; // Player link for the current episode
 
             // 更新播放进度信息
-            existingItem.playbackPosition = videoInfo.playbackPosition > 10 ? videoInfo.playbackPosition : (existingItem.playbackPosition || 0);
-            existingItem.duration = videoInfo.duration || existingItem.duration;
+            existingItem.playbackPosition = videoInfo.playbackPosition > 10 ? videoInfo.playbackPosition : (sameEpisode && existingItem.playbackPosition || 0);
+            existingItem.duration = videoInfo.duration || (sameEpisode ? existingItem.duration : 0);
             
             // 更新集数列表（如果新的集数列表与存储的不同，例如集数增加了）
             if (videoInfo.episodes && videoInfo.episodes.length > 0) {
