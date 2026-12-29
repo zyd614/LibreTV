@@ -59,7 +59,8 @@ const OpenCatalog = (() => {
                         const title=listingTitle(name,type);
                         const item={vod_id:id,originalTitle:name,vod_name:title,vod_year:year,kind,type_name:type,vod_sub:alias,
                             vod_area:area,vod_remarks:remarks,source_code:source,source_name:site.name,indexed:true,
-                            searchTitle:normalizeSearchTitle(title),searchAliases:alias?searchAliases(alias):noAliases,
+                            searchTitle:normalizeSearchTitle(title),searchSpelling:searchSpelling(title),
+                            searchAliases:alias?searchAliases(alias):noAliases,
                             genre:'',region:''};
                         if (!regions.has(area)) regions.set(area,regionOf(item));
                         item.region=regions.get(area);
@@ -84,14 +85,14 @@ const OpenCatalog = (() => {
     }
     async function lookup(sources,query) {
         const enabled=new Set(sources);
-        const {keyword:term,year}=titleQuery(query);
+        const {keyword:term,year,kind}=filmQuery(query);
         if (!term) return [];
         const hits=[];
         const {bySource}=await load();
         for (const [source,items] of bySource) {
             if (!enabled.has(source)) continue;
             for (const item of items) {
-                const searchRank=getSearchMatchRank(item,term,year);
+                const searchRank=getSearchMatchRank(item,term,year,kind);
                 if (searchRank>=0) hits.push({...item,searchRank});
             }
         }
@@ -99,7 +100,7 @@ const OpenCatalog = (() => {
     }
     // 指定年份时，只有同名前缀（如语言版或续集）仍需在线查找原片。
     function needsOnline(query,rows) {
-        const {keyword,year}=titleQuery(query);
+        const {keyword,year}=filmQuery(query);
         if (!keyword) return false;
         return !rows.length || (!!year && !rows.some(v=>v.searchRank===SEARCH_RANK.EXACT));
     }
@@ -110,7 +111,7 @@ const OpenCatalog = (() => {
         for (const item of index) {
             const id=key(item),row=fresh.get(id);
             if (!row) rest.push(item);
-            else if (!row.vod_sub && item.vod_sub && row.vod_name===item.vod_name && row.vod_year===item.vod_year)
+            else if (!row.vod_sub && item.vod_sub && row.vod_name===item.vod_name && row.vod_year===item.vod_year && row.kind===item.kind)
                 fresh.set(id,{...row,vod_sub:item.vod_sub});
         }
         return [...fresh.values(),...rest];
@@ -118,11 +119,12 @@ const OpenCatalog = (() => {
 
     function group(items,kind,term,year,type,region='') {
         const map=new Map(),results=[];
-        const {keyword,year:queryYear}=titleQuery(term);
+        const {keyword,year:queryYear,kind:queryKind}=filmQuery(term);
+        if (!keyword && term.trim()) return results;
         for (const v of items) {
             if ((kind!=='全部' && v.kind!==kind) || (year && v.vod_year!==year) ||
                 (type && (v.genre??genreOf(v))!==type) || (region && (v.region??regionOf(v))!==region)) continue;
-            const rank=keyword ? getSearchMatchRank(v,keyword,queryYear) : 0;
+            const rank=keyword ? getSearchMatchRank(v,keyword,queryYear,queryKind) : 0;
             if (rank<0) continue;
             const row=addSearchHit(map,results,v,true);
             row.searchRank=Math.min(row.searchRank??rank,rank);
@@ -147,8 +149,8 @@ const OpenCatalog = (() => {
             if (!online.length) return group(items,kind,text,year,type,region);
             // 各个站点分批返回时，只针对命中的索引条目做去重和实时替换。
             if (query!==text) {
-                const {keyword,year:queryYear}=titleQuery(text);
-                indexHits=keyword ? items.filter(item=>getSearchMatchRank(item,keyword,queryYear)>=0) : items;
+                const {keyword,year:queryYear,kind:queryKind}=filmQuery(text);
+                indexHits=keyword ? items.filter(item=>getSearchMatchRank(item,keyword,queryYear,queryKind)>=0) : items;
                 query=text;
             }
             return group(mergeFilms(indexHits,online),kind,text,year,type,region);
@@ -339,7 +341,7 @@ const OpenCatalog = (() => {
         const form=element('form',undefined,'catalog-query');
         const input=element('input');
         input.type='search';
-        input.placeholder=external?'搜索网盘资源':'片名或别名，可加年份';
+        input.placeholder=external?'搜索网盘资源':'片名或别名，可加年份和分类';
         input.setAttribute('aria-label',external?'网盘搜索':'片库搜索');
         input.value=external?document.getElementById('searchInput').value.trim():initialTerm;
         const submit=element('button',external?'查找':'全站搜');

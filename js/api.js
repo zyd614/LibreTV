@@ -223,7 +223,7 @@ async function handleApiRequest(url, signal) {
                         title: videoDetail.vod_name,
                         cover: videoDetail.vod_pic,
                         desc: videoDetail.vod_content,
-                        type: videoDetail.type_name,
+                        type: listingType(sourceCode,videoDetail),
                         year: videoDetail.vod_year,
                         area: videoDetail.vod_area,
                         director: videoDetail.vod_director,

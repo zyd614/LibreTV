@@ -40,6 +40,29 @@ test('批量片库只保存影片资料和有效来源编号，所有片目均�
     assert.ok(catalog.wsy.length && catalog.maotai.length && catalog.dazhong.length);
 });
 
+test('片库和首页检索统一处理外文别名、分类与年份，语言和不同作品各自分组',async()=>{
+    const {lib}=setup({bfzy:[
+        ['1','长安的荔枝','2025','剧集','国产剧','中国','32集'],
+        ['2','长安的荔枝','2025','电影','喜剧片','中国','HD','The Lychee Road'],
+        ['3','长安的荔枝','2024','电影','剧情片','中国','HD'],
+        ['4','长安的荔枝国语','2025','电影','剧情片','中国','HD'],
+        ['5','长安的荔枝粤语','2025','电影','剧情片','中国','HD']
+    ]});
+    const all=await lib.lookup(['bfzy'],'长安的荔枝');
+    const browse=q=>lib.group(all,'全部',q,'','');
+    assert.equal(browse('').length,5);
+    assert.equal(browse('《》').length,0);
+    const film=all.find(row=>row.vod_id==='2');
+    const newer={...film,kind:'剧集',vod_sub:''};
+    assert.equal(lib.mergeFilms([film],[newer])[0].vod_sub,'');
+    for (const [query,id] of [['The Lychee Road 电影','2'],['长安的荔枝 电视剧 2025','1'],
+        ['长安的荔枝 2024 电影','3'],['长安的荔枝 普通话版','4'],['长安的荔枝 粤语版','5']]) {
+        for (const rows of [browse(query),await lib.lookup(['bfzy'],query)]) {
+            assert.deepEqual(Array.from(rows,r=>r.vod_id),[id],query);
+        }
+    }
+});
+
 test('片库分类与实时搜索一致，保留短剧和动画电影，不再把连续剧当电影',async()=>{
     const {lib,kind}=setup({yzzy:[['1','油站风波','2025','短剧','剧情','大陆','全40集']]});
     assert.equal(kind({source_code:'yzzy',type_name:'剧情',vod_remarks:'全40集'}),'短剧');

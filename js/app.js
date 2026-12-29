@@ -828,7 +828,7 @@ async function search({restoring = false,refresh = false} = {}) {
                         {duration:195,delay:Math.min(i,4)*22,easing:'ease-out',fill:'backwards'});
                 }
             });
-            while (grid.childElementCount > limit) grid.lastElementChild.remove();
+            while (grid.childElementCount > Math.min(limit,results.length)) grid.lastElementChild.remove();
             if (keep && focused.isConnected && document.activeElement!==focused) focused.focus({preventScroll:true});
             if (focusResults && grid.firstElementChild) {
                 focusResults=false;
@@ -855,13 +855,20 @@ async function search({restoring = false,refresh = false} = {}) {
 
     function onPage(items) {
         if (request.signal.aborted) return;
+        let regroup=false;
         for (const item of items) {
             if (filter && banned.some(word => String(item.type_name || '').includes(word))) continue;
-            const identity = JSON.stringify([item.source_code,String(item.vod_id),normalizeSearchTitle(item.vod_name)]);
+            const identity = JSON.stringify([item.source_code,String(item.vod_id)]);
             const previous = seenHits.get(identity);
             if (previous) {
                 // 较晚返回的在线详情补齐索引缺少的封面和集数，不重复显示同一线路。
                 if (previous.item.indexed && !item.indexed) {
+                    // 编号可能被复用。更正年份、片名或分类后不能留在原来的线路组中。
+                    if (searchGroupKey(previous.item)!==searchGroupKey(item)) {
+                        previous.item=item;
+                        regroup=true;
+                        continue;
+                    }
                     const {row}=previous;
                     Object.assign(previous.item,item,{indexed:false});
                     if (row.alternatives[0]===previous.item) Object.assign(row,item,{indexed:false});
@@ -874,6 +881,13 @@ async function search({restoring = false,refresh = false} = {}) {
             const row=addSearchHit(groups, results, item, merge);
             seenHits.set(identity,{row,item});
             dirty = true;
+        }
+        if (regroup) {
+            groups.clear();
+            cards.clear();
+            results.length=0;
+            for (const entry of seenHits.values()) entry.row=addSearchHit(groups,results,entry.item,merge);
+            dirty=true;
         }
         scheduleRender();
     }
@@ -1087,9 +1101,12 @@ async function showDetails(id, vod_name, sourceCode, item = {}, previewData, cat
 
         if (originatingSearch !== activeSearch || (catalog && !catalog.open)) return;
         const kind=mediaKind({type_name:data.videoInfo?.type,source_code:sourceCode,vod_remarks:data.videoInfo?.remarks});
-        if ((item.indexed || preview) && data.episodes?.length &&
+        const expectedKind=item.indexed && item.kind || mediaKind(item);
+        const verifyListing=item.vod_id && data.videoInfo?.title && !API_SITES[sourceCode]?.qualitySource &&
+            expectedKind!=='解说预告';
+        if ((item.indexed || preview || verifyListing) && data.episodes?.length &&
             (!SourceQuality.matches({title:vod_name,year:item.vod_year},item,data.videoInfo || {}) ||
-                (preview && kind!=='其他' && kind!==preview.kind))) {
+                (kind!=='其他' && expectedKind!=='其他' && kind!==expectedKind))) {
             showToast('片源资料已变更，请选择其他线路。','warning');
             data={episodes:[]};
         }

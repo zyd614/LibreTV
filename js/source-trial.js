@@ -214,7 +214,7 @@ const SourceTrial = (() => {
             (!year || String(hit.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]===year) &&
             !/预告|花絮|解说/.test(hit.vod_remarks || '') &&
             SourceQuality.matches({title,year:year||hit.vod_year},hit)
-        ).map(hit=>({...hit,source_code:key,vod_name:listingTitle(hit.vod_name,hit.type_name)}));
+        ).map(hit=>({...hit,source_code:key,type_name:listingType(key,hit),vod_name:listingTitle(hit.vod_name,hit.type_name)}));
     }
 
     async function testSite(site, query, signal, key='candidate', state) {

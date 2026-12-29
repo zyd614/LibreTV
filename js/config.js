@@ -270,6 +270,20 @@ const API_CONFIG = {
 // 优化后的正则表达式模式
 const M3U8_PATTERN = /\$https?:\/\/[^\s$#"'<>\\]+?\.m3u8(?:\?[^\s$#"'<>\\，。；、（）()]*)?/gi;
 
+// 与采集脚本的 listing_type 对齐。只校正已核对过的站点和标签组合。
+function listingType(source,item) {
+    const type=String(item.type_name || '').trim();
+    if (source!=='yinghua' && source!=='lzi') return type;
+    const tags=String(item.vod_class || '').split(/[,，、/]/).map(t=>t.trim());
+    const remarks=String(item.vod_remarks || '').trim();
+    if (source==='yinghua' && type==='国产剧' && remarks==='全集' &&
+        (tags.includes('短剧') || tags.includes('女频恋爱'))) return '短剧';
+    if (source==='lzi' && (type==='海外动漫' || type==='欧美动漫') && remarks==='HD' &&
+        /^[01]$/.test(item.vod_total) && tags.includes('动画') && !tags.includes('短片') &&
+        !/第.+季|特别集|试播集/.test(item.vod_name)) return '动画电影';
+    return type;
+}
+
 // 仅在字符串外把长整型编号转成文本，避免 JSON.parse 先把它舍入。
 function parseCmsJson(text) {
     return JSON.parse(text.replace(/"vod_id"\s*:\s*(-?\d{16,})(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,

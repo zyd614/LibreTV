@@ -46,6 +46,29 @@ test('同片不同年份共用候选列表，重新按年份筛选，刷新和�
     assert.deepEqual(modes,['list','refresh','list']);
 });
 
+test('两级缓存保留短剧和单片动画的判别信息，不能据栏目名推断整站',async()=>{
+    for (const [site,kind,other,raw] of [
+        ['yinghua','短剧','剧集',{type_name:'国产剧',vod_remarks:'全集',vod_class:'短剧,女频恋爱'}],
+        ['lzi','电影','动漫',{type_name:'欧美动漫',vod_remarks:'HD',vod_total:1,vod_class:'动画,喜剧'}]
+    ]) {
+        const row={...raw,vod_name:'海边',vod_id:'1'};
+        const {read}=edge();
+        const listed=await (await read(async()=>({
+            responseHeaders:new Headers({'content-type':'application/json'}),
+            content:JSON.stringify({list:[{...row,vod_play_url:'private-url'}]})
+        }))).json();
+        assert.deepEqual(listed.list,[row]);
+        let calls=0;
+        const {run}=setup(async()=>{calls++;return listed;});
+        assert.equal((await run('海边',{},site)).length,1);
+        assert.equal((await run('海边 '+kind,{},site)).length,1);
+        assert.equal((await run('海边 '+other,{},site)).length,0);
+        assert.equal(calls,1);
+        const plain=setup(async()=>({list:[{...row,vod_class:''}]}));
+        assert.equal((await plain.run('海边 '+other,{},site)).length,1);
+    }
+});
+
 test('共享请求中取消一个调用不会打断另一个，最后一个调用离开后释放请求',async()=>{
     const requests=[];
     const {run}=setup((_,path,h,signal)=>new Promise(resolve=>requests.push({signal,resolve})));

@@ -60,10 +60,24 @@ def movie_listing(title, remarks):
     return not re.search(r'\d+\s*集|全集完结|(?:\s|更新)TC|演唱会|音乐会|巡演|纪录片|写真|AV女优', title + ' ' + remarks, re.I)
 
 
+def listing_type(item, site):
+    # 和 js/config.js 中的 listingType 使用相同条件，保留缺少标签的原始分类。
+    category = clean(item.get('type_name'), 16)
+    remarks = clean(item.get('vod_remarks'), 30)
+    tags = {tag.strip() for tag in re.split(r'[,，、/]', str(item.get('vod_class') or ''))}
+    if site == 'yinghua' and category == '国产剧' and remarks == '全集' and tags & {'短剧', '女频恋爱'}:
+        return '短剧'
+    if (site == 'lzi' and category in ('海外动漫', '欧美动漫') and remarks == 'HD'
+            and str(item.get('vod_total')) in ('0', '1') and '动画' in tags and '短片' not in tags
+            and not re.search(r'第.+季|特别集|试播集', str(item.get('vod_name') or ''))):
+        return '动画电影'
+    return category
+
+
 def extract(item, site):
     if not isinstance(item, dict):
         return
-    category = clean(item.get('type_name'), 16)
+    category = listing_type(item, site)
     title = clean(item.get('vod_name'), 96)
     match = re.fullmatch(r'((?:19|20)\d\d)(?:年|[-/.]\d{1,2}[-/.]\d{1,2})?', clean(item.get('vod_year'), 16))
     year = match[1] if match else ''

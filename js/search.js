@@ -40,28 +40,58 @@ function normalizeSearchTitle(title) {
     return title.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:《》“”‘’"'!?,，。()【】\[\]\-_.]+/g, '');
 }
 
-function titleQuery(raw) {
-    let title=raw.normalize('NFKC').trim();
+function splitYear(title) {
     const match=title.match(/^(.+?)(?:\s+|\s*[\[(【])((?:19|20)\d{2})年?[\])】]?$/);
     let year='';
     if (match && Number(match[2])<=new Date().getFullYear() && normalizeSearchTitle(match[1])) {
         title=match[1].trim();
         year=match[2];
     }
-    title=title.replace(/^[《“"](.+)[》”"]$/,'$1').trim();
+    return {title,year};
+}
+
+function titleQuery(raw) {
+    const parsed=splitYear(raw.normalize('NFKC').trim());
+    const title=parsed.title.replace(/^[《“"](.+)[》”"]$/,'$1').trim();
+    const year=parsed.year;
     return {title,keyword:normalizeSearchTitle(title),year};
+}
+
+// 只放宽查找时的写法。合并影片、切换来源仍核对原片名，国语和粤语不能互换。
+function searchSpelling(text) {
+    const title=normalizeSearchTitle(text);
+    return title.replace(/(国语|普通话|粤语|日语|英语)版?$/,(all,language)=>language==='普通话'?'国语':language)
+        .replace(/第([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(季|部)/g,(_,number,unit)=>{
+            const value=s=>'一二三四五六七八九'.indexOf(s)+1;
+            const [tens,ones]=number.split('十');
+            return '第'+(ones===undefined?value(tens):(tens?value(tens):1)*10+(ones?value(ones):0))+unit;
+        });
+}
+
+function filmQuery(raw) {
+    const text=raw.normalize('NFKC').trim();
+    // 只有用空格单独写在末尾的类别才作为筛选，保留《扯淡电影史》等片名。
+    const suffix=/^(.+?)\s+(电影|电视剧|剧集|动漫|纪录片|纪录|综艺|短剧)$/;
+    const first=splitYear(text);
+    const match=first.title.match(suffix);
+    const query=titleQuery(match?match[1]:text);
+    const kind=match ? ({电视剧:'剧集',纪录片:'纪录'}[match[2]] || match[2]) : '';
+    const keyword=searchSpelling(query.title);
+    const base=query.title.replace(/\s*(?:[(]?(?:国语|普通话|粤语|日语|英语)版?[)]?|第[\d一二三四五六七八九十]{1,3}(?:季|部))$/,'').trim();
+    return {title:base || query.title,keyword,year:first.year || query.year,kind};
 }
 
 function searchAliases(aliases) {
     return typeof aliases==='string' && aliases
-        ? aliases.split(/[/,，、;；|]/).map(normalizeSearchTitle).filter(Boolean) : [];
+        ? aliases.split(/[/,，、;；|]/).map(searchSpelling).filter(Boolean) : [];
 }
 
-function getSearchMatchRank(item, keyword, year='') {
+function getSearchMatchRank(item, keyword, year='', kind='') {
     if (typeof item?.vod_name !== 'string' || !item.vod_name.trim()) return -1;
     if (!keyword || (year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year)) return -1;
 
-    const title = item.indexed && item.searchTitle || normalizeSearchTitle(item.vod_name);
+    if (kind && (item.kind || mediaKind(item))!==kind) return -1;
+    const title = item.indexed && item.searchSpelling || searchSpelling(item.vod_name);
     if (title === keyword) return SEARCH_RANK.EXACT;
     if (item.vod_year && title===keyword+item.vod_year) return SEARCH_RANK.EXACT;
     // 片名中的数字要完整匹配，避免把“飞驰人生2004”当作“飞驰人生2”。
@@ -79,7 +109,7 @@ function getSearchMatchRank(item, keyword, year='') {
     }
     for (const aliases of [item.vod_sub, item.vod_alias]) {
         if (typeof aliases === 'string' && aliases.split(/[/,，、;；|]/).some(alias =>
-            normalizeSearchTitle(alias) === keyword
+            searchSpelling(alias) === keyword
         )) return SEARCH_RANK.ALIAS;
     }
     return -1;
@@ -108,9 +138,9 @@ const SearchPages = (() => {
         const list=data.list.map(item=>{
             if (!item) return null;
             const {vod_id,vod_name,vod_year,vod_sub,vod_alias,vod_pic,vod_area,vod_remarks,
-                vod_play_from,vod_play_note,type_id,type_name,qualityTags}=item;
+                vod_play_from,vod_play_note,type_id,type_name,vod_class,vod_total,qualityTags}=item;
             return {vod_id,vod_name,vod_year,vod_sub,vod_alias,vod_pic,vod_area,vod_remarks,
-                vod_play_from,vod_play_note,type_id,type_name,qualityTags};
+                vod_play_from,vod_play_note,type_id,type_name,vod_class,vod_total,qualityTags};
         });
         const json=JSON.stringify({pagecount:data.pagecount,list});
         if (json.length>32768) return;
@@ -177,7 +207,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
     const started = Date.now();
 
     try {
-        const {title,keyword,year} = titleQuery(query);
+        const {title,keyword,year,kind} = filmQuery(query);
         if (!keyword) return [];
 
         const isCustom = apiId.startsWith('custom_');
@@ -190,7 +220,7 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
             const sourceResults = await window.QualitySources.search(apiId, title, { signal: controller.signal });
             const matchedResults = sourceResults.map(item => ({
                 ...item,
-                searchRank: getSearchMatchRank(item, keyword, year)
+                searchRank: getSearchMatchRank(item, keyword, year,kind)
             })).filter(item => item.searchRank >= 0);
             onPage?.(matchedResults);
             answered = true;
@@ -217,30 +247,32 @@ async function searchByAPIAndKeyWord(apiId, query, { signal, onPage, onStatus, r
             }
 
             const previousCount = results.length;
-            let skippedYear=false;
+            let skippedFilter=false;
             for (const raw of data.list) {
-                const item=raw?.type_name==='4K电影' ? {...raw,vod_name:listingTitle(raw.vod_name,raw.type_name)} : raw;
+                if (!raw) continue;
+                const type_name=listingType(apiId,raw);
+                const item={...raw,type_name,vod_name:listingTitle(raw.vod_name,type_name),source_code:apiId};
                 const searchRank = getSearchMatchRank(item, keyword);
                 if (searchRank < 0) continue;
 
                 const id = String(item.vod_id ?? '');
                 if (!id || seenIds.has(id)) continue;
                 seenIds.add(id);
-                if (year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year) {
-                    skippedYear=true;
+                if ((year && String(item.vod_year||'').match(/(?:19|20)\d{2}/)?.[0]!==year) ||
+                    (kind && mediaKind(item)!==kind)) {
+                    skippedFilter=true;
                     continue;
                 }
                 results.push({
                     ...item,
                     searchRank,
                     source_name: String(site.name || apiId),
-                    source_code: apiId,
                     api_url: isCustom ? baseUrl : undefined
                 });
             }
 
             // 空页、整页不相关或重复返回同一页时，不再请求后续页。
-            if (controller.signal.aborted || (results.length === previousCount && !skippedYear)) break;
+            if (controller.signal.aborted || (results.length === previousCount && !skippedFilter)) break;
             if (results.length>previousCount) onPage?.(results.slice(previousCount));
         }
     } catch (error) {
@@ -275,11 +307,15 @@ function mediaKind(item) {
 }
 
 // 不合并同年同名的电影、剧集和解说。保留各站原始编号。
-function addSearchHit(groups, results, hit, merge) {
+function searchGroupKey(hit) {
     let title = hit.indexed && hit.searchTitle || normalizeSearchTitle(hit.vod_name);
     const year = String(hit.vod_year || '').match(/(?:19|20)\d{2}/)?.[0] || '';
     if (year && title.length>4 && title.endsWith(year) && !/^\d+$/.test(title)) title=title.slice(0,-4);
-    const key = JSON.stringify([title || hit.vod_name, year, hit.indexed && hit.kind || mediaKind(hit)]);
+    return JSON.stringify([title || hit.vod_name, year, hit.indexed && hit.kind || mediaKind(hit)]);
+}
+
+function addSearchHit(groups, results, hit, merge) {
+    const key=searchGroupKey(hit);
     const group = merge && groups.get(key);
     if (group) {
         group.alternatives.push(hit);

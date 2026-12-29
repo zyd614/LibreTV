@@ -78,6 +78,28 @@ test('连续搜索可逐步回到首页，前进复用结果，不重复入栈�
     assert.equal(calls.length,3);
 });
 
+test('同站编号被复用时采用最新信息，避免把剧集塞进电影的线路组',async()=>{
+    for (const first of [true,false]) {
+        const {ctx,el,submit}=page();
+        ctx.createSearchCard=hit=>hit;
+        const indexed={vod_name:'同名',vod_year:'2025',type_name:'剧情片',vod_id:'1',source_code:'bfzy',
+            source_name:'甲',searchRank:0,kind:'电影',indexed:true};
+        const online={vod_id:1,source_code:'bfzy',source_name:'甲',vod_name:'同名',vod_year:'2025',
+            type_name:'国产剧',searchRank:0};
+        const other={...indexed,source_code:'wujin',source_name:'乙'};
+        ctx.searchByAPIAndKeyWord=async (id,q,{onPage})=>{
+            if (first) onPage([indexed,other]);
+            onPage([online]);
+            if (!first) onPage([indexed,other]);
+        };
+        await submit('同名');
+        const rows=el('results').children;
+        assert.equal(rows.length,2);
+        assert.ok(rows.every(row=>row.alternatives.length===1));
+        assert.equal(rows.find(row=>row.source_code==='bfzy').type_name,'国产剧');
+    }
+});
+
 test('直接打开两种分享地址时返回本站首页，不会退到外部网页',async()=>{
     for (const prefix of ['/s=','/?s=']) {
         const {ctx,submit,back,location,entries}=page(prefix+encodeURIComponent('三体 & 2'));

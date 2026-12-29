@@ -35,9 +35,9 @@ function listing(text) {
     const list=[];
     for (const row of data.list) {
         if (!row || row.vod_id==null || typeof row.vod_name!=='string' || !row.vod_name.trim()) continue;
-        const {vod_id,vod_name,vod_year,vod_alias,vod_sub,vod_area,vod_remarks,type_id,type_name,
+        const {vod_id,vod_name,vod_year,vod_alias,vod_sub,vod_area,vod_remarks,type_id,type_name,vod_class,vod_total,
             vod_play_from,vod_play_note,vod_pic,qualityTags}=row;
-        list.push({vod_id,vod_name,vod_year,vod_alias,vod_sub,vod_area,vod_remarks,type_id,type_name,
+        list.push({vod_id,vod_name,vod_year,vod_alias,vod_sub,vod_area,vod_remarks,type_id,type_name,vod_class,vod_total,
             vod_play_from,vod_play_note,vod_pic,qualityTags});
     }
     if (data.list.length && !list.length) return;

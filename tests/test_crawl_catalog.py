@@ -32,6 +32,18 @@ class CatalogTests(unittest.TestCase):
             catalog['save_cards'](path, {'wsy': []}, {})
             self.assertEqual(json.loads(path.read_text('utf8')), {})
 
+    def test_provider_labels_need_supporting_metadata(self):
+        short = dict(movie, type_name='国产剧', vod_class='短剧,女频恋爱,国产', vod_remarks='全集')
+        self.assertEqual(extract(short, 'yinghua')[3:5], ['短剧', '短剧'])
+        self.assertEqual(extract(short, 'bfzy')[3], '剧集')
+        for changes in [dict(vod_class='国产'), dict(vod_remarks='全30集')]:
+            self.assertEqual(extract(dict(short, **changes), 'yinghua')[3], '剧集')
+        film = dict(movie, type_name='海外动漫', vod_class='喜剧,动画', vod_total=0)
+        self.assertEqual(extract(film, 'lzi')[3:5], ['电影', '动画电影'])
+        for changes in [dict(vod_total=10), dict(vod_class='动画,短片'), dict(vod_remarks='全12集'),
+                        dict(vod_name='海边第二季'), dict(vod_total=None)]:
+            self.assertEqual(extract(dict(film, **changes), 'lzi')[3], '动漫')
+
     def test_classification(self):
         for category, remarks, kind in [
             ('香港剧', '完结', '剧集'), ('台剧', '更新', '剧集'),

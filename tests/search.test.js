@@ -37,6 +37,36 @@ test('书名号与年份分开处理，首屏只有其他年份时继续翻页',
     }
 });
 
+test('同名电影和剧集按独立的后缀筛选，先遇到其他版本时继续翻页',async()=>{
+    for (const q of ['长安的荔枝 电影 ２０２５','《长安的荔枝》 2025 电影']) {
+        const row={vod_name:'长安的荔枝',vod_year:2025};
+        const {search,requests}=mockSearch([
+            {pagecount:2,list:[{...row,vod_id:1,type_name:'国产剧'}]},
+            {list:[{...row,vod_id:2,type_name:'喜剧片'},{...row,vod_id:3,type_name:'喜剧片',vod_year:2024}]}
+        ]);
+        assert.deepEqual(Array.from(await search('bfzy',q),v=>v.vod_id),[2]);
+        assert.equal(requests.length,2);
+        for (const request of requests) {
+            const target=new URL(decodeURIComponent(request.split('?')[0].slice('/proxy/'.length)));
+            assert.equal(target.searchParams.get('wd'),'长安的荔枝');
+        }
+    }
+});
+
+test('书名号内的分类词是片名的一部分，季数和语言只在查找时等价',async()=>{
+    for (const [q,yes,no] of [
+        ['《我的 电影》','我的电影','我的'],
+        ['小猪佩奇 第１０季','小猪佩奇第十季','小猪佩奇第十一季'],
+        ['熊出没第二季','熊出没 第2季','熊出没第12季'],
+        ['无间道 普通话版','无间道国语','无间道粤语'],
+        ['无间道（粤语版）','无间道粤语','无间道国语'],
+        ['流浪地球２','流浪地球2','流浪地球2004']
+    ]) {
+        const {search}=mockSearch([{list:[{vod_id:1,vod_name:no},{vod_id:2,vod_name:yes}]}]);
+        assert.deepEqual(Array.from(await search('bfzy',q),v=>v.vod_name),[yes],q);
+    }
+});
+
 test('数字片名和未来年份的片名保持完整',async()=>{
     for (const name of ['2012','银翼杀手 2049','《一九四二》']) {
         const {search}=mockSearch([{list:[{vod_id:1,vod_name:name,vod_year:2009}]}]);
