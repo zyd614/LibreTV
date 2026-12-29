@@ -157,6 +157,42 @@ test('单个汉字立即匹配，目录迟到不按临时拼音刷新，退格�
     assert.ok(ids.liveList.children.some(r=>r.channel===other));
 });
 
+test('按台号检索兼容中文和全角写法，数字不误中清晰度、后台编号或其他台号',()=>{
+    const live=['CCTV-1 央视 (720p)','CCTV-10 科教 (1080p)','CCTV-4K HD (1080p)',
+        '影视台 (1080p) [Not 24/7]','F1 频道','F10 频道','中央一套'].map((name,i)=>({
+        name, url:'https://example.org/'+i+'.m3u8',tvg:'channel1.cn',group:'综合'
+    }));
+    const {select}=channelList('true',{Feeds:{live}});
+    const names=term=>select(term).map(r=>r.channel.name);
+    const first=['CCTV-1 央视 (720p)','中央一套','CCTV-1 综合'];
+    for (const term of ['央视一套','cctv1','ＣＣＴＶ－１','中央电视台第1台','央1','中央一台']) {
+        assert.deepEqual(names(term),first);
+    }
+    const one=names('1');
+    assert.deepEqual(one.slice(0,3),first);
+    assert.ok(one.includes('F1 频道'));
+    assert.ok(one.every(n=>!n.includes('1080p') && !n.includes('10')));
+    assert.ok(!names('F1').includes('F10 频道'));
+    assert.ok(!names('4').includes(live[2].name));
+    assert.ok(!names('7').includes(live[3].name));
+    assert.ok(names('CCTV-4K').includes(live[2].name));
+    assert.deepEqual(names('央视十三套'),['CCTV-13 新闻']);
+    assert.deepEqual(names('央视新闻'),['CCTV-13 新闻']);
+});
+
+test('普通体育台和体育赛事台独立匹配，台名优先于分类，重复播放地址只显示一次',()=>{
+    const url='https://example.org/sport.m3u8';
+    const plus={name:'CCTV-5+ 体育赛事 (1080p)',tvg:'CCTV5Plus.cn@HD',url};
+    const live=[plus,{...plus},{name:'海岛风景',group:'测试台',url:url+'?2'},
+        {name:'本地测试台',url:url+'?3'},{name:'测试台二',url:url+'?4'},{name:'测试台',url:url+'?5'}];
+    const {select}=channelList('true',{Feeds:{live}});
+    const names=term=>select(term).map(r=>r.channel.name);
+    assert.deepEqual(names('央视五套'),['CCTV-5 体育']);
+    assert.deepEqual(names('CCTV-5+'),[plus.name,'CCTV-5+ 体育赛事']);
+    assert.deepEqual(names('央视5＋'),names('cctv 5 plus'));
+    assert.deepEqual(names('测试台'),['测试台','测试台二','本地测试台','海岛风景']);
+});
+
 test('默认只列出可站内播放的频道，取消筛选可查看官方入口', () => {
     const { ids, select, storage } = channelList();
     const direct = select('全部');

@@ -733,7 +733,7 @@
         directOnly.checked=directory ? directoryDirect : siteDirect;
     }
     const topicGroups=['新闻','纪录','体育','电影','音乐','综合'];
-    const cctvCode=c=>c.name.match(/^CCTV[\s-]*(\d+)(?![\dK])/i)?.[1] || c.tvg?.match(/^CCTV(\d+)\./i)?.[1];
+    const cctvCode=c=>c.name.match(/^CCTV[\s-]*(\d+)(?![\dK])/i)?.[1] || c.tvg?.match(/^CCTV(\d+)(?:Plus)?\./i)?.[1];
     function classify(c,source) {
         const tags=new Set((c.group || '').split(/[·;,，、|/]/).map(t=>t.trim()));
         const id=c.tvg || '';
@@ -813,24 +813,70 @@
         });
         return directoryTask;
     }
+    const chineseNumbers='一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七'.split(' ');
+    const compact=text=>text.normalize('NFKC').toLowerCase().replace(/[\s-]+/g,'');
+    function stationNumber(term) {
+        const match=term.match(/^(cctv|央视?|中央(?:电视台)?)?第?(\d+|[一二三四五六七八九十]+)(\+|plus|加)?(台|套|频道)?$/);
+        if (!match) return;
+        const [,prefix,digits,plus,suffix]=match;
+        const code=Number(digits) || chineseNumbers.indexOf(digits)+1;
+        if (code) return {code:String(code),plus:!!plus,exact:!!(prefix || suffix || plus)};
+    }
+    // 频道目录可有上万条。名称只整理一次，不缓存会变动的可播放状态。
+    const searchFields=new WeakMap();
+    function fieldsFor(c) {
+        if (searchFields.has(c)) return searchFields.get(c);
+        const names=[c.name,c.alias].filter(Boolean).map(compact);
+        const named=/^(?:央视|中央|cctv)/.test(names[0]) && stationNumber(names[0]);
+        const code=named?.code || cctvCode(c);
+        const plus=code==='5' && (!!named?.plus || /^cctv5(?:\+|plus)/.test(names[0]) || /^CCTV5Plus\./i.test(c.tvg));
+        // 保留 F1、TVB 81 等真正的台名数字，排除清晰度、播出时段和线路标注。
+        const numbers=[c.name,c.alias].filter(Boolean).join(' ').normalize('NFKC')
+            .replace(/\[[^\]]*\]|\d{3,4}[pi]\b|\d+k\b/gi,' ').match(/\d+/g) || [];
+        const title=plus?'体育赛事':cctv[code-1];
+        if (title) names.push(title,'央视'+title);
+        const fields={names,numbers,code,plus,group:compact(c.group || ''),id:compact(c.tvg || '')};
+        searchFields.set(c,fields);
+        return fields;
+    }
     function searchAll(keyword) {
-        if (keyword==='4k') return groupsByName.get('4K') || [];
-        const found=new Map();
-        if (topicGroups.includes(keyword)) {
-            for (const c of groupsByName.get(keyword) || []) found.set(address(c),c);
+        const term=compact(keyword);
+        if (!term) return [];
+        if (term==='4k') return groupsByName.get('4K') || [];
+        const station=stationNumber(term);
+        const digits=/^\d+$/.test(term);
+        const endsInDigit=/\d$/.test(term);
+        function rank({names,numbers,code,plus,group,id}) {
+            if (station) {
+                if (code===station.code && plus===station.plus) return 0;
+                if (station.exact) return;
+            }
+            if (digits) return numbers.includes(term) ? 1 : undefined;
+            let best;
+            for (const name of names) {
+                if (name===term) return 0;
+                const start=name.indexOf(term);
+                if (start<0 || endsInDigit && /\d/.test(name[start+term.length])) continue;
+                if (start===0) best=1;
+                else best ??= 2;
+            }
+            if (best!==undefined) return best;
+            if (group.includes(term) || (endsInDigit ? id===term || id.startsWith(term+'.') : id.includes(term))) return 3;
         }
-        const number=keyword.match(/^(?:cctv|央视)[\s-]*(\d+)$/)?.[1];
+        const found=new Map();
+        if (topicGroups.includes(term)) {
+            for (const channel of groupsByName.get(term) || []) found.set(address(channel),{channel,rank:3});
+        }
         function include(channel) {
-            const code=cctvCode(channel);
-            if (number ? code!==number : ![channel.name,channel.alias,channel.tvg,channel.group,cctv[code-1]]
-                .some(value=>value?.toLowerCase().includes(keyword))) return;
+            const score=rank(fieldsFor(channel));
+            if (score===undefined) return;
             const key=address(channel);
-            if (!found.has(key)) found.set(key,channel);
+            if (!found.has(key) || score<found.get(key).rank) found.set(key,{channel,rank:score});
         }
         channels.forEach(include);
         custom().forEach(include);
         for (const {items} of resultsBySource.values()) items.forEach(include);
-        return [...found.values()].sort((a,b)=>order(a)-order(b));
+        return [...found.values()].sort((a,b)=>a.rank-b.rank || order(a.channel)-order(b.channel)).map(r=>r.channel);
     }
     function leaveDirectory() {
         endSearch();
@@ -1052,7 +1098,7 @@
         if (dialog.open) render(true);
     });
     function updateSearch() {
-        const next=search.value.trim().toLowerCase();
+        const next=search.value.normalize('NFKC').trim().toLowerCase();
         if (next===keyword) return directoryTask;
         if (next) {
             if (!keyword) {
