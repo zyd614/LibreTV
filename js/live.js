@@ -1,15 +1,5 @@
 // 直播直接连接频道，不经过点播代理或其长时间缓存。
 (() => {
-    const byId = id => document.getElementById(id);
-    const dialog = byId('liveDialog');
-    const video = byId('liveVideo');
-    const list = byId('liveList');
-    const groups = byId('liveGroups');
-    const search = byId('liveSearch');
-    const directOnly = byId('liveDirectOnly');
-    directOnly.checked = true;
-    try { directOnly.checked = localStorage.getItem('liveDirectOnly') !== 'false'; } catch {}
-
     // 官方频道编号来自央视频电视直播页。直连地址只使用已在浏览器播放的 HTTPS 流。
     const satelliteChannels = [
         { name: '湖南卫视', pid: '600002475' },
@@ -237,6 +227,19 @@
         channels.push({ group: '央视', name: 'CCTV-' + number + ' ' + title, url, page: 'https://tv.cctv.com/live/cctv' + path + '/' });
         if (number === 5) channels.push({ group: '央视', name: 'CCTV-5+ 体育赛事', page: 'https://tv.cctv.com/live/cctv5plus/' });
     });
+
+    // 只读巡检在没有 DOM 的环境中复用内置频道和播放器的直播判断。
+    if (typeof document === 'undefined') return { channels, parseLiveManifest, currentWindow, advances };
+
+    const byId = id => document.getElementById(id);
+    const dialog = byId('liveDialog');
+    const video = byId('liveVideo');
+    const list = byId('liveList');
+    const groups = byId('liveGroups');
+    const search = byId('liveSearch');
+    const directOnly = byId('liveDirectOnly');
+    directOnly.checked = true;
+    try { directOnly.checked = localStorage.getItem('liveDirectOnly') !== 'false'; } catch {}
 
     const builtInUrls=new Set(channels.flatMap(c=>[c.url,c.fallback]).filter(Boolean));
     const liveLinks = new Map([
