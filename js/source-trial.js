@@ -169,7 +169,7 @@ const SourceTrial = (() => {
         return score(b)-score(a);
     }
 
-    async function testFilm(hit, signal, candidate, onPlayable, line, onFailure) {
+    async function testFilm(hit, signal, candidate, onPlayable, line, onFailure, onUHD) {
         const key=hit.source_code;
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const kind=hit.indexed && hit.kind || mediaKind(hit);
@@ -189,7 +189,7 @@ const SourceTrial = (() => {
             if (candidate && !Library.web(entry.url)) continue;
             reason='未能试播';
             const actual=await probeDecodedResolution(entry.url,best ? 4500 : 8500,signal,{
-                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer,
+                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer,onUHD,
                 onFailure:code=>{ reason=reasons[code] || '未能试播'; }
             });
             if (signal.aborted) return;

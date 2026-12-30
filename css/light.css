@@ -278,7 +278,7 @@ body #liveDialog { border-radius: 10px; }
 @media (max-width: 630px) {
     .masthead-inner { grid-template-columns: 1fr auto; gap: 10px 8px; padding-block: 10px 14px; }
     .brand { gap: 5px; }
-    .brand svg { width: 29px; }
+    .brand img { width: 29px; }
     .brand > span { font-size: 23px; }
     .site-tools { gap: 15px; }
     .site-tools #openLive { font-size: 14px; }

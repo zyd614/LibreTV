@@ -158,6 +158,12 @@ body.page-bg #passwordModal > div:first-child {
 .admission-form { padding:44px 42px; align-self:center; }
 .admission-form .wordmark { color:var(--ink); font:800 26px/1 Arial,sans-serif; letter-spacing:-1.3px; margin-bottom:32px; }
 .admission-form .wordmark span { color:var(--accent); }
+.admission-form .wordmark img { display:inline-block; vertical-align:top; margin-right:7px; }
+.page-bg [data-install] { color:var(--accent); font-size:14px; }
+.page-bg [data-install]:hover { text-decoration:underline; text-underline-offset:3px; }
+.admission-form [data-install]:not([hidden]) { display:inline-block; padding:14px 0 4px; }
+#settingsPanel [data-install]:not([hidden]) { display:flex; justify-content:space-between; padding:4px 2px 16px; }
+[data-install] span { margin-left:3px; font:18px/1 Arial,sans-serif; }
 #passwordModal .admission-form h2 { color:var(--ink); font-size:18px; margin-bottom:6px; }
 .admission-form > p { font-size:14px; }
 #passwordModal .admission-form #passwordInput { border-radius:3px; border-color:var(--line); background:transparent; }

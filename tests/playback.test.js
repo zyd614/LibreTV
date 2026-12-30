@@ -222,3 +222,14 @@ test('选集和播放页共用实际集号，版本标签不能插入 HTML 或�
     assert.deepEqual([0,1,2,3].map(i=>info.episodeLabel(data,i)),[3,'HD国语','修复版',4]);
     assert.equal(info.episodeLabel({episodeLabels:['<script>']},0),1);
 });
+
+test('同组 TC 和高清版分开显示，默认优先 4K，重复地址优先保留 HD',()=>{
+    const {pickBestPlaySource}=playerContext();
+    const picked=pickBestPlaySource({vod_play_url:
+        'TC$https://test/a.m3u8#HD$https://test/b.m3u8#TCV2$https://test/c.m3u8#4K$https://test/d.m3u8'});
+    assert.deepEqual([...picked.episodes],['https://test/d.m3u8']);
+    assert.deepEqual(Array.from(picked.extraLines,line=>line.episodeLabels[0]),['源标 HD','源标 TC','源标 TCV2']);
+    const same=pickBestPlaySource({vod_play_url:'TC$https://test/a.m3u8#HD$https://test/a.m3u8'});
+    assert.equal(same.episodeLabels[0],'源标 HD');
+    assert.equal(same.extraLines.length,0);
+});

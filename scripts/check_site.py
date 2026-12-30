@@ -27,6 +27,7 @@ PAGES = {
     '/player.html': ('id="playerContainer"', 'id="openQuality"', 'id="openTracks"', 'id="passwordForm"'),
     '/watch.html': ('js/watch.js',),
     '/about.html': ('LibreTV',),
+    '/install.html': ('id="android"', 'id="iphone"', '添加到主屏幕'),
 }
 ASSET = re.compile(r'"((?:js|css|libs)/[\w.-]+\.(?:js|json|css))(\?v=[\w.]+)?"')
 INDEX = {'catalog': 'js/catalog.json', 'shares': 'js/shares.json'}
@@ -135,8 +136,10 @@ def request(site, path):
 
 def check_asset(site, entry):
     name, version = entry
-    data = normalize(request(site, '/' + name + version))
-    source = normalize((ROOT / name).read_bytes())
+    data = request(site, '/' + name + version)
+    source = (ROOT / name).read_bytes()
+    if not name.endswith(('.png', '.apk')):
+        data, source = normalize(data), normalize(source)
     require(data == source, f'{name} 线上文件与提交不一致')
     if name.startswith(('css/', 'js/')) and version:
         digest = hashlib.sha256(source).hexdigest()[:10]
@@ -144,11 +147,20 @@ def check_asset(site, entry):
 
 
 def check_online(site=SITE):
-    assets = {'js/shares.json': '', 'service-worker.js': ''}
+    assets = dict.fromkeys(('js/shares.json', 'service-worker.js', 'manifest.json', 'image/brand.svg',
+                            'image/logo.png', 'image/apple-touch-icon.png', 'image/app-192.png',
+                            'image/favicon.png', 'image/install-qr.svg'), '')
     for path in PAGES:
         file = 'index.html' if path in ('/', SEARCH_PATH) else path[1:]
         expected = (ROOT / file).read_text(encoding='utf-8')
-        check_page(path, request(site, path).decode('utf-8'), expected)
+        actual = request(site, path).decode('utf-8')
+        check_page(path, actual, expected)
+        if path == '/install.html':
+            package = re.search(r'href="/(downloads/LibreTV-[0-9.]+[.]apk)"', expected)
+            require(package and package[0] in actual, '安卓下载链接未更新')
+            digest = hashlib.sha256((ROOT / package[1]).read_bytes()).hexdigest()
+            require(digest in actual, '安装包校验值未更新')
+            assets[package[1]] = ''
         assets.update(references(expected))
     require({'js/catalog.json', 'js/navigation.js', 'js/player.js'} <= assets.keys(), '页面缺少必要资源')
     with ThreadPoolExecutor(max_workers=5) as pool:

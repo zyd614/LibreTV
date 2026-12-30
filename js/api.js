@@ -52,13 +52,19 @@ function pickBestPlaySource(videoDetail) {
                 hls,score:quality && score===2160 && typeof prefer4K==='function' && !prefer4K() ? 0 : score};
         }
         // 一些电影把 HD 和 4K 写在同一组。严格限定独立画质名，避免拆散集号、语言和剪辑版。
-        if (entries.length>1 && entries.every(e=>/^(?:SD|HD|FHD|UHD|4K|480P|720P|1080P|2160P)$/i.test(e.version)) &&
-            new Set(entries.map(e=>getExplicitQualityScore(e.version))).size===entries.length) {
+        const camera=entry=>/^TC(?:V\d+)?$/i.test(entry.version);
+        const versions=entries.filter(e=>!camera(e));
+        if (entries.length>1 && versions.length &&
+            versions.every(e=>/^(?:SD|HD|FHD|UHD|4K|480P|720P|1080P|2160P)$/i.test(e.version)) &&
+            new Set(versions.map(e=>getExplicitQualityScore(e.version))).size===versions.length) {
             const seen=new Set(),variants=[];
-            for (const entry of entries) {
+            // HD、4K 有独立地址时保留 TC 供手选，同址优先使用清晰版标签。
+            for (const entry of [...versions,...entries.filter(camera)]) {
                 if (seen.has(entry.url)) continue;
                 seen.add(entry.url);
-                variants.push(line([entry],variants.length?nextIndex++:index,entry.version.toUpperCase()));
+                const variant=line([entry],variants.length?nextIndex++:index,entry.version.toUpperCase());
+                if (camera(entry)) variant.score=-1;
+                variants.push(variant);
             }
             return variants;
         }

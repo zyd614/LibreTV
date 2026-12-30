@@ -576,16 +576,37 @@ function initPlayer(videoUrl) {
                     }
                     return;
                 }
-                // 已验证的换线位置直接从对应分片起播，不先下载片头。
+                // 续播直接从目标分片开始，不用先拉取片头。切集时重新读取当前地址的进度。
                 const query=new URLSearchParams(location.search);
-                const at=Number(query.get('position'));
-                const startPosition=query.has('quality') && Number.isFinite(at) && at>0 ? at : -1;
-                const hls = new Hls({...hlsConfig,startPosition});
+                const progress=Library.read('videoProgress_'+getVideoId(),null);
+                const startPosition=PlaybackRecovery.startAt(query,progress);
+                const hls = new Hls({...hlsConfig,startPosition,autoStartLoad:startPosition<=0});
                 currentHls = hls;
                 releaseTracks=PlayerTracks.mount(video,hls);
                 releaseQuality = bindVideoQuality(video, hls, 'quality', 'preferredQualityHeight',
-                    new URLSearchParams(location.search).get('quality'));
+                    query.get('quality'));
 
+                if (startPosition>0) {
+                    // 单档清单在准备起播时已有片长。多档流需等选中档位的清单返回后再核对。
+                    const validate=details=>{
+                        if (!details || details.live || !Number.isFinite(details.totalduration)) return startPosition;
+                        return PlaybackRecovery.startAt(query,progress,details.totalduration);
+                    };
+                    hls.once(Hls.Events.MANIFEST_PARSED,()=>{
+                        if (currentHls!==hls) return;
+                        const details=hls.levels[0]?.details;
+                        if (!details) hls.once(Hls.Events.LEVEL_LOADED,(_,data)=>{
+                            if (currentHls!==hls) return;
+                            const valid=validate(data.details);
+                            if (valid===startPosition) return;
+                            hls.config.startPosition=valid;
+                            hls.startLoad(Math.max(0,valid));
+                        });
+                        hls.config.startPosition=validate(details);
+                        hls.startLoad(hls.config.startPosition);
+                        hls.config.autoStartLoad=true;
+                    });
+                }
                 recovery = monitorPlayback(video,hls,url);
                 document.getElementById('recoveryControls').hidden=false;
 
@@ -767,44 +788,23 @@ function initPlayer(videoUrl) {
         loadedVideoUrl=currentVideoUrl;
         WatchTools.attach(art.video);
         videoHasEnded = false; // 视频加载时重置结束标志
-        // 优先使用URL传递的position参数
-        const urlParams = new URLSearchParams(window.location.search);
-        const savedPosition = Number(urlParams.get('position'));
-        const switching = urlParams.has('quality') && urlParams.has('position');
-        if (switching ? savedPosition >= 0 && savedPosition < art.duration :
-            savedPosition > 10 && savedPosition < art.duration - 2) {
-            // 如果URL中有有效的播放位置参数，直接使用它
-            art.currentTime = savedPosition;
-            showPositionRestoreHint(savedPosition);
-        } else {
-            // 否则尝试从本地存储恢复播放进度
-            try {
-                const progressKey = 'videoProgress_' + getVideoId();
-                const progressStr = localStorage.getItem(progressKey);
-                if (!progressStr) {
-                    const initialVideo=art.video;
-                    Library.get(progressKey).then(data=>{
-                        if (data?.position > 10 && art?.video===initialVideo && art.currentTime<3 &&
-                            data.position<art.duration-2 && progressKey==='videoProgress_'+getVideoId()) {
-                            art.currentTime=data.position;
-                            showPositionRestoreHint(data.position);
-                        }
-                    });
+        const query=new URLSearchParams(location.search);
+        const progressKey='videoProgress_'+getVideoId();
+        const progress=Library.read(progressKey,null);
+        const position=PlaybackRecovery.startAt(query,progress,art.duration);
+        if (position>=0) {
+            art.currentTime=position;
+            showPositionRestoreHint(position);
+        } else if (!progress) {
+            const initialVideo=art.video;
+            Library.get(progressKey).then(data=>{
+                if (art?.video!==initialVideo || art.currentTime>=3 || progressKey!=='videoProgress_'+getVideoId()) return;
+                const saved=PlaybackRecovery.startAt(query,data,art.duration);
+                if (saved>10) {
+                    art.currentTime=saved;
+                    showPositionRestoreHint(saved);
                 }
-                if (progressStr && art.duration > 0) {
-                    const progress = JSON.parse(progressStr);
-                    if (
-                        progress &&
-                        typeof progress.position === 'number' &&
-                        progress.position > 10 &&
-                        progress.position < art.duration - 2
-                    ) {
-                        art.currentTime = progress.position;
-                        showPositionRestoreHint(progress.position);
-                    }
-                }
-            } catch (e) {
-            }
+            }).catch(()=>{});
         }
 
         // 设置进度条点击监听

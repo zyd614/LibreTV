@@ -8,9 +8,13 @@
     <title>LibreTV 播放器</title>
 
     <!-- Favicon -->
-    <link rel="icon" href="image/logo.png">
-    <link rel="apple-touch-icon" href="image/logo-black.png">
-    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" sizes="48x48" href="/image/favicon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/image/apple-touch-icon.png">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="LibreTV">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
     <link rel="stylesheet" href="css/utilities.css?v=1ab9e89880">
     <script src="js/version-check.js?v=ef689ba20f"></script>
@@ -198,9 +202,7 @@
             <div class="flex flex-col md:flex-row justify-between items-center">
                 <div class="mb-4 md:mb-0">
                     <div class="flex items-center justify-center md:justify-start">
-                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-                        </svg>
+                        <img src="/image/brand.svg" alt="" class="mr-2" width="26" height="18">
                         <span class="gradient-text font-bold">LibreTV</span>
                     </div>
                     <p class="text-gray-500 text-sm mt-2 text-center md:text-left">© 2025 LibreTV - 自由观影，畅享精彩</p>
@@ -275,19 +277,19 @@
     <script src="js/feeds.js?v=fe47312734"></script>
     <script src="js/password.js?v=eca8c17dcd"></script>
     <script src="js/ui.js?v=bf35990575"></script>
-    <script src="js/api.js?v=50628b42ae"></script>
+    <script src="js/api.js?v=9f36d542d9"></script>
     <script src="js/search.js?v=7c1723f84d"></script>
     <script src="js/film-dialog.js?v=0a2e5d9977"></script>
-    <script src="js/quality.js?v=677c8e4dbd"></script>
+    <script src="js/quality.js?v=d0f00e3215"></script>
     <script src="js/film-info.js?v=a1337b4a2c"></script>
     <script src="js/watch-tools.js?v=e34e6146c8"></script>
     <script src="js/offline.js?v=ab611c190a"></script>
     <script src="js/disc.js?v=2cf62fde12"></script>
     <script src="js/source-quality.js?v=780aecba1d"></script>
-    <script src="js/source-trial.js?v=1cf3b69607"></script>
-    <script src="js/playback-recovery.js?v=8afeb55e19"></script>
+    <script src="js/source-trial.js?v=b362716c0e"></script>
+    <script src="js/playback-recovery.js?v=3b8555efdf"></script>
     <script src="js/player-tracks.js?v=05bbb7aae2"></script>
-    <script src="js/player.js?v=5355fbd4ab"></script>
+    <script src="js/player.js?v=e9da37b1dc"></script>
 
     <script>
         // 创建全局环境变量对象

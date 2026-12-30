@@ -385,3 +385,32 @@ test('离线时首次加载失败，联网后重新请求清单，重复通知�
     await t.tick(40000);
     assert.equal(t.calls.length,1);
 });
+
+test('自动高档卡住 1.4 秒后从当前位置降档，手动档不抢切',async()=>{
+    for (const auto of [true,false]) {
+        const t=setup();
+        t.play();
+        t.hls.loadLevel=1;
+        t.hls.autoLevelEnabled=auto;
+        t.wait();
+        await t.tick(1399);
+        assert.deepEqual(t.calls,[]);
+        await t.tick(1);
+        assert.deepEqual(t.calls,auto?[['start',27]]:[]);
+        assert.equal(t.hls.nextAutoLevel,auto?0:undefined);
+    }
+});
+
+test('普通续播校验存档和实际片长，换线保留精确位置',()=>{
+    const {api}=setup();
+    const saved={position:28,duration:80};
+    const at=(query,duration)=>api.startAt(new URLSearchParams(query),saved,duration);
+    assert.equal(at(''),28);
+    assert.equal(at('',30),-1);
+    assert.equal(at('position=1'),28);
+    assert.equal(at('position=32'),32);
+    assert.equal(at('position=91',80),28);
+    assert.equal(at('position=0&quality=auto'),0);
+    assert.equal(at('position=79&quality=1080',80),79);
+    assert.equal(api.startAt(new URLSearchParams(),{position:9,duration:80}),-1);
+});

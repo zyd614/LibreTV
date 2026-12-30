@@ -4,3 +4,6 @@ libs/disc/*.wasm.js binary
 libs/disc/*.wasm binary
 libs/disc/*.txt text eol=lf
 libs/disc/*.md text eol=lf
+
+# Preserve signed mobile packages byte-for-byte.
+*.apk binary

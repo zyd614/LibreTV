@@ -261,6 +261,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                         if (index!=null) {
                             // 试播时锁定目标档，最终只认可解码出来的宽高。失败则留出自动档的重试时间。
                             tryingUHD=true;
+                            options.onUHD?.();
                             clearTimeout(timer);
                             timer=setTimeout(timeout,Math.max(1,timeoutMs*0.65-(performance.now()-started)));
                             hls.startLevel=index;

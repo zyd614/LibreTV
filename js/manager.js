@@ -77,13 +77,22 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
                 }
             }
             if (best && modal.open && prefer4K() && !isUHD(best.result)) {
-                // 有可播保底后，给更高规格的线路一个短窗口。不要让慢源一直阻塞起播。
-                smart.textContent='寻找 4K…';
-                let timer;
-                const deadline=new Promise(resolve=>{timer=setTimeout(resolve,2500);});
+                // 先等同时试播的线路返回。只有源标或实际清单含 4K 时才给足 2.5 秒。
                 if (!running) scan(ordered(direct.filter(r=>!r.checked)).slice(0,3));
-                if (running) await Promise.race([running,uhdReady,deadline]);
-                clearTimeout(timer);
+                if (running) {
+                    const wait=async ms=>{
+                        let timer;
+                        const deadline=new Promise(resolve=>{timer=setTimeout(resolve,ms);});
+                        try { await Promise.race([running,uhdReady,deadline]); }
+                        finally { clearTimeout(timer); }
+                    };
+                    await wait(450);
+                    if (running && modal.open && !isUHD(best?.result) && direct.some(r=>
+                        r.testing && (r.uhd || getQualityTags(r.item).includes('4K')))) {
+                        smart.textContent='寻找 4K…';
+                        await wait(2050);
+                    }
+                }
             }
             if (best && modal.open) choose(best,true);
         } finally {
@@ -270,6 +279,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
         probe.textContent='试播中…';
         let failure='未能试播';
         state.testing=true;
+        state.uhd=false;
         state.checked=false;
         state.result=undefined;
         try {
@@ -285,7 +295,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
                 state.result=result;
                 describe(probe,result);
                 onPlayable(state);
-            },state.entry,reason=>{ failure=reason; });
+            },state.entry,reason=>{ failure=reason; },()=>{ state.uhd=true; });
             if (signal.aborted) return;
             if (!result) throw new Error('未能试播');
             state.result=result;

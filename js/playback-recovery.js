@@ -1,5 +1,17 @@
 // 点播 HLS 的恢复逻辑。每条播放地址独立计时，切集、手动换源和恢复播放都会取消待选线路。
 const PlaybackRecovery = (() => {
+    // 普通续播跳过过短的进度和片尾。换线保留精确位置，包括从头播放。
+    function startAt(query, progress, duration) {
+        const requested=Number(query.get('position'));
+        const switching=query.has('quality') && query.has('position');
+        const end=duration ?? Infinity;
+        if (Number.isFinite(requested) && (switching ? requested>=0 && requested<end :
+            requested>10 && requested<end-2)) return requested;
+        const saved=progress?.position;
+        const length=duration ?? progress?.duration;
+        return Number.isFinite(saved) && Number.isFinite(length) && saved>10 && saved<length-2 ? saved : -1;
+    }
+
     function watch({video, hls, url, enabled, busy, status, failure, find, switchTo, compatible, offerAuto, startPosition=-1}) {
         const lifetime = new AbortController();
         const {signal} = lifetime;
@@ -14,7 +26,7 @@ const PlaybackRecovery = (() => {
         }
         const locked=()=>hls.levels.length>1 && !hls.autoLevelEnabled &&
             (compatibilityLevel==null || hls.loadLevel!==compatibilityLevel);
-        const at=()=>started ? position : startPosition;
+        const at=()=>started ? position : (hls.config?.startPosition ?? startPosition);
         const needsLoad=()=>video.error || video.readyState<3;
         const suspended=()=>signal.aborted || document.hidden || video.ended || video.seeking ||
             blocked || (started && video.paused && !video.error) || busy();
@@ -109,6 +121,9 @@ const PlaybackRecovery = (() => {
             if (timer!=null || search || failed || suspended()) return;
             if (offline) return waitForNetwork();
             const startup=!started;
+            // 播放中高档遇阻且有可降档位时提前恢复，首播、手动锁档仍使用原等待时间。
+            const canDrop=!startup && hls.autoLevelEnabled && hls.levels.length>1 &&
+                hls.loadLevel>0 && video.readyState<3;
             timer=setTimeout(()=>{
                 timer=undefined;
                 if (suspended()) return;
@@ -125,7 +140,7 @@ const PlaybackRecovery = (() => {
                 }
                 restart(true);
                 arm();
-            },retried ? 7000 : hls.levels.length>1 ? 3000 : startup ? 8000 : 5000);
+            },retried ? 7000 : canDrop ? 1400 : hls.levels.length>1 ? 3000 : startup ? 8000 : 5000);
         }
         function error(_,data) {
             if (!data?.fatal || signal.aborted || search || failed) return;
@@ -296,5 +311,5 @@ const PlaybackRecovery = (() => {
         },job);
         if (!signal.aborted) return winner;
     }
-    return {watch,candidates,preview,unused,compatible,find};
+    return {startAt,watch,candidates,preview,unused,compatible,find};
 })();
