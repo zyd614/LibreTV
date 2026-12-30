@@ -20,8 +20,18 @@ test('主屏幕从首页独立启动，图标实际尺寸与声明一致',()=>{
     }
     for (const name of ['index','about','player','install']) {
         const page=read('/'+name+'.html');
-        assert.match(page,/rel="manifest" href="\/manifest.json"/);
-        assert.match(page,/rel="apple-touch-icon"[^>]*href="\/image\/apple-touch-icon.png"/);
+        assert.match(page,/rel="manifest" href="\/manifest\.json\?v=[a-f0-9]{10}"/);
+        assert.match(page,/rel="apple-touch-icon"[^>]*href="\/image\/apple-touch-icon\.png\?v=[a-f0-9]{10}"/);
+    }
+});
+
+test('浅色图标和主屏幕清单的缓存版本与文件内容一致',()=>{
+    for (const page of ['index.html','about.html','player.html','install.html','manifest.json']) {
+        const icons=read('/'+page).matchAll(/"(\/(?:image\/[\w.-]+\.(?:png|svg)|manifest\.json))\?v=(\w+)"/g);
+        for (const [,path,version] of icons) {
+            const source=path.endsWith('.png')?bytes(path):read(path).replace(/\r\n/g,'\n');
+            assert.equal(version,createHash('sha256').update(source).digest('hex').slice(0,10),page+' '+path);
+        }
     }
 });
 
@@ -52,7 +62,7 @@ test('断网提示只用于网页导航，下载、代理和视频请求直接�
         assert.equal(response.status,503);
         assert.match(await response.text(),/重新连接/);
     }
-    for (const path of ['/downloads/LibreTV-1.0.0.apk','/proxy/example','/video.m3u8','https://other.example/']) {
+    for (const path of ['/downloads/LibreTV-1.0.1.apk','/proxy/example','/video.m3u8','https://other.example/']) {
         assert.equal(visit(path),undefined);
     }
     assert.equal(visit('/','cors'),undefined);
