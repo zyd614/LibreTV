@@ -282,3 +282,25 @@ test('剧集手动换线也不能根据列表下标猜测缺失的集号',()=>{
     assert.equal(find(undefined,[1,2,3]),-1);
     assert.equal(find(2,[2,1,3]),0);
 });
+
+test('跨站补查只剥离片名末尾同年尾标，核对时排除翻拍和其他语言版',async()=>{
+    const {tab,api}=setup();
+    const movie={title:'奇怪的她2014',year:'2014',kind:'电影',count:1,index:0,recovering:true};
+    assert.equal(api.searchTitle(movie),'奇怪的她');
+    for (const title of ['1917','2014','20242014','大赛2024','X22014','奇怪的她2014粤语']) {
+        assert.equal(api.searchTitle({...movie,title}),title);
+    }
+    tab.API_SITES={a:{name:'测试'}};
+    tab.searchByAPIAndKeyWord=async(key,term)=>{
+        assert.equal(term,'奇怪的她');
+        const row={vod_name:term,vod_year:'2014',type_name:'喜剧片'};
+        return [{...row,vod_id:'1',vod_year:'2026'},{...row,vod_id:'2',vod_name:term+'国语'},{...row,vod_id:'3'}];
+    };
+    tab.fetch=async path=>{
+        assert.match(path,/id=3&/);
+        return {ok:true,json:async()=>({episodes:['https://media.example/film.m3u8'],
+            videoInfo:{title:'奇怪的她',year:'2014',type:'喜剧片'}})};
+    };
+    const lines=await api.discover('a',movie,new AbortController().signal);
+    assert.equal(lines[0].hit.vod_id,'3');
+});

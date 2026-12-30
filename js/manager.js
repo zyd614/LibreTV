@@ -56,7 +56,8 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
             const previous=SourceTrial.measured(r.item,r.entry);
             return previous ? (isUHD(previous)?2:0) : Number(getQualityTags(r.item).includes('4K'));
         };
-        return hint(b)-hint(a) || SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0});
+        return hint(b)-hint(a) || SourceTrial.localRank(a.item,a.entry)-SourceTrial.localRank(b.item,b.entry) ||
+            SourceTrial.order({key:a.item.source_code,ms:0},{key:b.item.source_code,ms:0});
     });
     const all=button('全部检测',()=>{
         const remaining=rows.filter(r=>!r.checked);
@@ -217,7 +218,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
                 }
                 const jobs=[];
                 if (indexed) jobs.push(indexed.then(supplement));
-                if (!indexOnly) jobs.push(searchByAPIAndKeyWord(key,lookup.title,{
+                if (!indexOnly) jobs.push(searchByAPIAndKeyWord(key,SourceQuality.searchTitle(lookup),{
                     signal:task,reusePages:true,onStatus:answered=>{ if (!answered) incomplete=true; }
                 }).then(supplement));
                 const results=await Promise.allSettled(jobs);
@@ -267,6 +268,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
     async function check(state,onPlayable,signal) {
         const {item,probe}=state;
         probe.textContent='试播中…';
+        let failure='未能试播';
         state.testing=true;
         state.checked=false;
         state.result=undefined;
@@ -283,12 +285,17 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
                 state.result=result;
                 describe(probe,result);
                 onPlayable(state);
-            },state.entry);
+            },state.entry,reason=>{ failure=reason; });
             if (signal.aborted) return;
             if (!result) throw new Error('未能试播');
             state.result=result;
             describe(probe,state.result);
-        } catch { if (!signal.aborted) probe.textContent='未能试播 · 重试'; }
+        } catch {
+            if (!signal.aborted) {
+                probe.textContent=failure+' · 重试';
+                probe.title='本次检测未通过，点击重新试播';
+            }
+        }
         finally {
             if (!signal.aborted) {
                 state.testing=false;
@@ -361,7 +368,7 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
             progress();
         },signal).then(async()=>{
             if (signal.aborted || !modal.open) return;
-            const need=!expanding && !more.hidden && (lookup || (allowFallback && rows.every(r=>r.checked && !r.result)));
+            const need=!expanding && !more.hidden && (lookup || (allowFallback && direct.length && direct.every(r=>r.checked && !r.result)));
             const keys=need ? backupKeys() : [];
             let extra;
             if (keys.length) {
@@ -384,6 +391,8 @@ function showSourceChoices(film, catalog, onReturn, {findNow=false,allLines=fals
             else if (keys.length) status.textContent='暂未找到通过试播的备用线路，可重试或选择已有片源';
             if (!smart.disabled) smart.textContent=best?.result.data.episodes.length>1 ? '智能选集' : '智能播放';
             const remaining=rows.filter(r=>!r.checked).length;
+            const pending=direct.filter(r=>!r.checked).length;
+            if (!best && pending) status.textContent='已测线路未起播，还有 '+pending+' 条可点「智能播放」继续试播';
             all.textContent=remaining?'检测剩余 '+remaining+' 条':'全部重测';
             all.disabled=expanding;
             running=null;

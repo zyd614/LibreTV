@@ -216,7 +216,8 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                 finish(dimensions);
             }
         };
-        let timer = setTimeout(cancel, timeoutMs);
+        const timeout = () => fail('timeout');
+        let timer = setTimeout(timeout, timeoutMs);
         signal?.addEventListener('abort', cancel, { once: true });
         for (const event of events) video.addEventListener(event, check);
         video.onerror = () => fail(video.error?.code===3 ? 'decode' : 'media');
@@ -261,7 +262,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                             // 试播时锁定目标档，最终只认可解码出来的宽高。失败则留出自动档的重试时间。
                             tryingUHD=true;
                             clearTimeout(timer);
-                            timer=setTimeout(cancel,Math.max(1,timeoutMs*0.65-(performance.now()-started)));
+                            timer=setTimeout(timeout,Math.max(1,timeoutMs*0.65-(performance.now()-started)));
                             hls.startLevel=index;
                             hls.loadLevel=index;
                         }

@@ -84,6 +84,15 @@ const SourceQuality = (() => {
         return [...map.values()].sort((a,b)=>b.width*b.height-a.width*a.height);
     }
 
+    // 有些站将发行年直接拼在片名后。查其它站时去掉相同的年份，结果仍按原名和年份核验。
+    function searchTitle(film) {
+        const date=year(film.year);
+        const title=film.title.trim();
+        if (!date || !title.endsWith(date) || /^\d+$/.test(normalizeSearchTitle(title))) return title;
+        const base=title.slice(0,-4).trim();
+        return base && !/\d$/.test(base) ? base : title;
+    }
+
     // 试播或换源时按编号查询最新地址，预览取首集，换源严格匹配当前集。
     async function discover(key, film, signal, candidate) {
         const site = candidate || API_SITES[key] || getCustomApiInfo(key.slice(7));
@@ -91,10 +100,11 @@ const SourceQuality = (() => {
         let hits = key === film.source && film.id
             ? [{vod_id:film.id, vod_name:film.title, vod_year:film.year}]
             : film.matches?.filter(hit=>hit.source_code===key);
-        if (!hits?.length) hits = await searchByAPIAndKeyWord(key, film.title,
+        if (!hits?.length) hits = await searchByAPIAndKeyWord(key, searchTitle(film),
             {signal,firstPage:film.recovering});
         // 同名影视可能同时有电影版和剧集版。先排除已知类型不符的记录，再取详情。
         const candidates = hits.filter(hit => {
+            if (film.skipId!=null && String(hit.vod_id)===String(film.skipId)) return false;
             if (!matches(film,hit) || /预告|花絮|解说/.test(hit.vod_remarks || '')) return false;
             if (!film.kind || film.kind==='其他') return true;
             const kind=mediaKind(hit);
@@ -206,5 +216,5 @@ const SourceQuality = (() => {
         if (back) next.searchParams.set('returnUrl',back);
         return next.href;
     }
-    return {label, size, matches, episodeIndex, adjacent, compatibleDuration, groups, discover, measure, verify, destination};
+    return {label, size, matches, searchTitle, episodeIndex, adjacent, compatibleDuration, groups, discover, measure, verify, destination};
 })();

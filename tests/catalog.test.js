@@ -347,3 +347,19 @@ test('带版本的片库首次复用浏览器缓存，并发查询共用下载�
     await lookup();
     assert.deepEqual(requests[1],['/js/catalog.json?v=abc123','no-cache']);
 });
+
+test('备用线路只读已加载片库，严格保留年份、类别和语言版本',async()=>{
+    const {lib}=setup({wsy:[
+        ['1','奇怪的她','2014','电影','喜剧片','',''],
+        ['2','奇怪的她2014','2014','电影','喜剧片','',''],
+        ['3','奇怪的她','2015','电影','喜剧片','',''],
+        ['4','奇怪的她','2014','剧集','日剧','',''],
+        ['5','奇怪的她粤语','2014','电影','喜剧片','',''],
+        ['6','奇怪的她','2014','电影','喜剧片','','预告片']
+    ]});
+    const film={title:'奇怪的她2014',year:'2014',kind:'电影'};
+    assert.equal(lib.cachedLines(film).length,0);
+    await lib.lookup(['wsy'],'奇怪的她');
+    assert.deepEqual(Array.from(lib.cachedLines(film),r=>r.vod_id),['1','2']);
+    assert.equal(lib.cachedLines({...film,title:'奇怪的她国语'}).length,0);
+});

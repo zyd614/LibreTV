@@ -37,13 +37,24 @@ const OpenCatalog = (() => {
         const area=raw.match(/^[\u4e00-\u9fff]+/)?.[0]||raw;
         return areaNames.get(area.toLowerCase())??area;
     }
-    let pending,loadedAt=0,stamp='';
+    let pending,loadedAt=0,stamp='',loadedEntries;
+    // 只复用已经加载的片库。打开单片详情或试播失败时不额外下载完整索引。
+    function cachedLines(film) {
+        if (!loadedAt || Date.now()-loadedAt>15*60*1000 || !film?.year) return [];
+        const title=normalizeSearchTitle(film.title);
+        const base=title.endsWith(film.year) && !/^\d+$/.test(title) ? title.slice(0,-4) : title;
+        const dated=/^\d+$/.test(base) ? base : base+film.year;
+        return loadedEntries.filter(item=>item.vod_year===film.year && item.kind===film.kind &&
+            (item.searchTitle===base || item.searchTitle===dated) &&
+            !/预告|花絮|解说|抢先|枪版/.test(item.vod_remarks));
+    }
     async function load() {
         if (loadedAt && Date.now()-loadedAt>15*60*1000) pending=null;
         if (!pending) {
             // 版本随每日索引更新。页面首次打开可复用浏览器缓存，长时间停留则重新验证。
             const cache=!loadedAt && nav.dataset.catalog.includes('?v=') ? 'default' : 'no-cache';
             loadedAt=0;
+            loadedEntries=undefined;
             pending=fetch('/'+nav.dataset.catalog,{signal:AbortSignal.timeout(12000),cache})
             .then(async response=>{
                 if (!response.ok) throw Error('片库加载失败');
@@ -79,6 +90,7 @@ const OpenCatalog = (() => {
                 }
                 const updated=Date.parse(data?._meta?.updated);
                 stamp=updated ? new Date(updated+8*3600000).toISOString().slice(0,16).replace('T',' ') : '';
+                loadedEntries=entries;
                 loadedAt=Date.now();
                 return {entries,bySource};
             }).catch(error=>{ pending=null; throw error; });
@@ -830,5 +842,5 @@ const OpenCatalog = (() => {
         return rows.find(row=>normalizeSearchTitle(row.vod_name)===term) ||
             rows.find(row=>row.kind==='电影' && !/TC|预告/.test(row.vod_remarks)) || rows[0];
     }
-    return {lookup,open,group,cardData,arrange,recent,needsOnline,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
+    return {lookup,cachedLines,open,group,cardData,arrange,recent,needsOnline,catalogView,shareLink,parseShares,dailyShares,shareQuery,shareQuality,shareFacts,mergeFilms,sample};
 })();

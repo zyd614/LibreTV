@@ -238,8 +238,10 @@ const PlaybackRecovery = (() => {
         const site=API_SITES[item.source_code];
         if (!['电影','剧集'].includes(kind) || !item.vod_name || !/^(?:19|20)\d{2}$/.test(item.vod_year) ||
             !site || site.adult || site.isAdult || site.qualitySource || /预告|花絮|解说/.test(item.vod_remarks || '')) return;
-        return {title:item.vod_name,year:item.vod_year,kind,source:item.source_code,
+        const film={title:item.vod_name,year:String(item.vod_year),kind,source:item.source_code,
             index:0,count:1,number:kind==='剧集' ? 1 : undefined};
+        if (typeof OpenCatalog!=='undefined') film.matches=OpenCatalog.cachedLines?.(film);
+        return film;
     }
     function unused(film,options,selected) {
         if (!film) return [];
@@ -270,19 +272,27 @@ const PlaybackRecovery = (() => {
         let winner;
         await Library.pool(keys,2,async key=>{
             const task=AbortSignal.any([job,AbortSignal.timeout(timeout)]);
-            try {
-                const lines=await SourceQuality.discover(key,{...film,recovering:true},task);
-                for (const entry of lines || []) {
-                    if (task.aborted) return;
-                    if (seen.has(entry.url) || !compatible(film,entry)) continue;
-                    seen.add(entry.url);
-                    if (await verify(entry,task,sampleMs) && !task.aborted) {
-                        winner=entry;
-                        pool.abort();
-                        return;
+            // 缓存编号可能已下架。仅对能在线检索的站点补查一次，沿用本轮超时和去重记录。
+            const cached=film.matches?.find(hit=>hit.source_code===key && hit.indexed);
+            const retry=cached && key!==film.source && API_SITES[key] && !API_SITES[key].indexOnly;
+            const attempts=[film];
+            if (retry) attempts.push({...film,matches:[],skipId:cached.vod_id});
+            for (const lookup of attempts) {
+                if (task.aborted) return;
+                try {
+                    const lines=await SourceQuality.discover(key,{...lookup,recovering:true},task);
+                    for (const entry of lines || []) {
+                        if (task.aborted) return;
+                        if (seen.has(entry.url) || !compatible(film,entry)) continue;
+                        seen.add(entry.url);
+                        if (await verify(entry,task,sampleMs) && !task.aborted) {
+                            winner=entry;
+                            pool.abort();
+                            return;
+                        }
                     }
-                }
-            } catch { /* 一条线路无响应时继续检查其他候选 */ }
+                } catch { /* 在原有时间内继续下一候选 */ }
+            }
         },job);
         if (!signal.aborted) return winner;
     }

@@ -104,6 +104,15 @@ const SourceTrial = (() => {
         return highest;
     }
 
+    // 一次失败只推迟本片在本设备上的试播，保留所有手动选项。
+    function localRank(hit,line) {
+        if (measured(hit,line)) return -2;
+        const play=TVSettings.health[hit.source_code]?.play;
+        if (!play || Date.now()-play.at>=week) return 0;
+        if (play.failed?.includes(String(hit.vod_id))) return 1;
+        return play.width && play.height ? -1 : 0;
+    }
+
     function record(key, penalty) {
         if (!key || key.startsWith('custom_') || !Object.hasOwn(API_SITES,key)) return;
         const old = recent.get(key)?.penalty || 0;
@@ -160,7 +169,7 @@ const SourceTrial = (() => {
         return score(b)-score(a);
     }
 
-    async function testFilm(hit, signal, candidate, onPlayable, line) {
+    async function testFilm(hit, signal, candidate, onPlayable, line, onFailure) {
         const key=hit.source_code;
         if (signal.aborted || /预告|花絮|解说/.test(hit.vod_remarks || '')) return;
         const kind=hit.indexed && hit.kind || mediaKind(hit);
@@ -168,20 +177,24 @@ const SourceTrial = (() => {
         const lines=line?[line]:await SourceQuality.discover(key,film,signal,candidate);
         if (signal.aborted) return;
         if (!lines?.length) {
+            onFailure?.('无匹配线路');
             if (!candidate) { remember(hit,null); TVSettings.playback(key,hit.vod_id,null); }
             return;
         }
         // 先返回能播的线路。开启优先 4K 时继续试同站的其他线路。
         const prefer=prefer4K();
-        let best;
+        let best, reason;
         for (const entry of lines.slice(0,3)) {
             if (signal.aborted) return;
             if (candidate && !Library.web(entry.url)) continue;
+            reason='未能试播';
             const actual=await probeDecodedResolution(entry.url,best ? 4500 : 8500,signal,{
-                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer
+                directOnly:true,verify:true,sample:true,crossOrigin:true,prefer4K:prefer,
+                onFailure:code=>{ reason=reasons[code] || '未能试播'; }
             });
             if (signal.aborted) return;
-            if (!actual.playing || !Number.isFinite(actual.duration) || actual.duration<60) continue;
+            if (!actual.playing) continue;
+            if (!Number.isFinite(actual.duration) || actual.duration<60) { reason=reasons.short; continue; }
             const result={...entry,...actual};
             if (!best || compare(result,best)<0) {
                 best=result;
@@ -194,6 +207,7 @@ const SourceTrial = (() => {
             if (!candidate) TVSettings.playback(key,hit.vod_id,best);
             return best;
         }
+        if (!signal.aborted && reason) onFailure?.(reason);
         if (!candidate && !signal.aborted) { remember(hit,null,line); TVSettings.playback(key,hit.vod_id,null); }
     }
 
@@ -283,6 +297,6 @@ const SourceTrial = (() => {
     document.addEventListener?.('DOMContentLoaded',()=>{
         if (window.isPasswordVerified?.() && !window.isPasswordRequired?.()) loadReport();
     });
-    return {observe, order, score, compare, remember, measured, testFilm, titles, check, candidates,
+    return {observe, order, score, compare, remember, measured, localRank, testFilm, titles, check, candidates,
         loadReport, summarize, demoted};
 })();

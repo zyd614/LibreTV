@@ -610,3 +610,84 @@ test('巡检文件丢失或损坏时仍能正常选源',async()=>{
         assert.equal(trial.demoted('jisu'),false);
     }
 });
+
+test('原线路不可用时按缓存编号试播已勾选的目录源，不另发搜索',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,source_code:'bfzy',type_name:'动作片'};
+    const cached={...primary,indexed:true,kind:'电影',vod_id:'59',source_code:'wsy'};
+    tab.OpenCatalog={cachedLines:()=>[cached,{...cached,source_code:'maotai'}]};
+    tab.selectedAPIs=['bfzy','wsy'];
+    const paths=[];
+    tab.searchByAPIAndKeyWord=async()=>{paths.push('search');return [];};
+    tab.fetch=async path=>{
+        paths.push(path);
+        return reply({episodes:path.includes('source=wsy')?['https://media.example/index.m3u8']:[],
+            videoInfo:{title,year:'2025',type:'动作片'}});
+    };
+    tab.probeDecodedResolution=async()=>({...sample,decoded:true});
+    tab.showSourceChoices({...primary,alternatives:[primary]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(paths,['/api/detail?id=123&source=bfzy&allLines=1','/api/detail?id=59&source=wsy&allLines=1']);
+    const [,status,list]=state.content.children;
+    assert.match(status.textContent,/试播通过/);
+    assert.equal(list.children.length,2);
+    list.children[0].children[0].onclick();
+    assert.equal(state.choice[2],'wsy');
+});
+
+test('缓存编号过期时仍能找到普通站的新编号，旧编号不再试播',async()=>{
+    const {tab,state}=choicePage();
+    const primary={...hit,source_code:'bfzy',type_name:'动作片'};
+    const stale={...primary,source_code:'ruyi',vod_id:'9',indexed:true};
+    tab.OpenCatalog={cachedLines:()=>[stale]};
+    let calls=0;
+    tab.searchByAPIAndKeyWord=async()=>{calls++;return [stale,{...stale,vod_id:'10',indexed:false}];};
+    tab.fetch=async path=>reply({episodes:path.includes('id=10&')?['https://media.example/replaced.m3u8']:[],
+        videoInfo:{title,year:'2025',type:'动作片'}});
+    tab.probeDecodedResolution=async()=>({...sample,decoded:true});
+    // 独立馆藏不参与站内试播，也不能阻断已勾选的普通来源补查。
+    tab.showSourceChoices({...primary,alternatives:[primary,{...primary,source_code:'archive'}]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(calls,1);
+    state.content.children[2].children[0].children[0].onclick();
+    assert.equal(state.choice[0],'10');
+});
+
+test('前三条自动试播优先本机近期成功，单片超时不影响同站其他影片和手动选择',async()=>{
+    const {tab,state,trial}=choicePage();
+    const items=['bfzy','ruyi','mdzy','hongniu','huya'].map(source_code=>({...hit,type_name:'剧情片',source_code}));
+    tab.window.TVSettings.playback('bfzy','123',null);
+    tab.window.TVSettings.playback('huya','20',sample);
+    assert.equal(trial.localRank({...items[0],vod_id:'21'}),0);
+    const checked=[];
+    tab.fetch=async path=>{
+        checked.push(new URL(path,'https://example.org').searchParams.get('source'));
+        return reply({episodes:['https://media.example/line.m3u8'],videoInfo:{title,year:2025,type:'剧情片'}});
+    };
+    tab.probeDecodedResolution=async(url,ms,signal,options)=>{options.onFailure('timeout');return {};};
+    tab.showSourceChoices({...items[0],alternatives:items});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(checked,['huya','ruyi','mdzy']);
+    const [,status,list]=state.content.children;
+    assert.equal(list.children.length,5);
+    assert.match(status.textContent,/还有 2 条/);
+    assert.equal(list.children[1].children[1].textContent,'超时 · 重试');
+    list.children[0].children[0].onclick();
+    assert.equal(state.choice[2],'bfzy');
+});
+
+test('真实超时能反馈给试播，关闭弹窗主动取消不记超时',async()=>{
+    const {tab}=page();
+    const errors=[];
+    tab.document.createElement=()=>({
+        addEventListener(){},removeEventListener(){},pause(){},load(){},removeAttribute(){}
+    });
+    const start=(signal,ms)=>tab.probeDecodedResolutionOnce('https://media.example/movie.mp4',
+        ms,false,signal,false,{onFailure:reason=>errors.push(reason)});
+    await start(new AbortController().signal,1);
+    const controller=new AbortController();
+    const pending=start(controller.signal,1000);
+    controller.abort();
+    await pending;
+    assert.deepEqual(errors,['timeout']);
+});
