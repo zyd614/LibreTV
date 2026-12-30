@@ -126,8 +126,8 @@ const WatchTools = (() => {
         if (label==='片尾') {
             video.pause();
             clearVideoProgress();
-            if (autoplayEnabled && currentEpisodeIndex<currentEpisodes.length-1) {
-                next=setTimeout(()=>{ if (video===art?.video && video.paused && wasEpisode===currentEpisodeIndex) playNextEpisode(); },4200);
+            if (autoplayEnabled && adjacentEpisode(1)>=0) {
+                next=setTimeout(()=>{ if (autoplayEnabled && video===art?.video && video.paused && wasEpisode===currentEpisodeIndex) playNextEpisode(); },4200);
             } else video.currentTime=video.duration;
         } else video.currentTime=b;
         undo.onclick=()=>{

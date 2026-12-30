@@ -18,7 +18,7 @@ function setup(overrides={}) {
         recoverMediaError(){ calls.push(['recover']); }
     };
     const ctx=vm.createContext({
-        document,window:{},navigator:{onLine:true},AbortController,AbortSignal,
+        document,window:new EventTarget(),navigator:{onLine:true},AbortController,AbortSignal,
         localStorage:{getItem(){return null;}},performance:{now:()=>now},
         Hls:{Events:{ERROR:'error'},ErrorTypes:{NETWORK_ERROR:'network',MEDIA_ERROR:'media'},
             ErrorDetails:{MANIFEST_INCOMPATIBLE_CODECS_ERROR:'codec'}},
@@ -52,7 +52,11 @@ function setup(overrides={}) {
         await new Promise(resolve=>setImmediate(resolve));
     }
     const error=(type='network',details='fragment',fatal=true)=>onError?.(null,{type,details,fatal});
-    return {ctx,api,watch,video,hls,calls,emit,play,wait,tick,error,document};
+    function online(value) {
+        ctx.navigator.onLine=value;
+        ctx.window.dispatchEvent(new Event(value?'online':'offline'));
+    }
+    return {ctx,api,watch,video,hls,calls,emit,play,wait,tick,error,document,online};
 }
 
 test('清单 404 先重试本源，恢复后没有额外搜索或换源',async()=>{
@@ -261,4 +265,123 @@ test('已有地址即使换站名也不重复试播，跳过重复地址后仍�
     },['known']);
     assert.equal(result.key,'b');
     assert.deepEqual(visited,['b']);
+});
+
+test('断网不耗尽换线次数，联网后只从当前进度重连一次',async()=>{
+    const messages=[];
+    const t=setup({status:text=>messages.push(text)});
+    t.play();
+    t.wait();
+    t.online(false);
+    t.error(); t.error();
+    await t.tick(90000);
+    assert.deepEqual(t.calls,[]);
+    assert.ok(messages.at(-1).includes('断开'));
+    t.online(true);t.online(true);
+    assert.deepEqual(t.calls,[['start',27]]);
+    t.play();
+    await t.tick(90000);
+    assert.equal(messages.at(-1),'');
+    assert.equal(t.calls.length,1);
+});
+
+test('有缓存时瞬时离线不打断播放，暂停和后台时延后重连，销毁后不再接管',async()=>{
+    const t=setup();
+    t.play();t.online(false);t.online(true);
+    assert.deepEqual(t.calls,[]);
+    t.wait();t.online(false);t.video.paused=true;t.emit('pause');t.online(true);
+    await t.tick(30000);
+    assert.deepEqual(t.calls,[]);
+    t.video.paused=false;t.emit('play');
+    assert.deepEqual(t.calls,[['start',27]]);
+    t.play();t.wait();t.online(false);t.document.hidden=true;t.online(true);
+    assert.equal(t.calls.length,1);
+    t.document.hidden=false;t.document.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(t.calls.length,2);
+    t.online(false);t.watch.destroy();t.online(true);
+    await t.tick(30000);
+    assert.equal(t.calls.length,2);
+});
+
+test('离线时取消正在试播的备用源，迟到的结果不会触发换线',async()=>{
+    let signal,finish;
+    const t=setup({find:s=>{signal=s;return new Promise(resolve=>{finish=resolve;});}});
+    t.play();t.wait();await t.tick(12000);
+    t.online(false);
+    assert.equal(signal.aborted,true);
+    finish({key:'late'});
+    await t.tick(20000);
+    assert.deepEqual(t.calls,[['start',27]]);
+    t.online(true);
+    assert.deepEqual(t.calls.at(-1),['start',27]);
+});
+
+test('多档线路连续缓冲三秒才降档，稳定播放二十秒后解除临时限制',async()=>{
+    const t=setup();
+    t.play();t.hls.autoLevelCapping=3;t.wait();
+    await t.tick(2999);
+    assert.equal(t.calls.length,0);
+    await t.tick(1);
+    assert.equal(t.hls.autoLevelCapping,0);
+    t.play();
+    await t.tick(19000);t.emit('timeupdate');
+    assert.equal(t.hls.autoLevelCapping,0);
+    await t.tick(1000);t.emit('timeupdate');
+    assert.equal(t.hls.autoLevelCapping,3);
+    t.wait();await t.tick(3000);
+    t.watch.changeQuality();
+    assert.equal(t.hls.autoLevelCapping,3);
+});
+
+test('锁档后不偷偷换源或降档，明确选择自动后从原位置恢复',async()=>{
+    const offers=[];
+    const t=setup({offerAuto:visible=>offers.push(visible)});
+    t.play();t.hls.autoLevelEnabled=false;
+    Object.defineProperty(t.hls,'loadLevel',{set(n){this.autoLevelEnabled=n===-1;}});
+    t.video.play=async()=>{};
+    t.wait();await t.tick(12000);
+    assert.deepEqual(t.calls,[['start',27],['fail']]);
+    assert.equal(t.hls.nextAutoLevel,undefined);
+    assert.equal(offers.at(-1),true);
+    t.watch.useAuto();
+    assert.equal(offers.at(-1),false);
+    assert.equal(t.hls.autoLevelEnabled,true);
+    assert.equal(t.hls.nextAutoLevel,0);
+    assert.deepEqual(t.calls.at(-1),['start',27]);
+});
+
+test('起播重试沿用目标分片，编码不支持时直接核验其他线路',async()=>{
+    const t=setup({startPosition:123});
+    t.hls.levels=[{},{}];
+    t.error();
+    assert.deepEqual(t.calls,[['start',123]]);
+    t.error('media','codec');
+    await t.tick(1);
+    assert.deepEqual(t.calls.slice(1),[['find',0],['switch','b',0]]);
+});
+
+test('自动尝试 H.264 失败后仍可换源，不误判为用户手动锁档',async()=>{
+    const t=setup({compatible:()=>{
+        t.hls.autoLevelEnabled=false;
+        t.hls.loadLevel=0;
+        return true;
+    }});
+    t.play();
+    t.error('media');
+    t.error('media');
+    await t.tick(1);
+    assert.deepEqual(t.calls,[['recover'],['find',120],['switch','b',27]]);
+});
+
+test('离线时首次加载失败，联网后重新请求清单，重复通知不会再次刷新',async()=>{
+    const t=setup();
+    t.online(false);
+    t.error('network','manifestLoadError');
+    await t.tick(40000);
+    assert.deepEqual(t.calls,[]);
+    t.online(true);t.online(true);
+    assert.deepEqual(t.calls,[['reload','film.m3u8']]);
+    t.play();
+    await t.tick(40000);
+    assert.equal(t.calls.length,1);
 });

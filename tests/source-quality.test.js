@@ -47,7 +47,8 @@ test('换到集号倒序的线路后仍按正确方向连播，越界停止',()=
     assert.equal(api.adjacent([3,2,1],3,0,1),-1);
     assert.equal(api.adjacent([3,2,1],3,1,-1),2);
     assert.equal(api.adjacent([3,2,1],3,2,-1),-1);
-    assert.equal(api.adjacent([null,2,1],3,1,1),2);
+    assert.equal(api.adjacent([null,2,1],3,1,1),-1);
+    assert.equal(api.adjacent([null,2,1],3,1,-1),2);
     assert.equal(api.adjacent(undefined,1,0,-1),-1);
 });
 
@@ -260,4 +261,24 @@ test('保留 HLS 之外的 MP4 和 WebM 直链，过滤网页并让播放标签�
     const entries=await api.discover('a',{...film,preview:true,allLines:true},new AbortController().signal);
     assert.deepEqual(Array.from(entries,e=>e.data.videoInfo.play_source_name),['m3u8','mp4','webm']);
     assert.deepEqual(Array.from(entries,e=>e.url),['https://test/b.m3u8','https://test/a.mp4?t=1','https://test/c.webm']);
+});
+
+test('自动连播不跳过缺集、重号或花絮，纯无编号清单仍可按顺序切换',()=>{
+    const {api}=setup();
+    for (const list of [[1,3],[1,2,2],[1,1,2],[1,null,3],[null,1,2]]) {
+        assert.equal(api.adjacent(list,list.length,0,1),-1);
+    }
+    assert.equal(api.adjacent([1,null,2],3,0,1),2);
+    assert.equal(api.adjacent([3,1],2,0,-1),-1);
+    assert.equal(api.adjacent([null,null],2,0,1),1);
+});
+
+test('剧集手动换线也不能根据列表下标猜测缺失的集号',()=>{
+    const {api}=setup();
+    const current={...film,kind:'剧集'};
+    const find=(number,numbers)=>api.episodeIndex({...current,number},
+        {episodes:['a','b','c'],videoInfo:{episodeNumbers:numbers}});
+    assert.equal(find(2,[null,null,null]),-1);
+    assert.equal(find(undefined,[1,2,3]),-1);
+    assert.equal(find(2,[2,1,3]),0);
 });

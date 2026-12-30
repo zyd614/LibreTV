@@ -31,6 +31,8 @@ const SourceQuality = (() => {
         const episodes = data.episodes;
         if (!Array.isArray(episodes) || !episodes.length) return -1;
         const numbers = data.videoInfo?.episodeNumbers || [];
+        // 剧集换线时只认可明确集号，不能假设另一站也按相同顺序排列。
+        if (film.kind==='剧集' && (!film.number || !numbers.includes(film.number))) return -1;
         if (film.count === 1 && episodes.length > 1 && !film.number) return -1;
         if (film.count > 1 && episodes.length === 1 && !numbers[0]) return -1;
         if (numbers.some(n => n > 0)) {
@@ -43,11 +45,14 @@ const SourceQuality = (() => {
         return film.index < episodes.length ? film.index : -1;
     }
 
-    // 换到倒序线路后，“下一集”依然按集号前进。集号不完整时沿用原始顺序。
+    // 有集号时只前进或后退一集，缺集、重号和未标明的花絮留给用户手动选择。
     function adjacent(numbers,count,index,step) {
-        if (numbers?.length===count && numbers.every(n=>Number.isInteger(n) && n>0) && new Set(numbers).size===count) {
-            const order=[...numbers].sort((a,b)=>a-b);
-            return numbers.indexOf(order[order.indexOf(numbers[index])+step]);
+        if (numbers?.some(n=>Number.isInteger(n) && n>0)) {
+            const current=numbers[index];
+            if (numbers.length!==count || !Number.isInteger(current) || current<=0 || current+step<=0 ||
+                numbers.indexOf(current)!==numbers.lastIndexOf(current)) return -1;
+            const next=numbers.indexOf(current+step);
+            return next===numbers.lastIndexOf(current+step) ? next : -1;
         }
         const next=index+step;
         return next>=0 && next<count ? next : -1;

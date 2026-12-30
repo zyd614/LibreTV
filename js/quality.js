@@ -207,6 +207,7 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                 const dimensions = { width: video.videoWidth, height: video.videoHeight, decoded: true };
                 if (options.verify) dimensions.duration = video.duration;
                 if (options.sample) {
+                    if (hls && options.startPosition>0 && video.currentTime<options.startPosition-0.5) return;
                     firstFrame ??= Math.round(performance.now() - started);
                     firstTime ??= video.currentTime;
                     if (video.paused || video.currentTime - firstTime < (options.sampleSeconds || 0.8)) return;
@@ -265,7 +266,8 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
                             hls.loadLevel=index;
                         }
                     }
-                    hls.startLoad();
+                    // 换线时验证续播所在的分片，避免片头能播、续播处却已失效。
+                    hls.startLoad(options.startPosition>0 ? options.startPosition : -1);
                     video.play().catch(() => {});
                 });
                 hls.attachMedia(video);

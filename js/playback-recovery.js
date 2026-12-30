@@ -1,10 +1,21 @@
 // 点播 HLS 的恢复逻辑。每条播放地址独立计时，切集、手动换源和恢复播放都会取消待选线路。
 const PlaybackRecovery = (() => {
-    function watch({video, hls, url, enabled, busy, status, failure, find, switchTo, compatible}) {
+    function watch({video, hls, url, enabled, busy, status, failure, find, switchTo, compatible, offerAuto, startPosition=-1}) {
         const lifetime = new AbortController();
         const {signal} = lifetime;
         let timer, search, started=false, blocked=false, failed=false, retried=false;
         let position=0, duration=0, healthySince, mediaRetries=0, networkRetries=0;
+        let offline=navigator.onLine===false, reconnect=false;
+        let previousCap, compatibilityLevel;
+        function releaseCap() {
+            if (previousCap==null) return;
+            hls.autoLevelCapping=previousCap;
+            previousCap=undefined;
+        }
+        const locked=()=>hls.levels.length>1 && !hls.autoLevelEnabled &&
+            (compatibilityLevel==null || hls.loadLevel!==compatibilityLevel);
+        const at=()=>started ? position : startPosition;
+        const needsLoad=()=>video.error || video.readyState<3;
         const suspended=()=>signal.aborted || document.hidden || video.ended || video.seeking ||
             blocked || (started && video.paused && !video.error) || busy();
         function stop() {
@@ -12,12 +23,14 @@ const PlaybackRecovery = (() => {
             timer=undefined;
             search?.abort();
             search=undefined;
+            offerAuto?.(false);
             status('');
         }
         function resume() {
             stop();
             failed=false;
             started=true;
+            if (!offline) reconnect=false;
             blocked=false;
             retried=false;
             healthySince=performance.now();
@@ -25,15 +38,25 @@ const PlaybackRecovery = (() => {
         }
         function progress() {
             if (video.seeking || video.ended || video.paused || video.readyState<2) return;
-            if (video.currentTime>position && (timer!=null || search || failed)) resume();
+            if (video.currentTime>position && (timer!=null || search || failed || reconnect && !offline)) resume();
             position=video.currentTime;
+            if (!hls.autoLevelEnabled || performance.now()-healthySince>=20000) releaseCap();
             if (performance.now()-healthySince>=30000) mediaRetries=networkRetries=0;
         }
         async function replace(message) {
             if (search || failed || suspended()) return;
             clearTimeout(timer);
             timer=undefined;
-            if (enabled() && navigator.onLine!==false) {
+            if (offline) return waitForNetwork();
+            // 锁定画质的用户可以自行选择改用自动档或手动换线。
+            if (locked()) {
+                failed=true;
+                offerAuto?.(true,true);
+                status('');
+                failure('当前画质无法继续播放，可改用自动画质或切换资源');
+                return;
+            }
+            if (enabled()) {
                 const job=search=new AbortController();
                 status('正在验证同片同集的备用线路…');
                 let entry;
@@ -50,10 +73,41 @@ const PlaybackRecovery = (() => {
             }
             failed=true;
             status('');
-            failure(navigator.onLine===false ? '网络已断开，请联网后重试' : message);
+            failure(message);
+        }
+        function waitForNetwork() {
+            stop();
+            reconnect=true;
+            status('网络已断开，联网后自动继续');
+        }
+        function restart(lower=false) {
+            if (!hls.levels.length) return hls.loadSource(url);
+            if (lower && hls.autoLevelEnabled && hls.levels.length>1) {
+                // 连续稳定播放一段时间再恢复升档，避免每隔一个分片就再次卡住。
+                previousCap ??= hls.autoLevelCapping ?? -1;
+                hls.autoLevelCapping=0;
+                if (!started) hls.startLevel=0;
+                hls.nextAutoLevel=0;
+            }
+            hls.startLoad(at());
+        }
+        function useAuto() {
+            if (signal.aborted || !locked()) return;
+            stop();
+            failed=false;
+            retried=true;
+            hls.loadLevel=-1;
+            failure('');
+            if (offline) return waitForNetwork();
+            status('正在改用自动画质…');
+            if (video.error) hls.recoverMediaError();
+            restart(true);
+            video.play().catch(()=>{});
+            arm();
         }
         function arm() {
             if (timer!=null || search || failed || suspended()) return;
+            if (offline) return waitForNetwork();
             const startup=!started;
             timer=setTimeout(()=>{
                 timer=undefined;
@@ -63,16 +117,19 @@ const PlaybackRecovery = (() => {
                     return;
                 }
                 retried=true;
-                status(startup?'起播较慢，正在重试…':'播放缓冲中，正在恢复…');
-                // 自动模式允许降档，手动指定的档位不在后台改动。
-                if (hls.autoLevelEnabled && hls.levels.length>1) hls.nextAutoLevel=0;
-                if (hls.levels.length) hls.startLoad(startup ? -1 : video.currentTime);
-                else hls.loadSource(url);
+                if (locked()) {
+                    offerAuto?.(true);
+                    status('画质已锁定，正在重试当前档位…');
+                } else {
+                    status(startup?'起播较慢，正在重试…':'播放缓冲中，正在恢复…');
+                }
+                restart(true);
                 arm();
-            },retried ? 7000 : startup ? 8000 : 5000);
+            },retried ? 7000 : hls.levels.length>1 ? 3000 : startup ? 8000 : 5000);
         }
         function error(_,data) {
             if (!data?.fatal || signal.aborted || search || failed) return;
+            if (offline) return waitForNetwork();
             if (data.details===Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
                 replace('设备不支持此视频编码，请切换资源');
                 return;
@@ -80,9 +137,11 @@ const PlaybackRecovery = (() => {
             if (data.type===Hls.ErrorTypes.NETWORK_ERROR && networkRetries++===0) {
                 status('网络请求失败，正在重连…');
                 if (!hls.levels.length || /^manifest/i.test(data.details)) hls.loadSource(url);
-                else hls.startLoad(started ? position : -1);
+                else restart(true);
             } else if (data.type===Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++===0) {
-                status(compatible?.()?'正在换用 H.264 兼容档…':'正在恢复解码…');
+                const changed=compatible?.();
+                if (changed) compatibilityLevel=hls.loadLevel;
+                status(changed?'正在换用 H.264 兼容档…':'正在恢复解码…');
                 hls.recoverMediaError();
             } else {
                 replace('当前线路播放中断，请重试或切换资源');
@@ -104,19 +163,49 @@ const PlaybackRecovery = (() => {
         listen('pause',()=>{ if (!video.error) stop(); });
         // 个别解码器只报告原生错误，仍给 HLS 一次恢复机会。
         listen('error',arm);
-        listen('play',()=>{ blocked=false; failed=false; if (video.readyState<3) arm(); });
+        listen('play',()=>{
+            blocked=false;
+            failed=false;
+            if (reconnect) recheck();
+            else if (video.readyState<3) arm();
+        });
         listen('ended',stop);
         function recheck() {
             stop();
-            if (!suspended() && (video.error || video.readyState<3)) arm();
+            if (suspended()) return;
+            if (failed && locked()) offerAuto?.(true,true);
+            if (!offline && reconnect) {
+                reconnect=false;
+                retried=failed=false;
+                networkRetries=0;
+                status('网络已恢复，正在续播…');
+                restart();
+            }
+            if (needsLoad()) arm();
         }
+        // 不打断尚可播放的缓冲区，也不在离线期间耗尽重试和换源次数。
+        window.addEventListener('offline',()=>{
+            offline=true;
+            if (timer!=null || search || (needsLoad() && !suspended())) waitForNetwork();
+        },{signal});
+        window.addEventListener('online',()=>{
+            if (!offline) return;
+            offline=false;
+            if (reconnect) recheck();
+        },{signal});
         document.addEventListener('visibilitychange',recheck,{signal});
         hls.on(Hls.Events.ERROR,error);
         arm();
         return {
-            recheck,
+            recheck,useAuto,
+            changeQuality(){
+                releaseCap();
+                compatibilityLevel=undefined;
+                failed=retried=false;
+                recheck();
+            },
             blocked(){ blocked=true; stop(); },
-            destroy(){ lifetime.abort(); stop(); hls.off(Hls.Events.ERROR,error); }
+            destroy(){ lifetime.abort(); stop(); releaseCap(); hls.off(Hls.Events.ERROR,error); }
         };
     }
 
