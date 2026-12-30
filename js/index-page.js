@@ -1,3 +1,6 @@
+// 片单和选源功能就绪即可显示，不等待直播与版本检测脚本。
+window.HomeFilms?.showPrepared();
+
 // 页面加载后显示弹窗脚本
 document.addEventListener('DOMContentLoaded', function() {
     // 弹窗显示脚本

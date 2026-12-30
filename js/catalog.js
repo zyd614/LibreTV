@@ -41,8 +41,10 @@ const OpenCatalog = (() => {
     async function load() {
         if (loadedAt && Date.now()-loadedAt>15*60*1000) pending=null;
         if (!pending) {
+            // 版本随每日索引更新。页面首次打开可复用浏览器缓存，长时间停留则重新验证。
+            const cache=!loadedAt && nav.dataset.catalog.includes('?v=') ? 'default' : 'no-cache';
             loadedAt=0;
-            pending=fetch('/'+nav.dataset.catalog,{signal:AbortSignal.timeout(12000),cache:'no-cache'})
+            pending=fetch('/'+nav.dataset.catalog,{signal:AbortSignal.timeout(12000),cache})
             .then(async response=>{
                 if (!response.ok) throw Error('片库加载失败');
                 const data=await response.json();
@@ -289,8 +291,9 @@ const OpenCatalog = (() => {
     function loadCards() {
         if (!nav.dataset.cards) return;
         if (!cardRequest || Date.now()-cardStamp>900000) {
+            const cache=cardStamp ? 'no-cache' : 'default';
             cardStamp=Date.now();
-            cardRequest=fetch('/'+nav.dataset.cards,{signal:AbortSignal.timeout(10000)})
+            cardRequest=fetch('/'+nav.dataset.cards,{signal:AbortSignal.timeout(10000),cache})
                 .then(r=>{ if (!r.ok) throw Error(); return r.json(); })
                 .then(data=>{if (data && typeof data==='object') cardIndex=data;})
                 .catch(()=>{cardRequest=null;});
@@ -375,7 +378,23 @@ const OpenCatalog = (() => {
         const toggle=button('展开',()=>{expanded=!expanded;drawFilters();});
         toggle.className='catalog-expand';
         if (external) {
-            toolbar.append(button('播放文件或直链',()=>DrivePlayback.open()));
+            const play=button('播放文件或直链',async()=>{
+                if (play.getAttribute('aria-busy')==='true') return;
+                play.setAttribute('aria-busy','true');
+                play.textContent='正在加载播放器…';
+                try {
+                    const {tracks,drive,playback}=nav.dataset;
+                    await Promise.all([tracks,drive,playback].map(Library.loadScript));
+                    const dialogs=document.querySelectorAll('dialog[open]');
+                    if (modal.open && dialogs[dialogs.length-1]===modal) DrivePlayback.open();
+                } catch {
+                    if (modal.open) showToast('播放器加载失败，请重试','error');
+                } finally {
+                    play.removeAttribute('aria-busy');
+                    play.textContent='播放文件或直链';
+                }
+            });
+            toolbar.append(play);
             note.textContent='北京时间 06:17 开始更新。画质和提取码见原帖。';
             content.append(form,filters,toolbar,list,more,note);
         } else {

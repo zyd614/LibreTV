@@ -324,3 +324,26 @@ test('卡片按原名、类别和年份匹配，热度、高分都优先保留�
     assert.deepEqual(lib.arrange(rows,'高分好评',index),[classic,related]);
     assert.deepEqual(lib.arrange(rows,'最新',index),[film,classic,series,related]);
 });
+
+test('带版本的片库首次复用浏览器缓存，并发查询共用下载，过期后重新验证',async()=>{
+    let now=1000;
+    const requests=[];
+    const menu={dataset:{catalog:'js/catalog.json?v=abc123'},querySelectorAll:()=>[]};
+    const ctx=vm.createContext({
+        URL,AbortSignal,window:{},document:{querySelector:()=>menu},
+        Date:class extends Date {static now(){return now;}},
+        fetch:async (url,options)=>{
+            requests.push([url,options.cache]);
+            return {ok:true,json:async()=>({ruyi:[['1','测试片','2025','电影','喜剧片']]})};
+        },localStorage:{getItem:key=>key==='viewingHistory'?'[]':null}
+    });
+    for (const script of ['config','library','search','catalog']) vm.runInContext(read(script+'.js'),ctx);
+    const lib=vm.runInContext('OpenCatalog',ctx);
+    const lookup=()=>lib.lookup(['ruyi'],'测试片');
+    const results=await Promise.all([lookup(),lookup()]);
+    assert.ok(results.every(x=>x.length===1));
+    assert.deepEqual(requests,[['/js/catalog.json?v=abc123','default']]);
+    now+=900001;
+    await lookup();
+    assert.deepEqual(requests[1],['/js/catalog.json?v=abc123','no-cache']);
+});

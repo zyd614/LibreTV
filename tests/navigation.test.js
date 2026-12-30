@@ -97,3 +97,16 @@ test('轻点遮罩只返回最上层，内容、拖动、取消和右键不触�
     tap(catalog);
     assert.deepEqual(closed,['sources','modal','catalog']);
 });
+
+test('方向键按网格当前列数移动，末行不足时保留最接近的列',()=>{
+    const {gridStep}=load();
+    for (const columns of [2,3,4,5,6,7]) {
+        assert.equal(gridStep(1,200,columns,'ArrowDown'),1+columns);
+        assert.equal(gridStep(1+columns,200,columns,'ArrowUp'),1);
+        assert.equal(gridStep(columns,200,columns,'ArrowLeft'),-1);
+        assert.equal(gridStep(columns-1,200,columns,'ArrowRight'),-1);
+        assert.equal(gridStep(columns-1,columns+1,columns,'ArrowDown'),columns);
+        assert.equal(gridStep(columns,columns+1,columns,'ArrowDown'),-1);
+        assert.equal(gridStep(0,1,columns,'ArrowRight'),-1);
+    }
+});

@@ -13,6 +13,9 @@ body :is(.catalog-entry,.choice-row,#liveList,.history-item,#episodesList) :focu
 body #results .film-result:focus-visible { outline-offset:4px; }
 #historyList .history-item:focus-within button { opacity:1; }
 .feature-dialog section :focus-visible { scroll-margin-block:80px 10px; }
+@media (orientation:landscape) and (max-height:500px) {
+    .feature-dialog.poster-catalog section .catalog-film:focus-visible { scroll-margin-block:60px 8px; }
+}
 .tv-setting {
     display:flex;
     align-items:center;

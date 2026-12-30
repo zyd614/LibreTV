@@ -93,3 +93,37 @@ test('继续观看把更新后的地址、正确集号和上次进度一起传�
     assert.equal(q.get('index'),'0');
     assert.deepEqual(JSON.parse(storage.get('currentEpisodes')),episodes);
 });
+
+test('只有启用推荐、已验证的普通首页提前加载，初始化和回退共享请求',async()=>{
+    const {page,home,storage}=setup();
+    const calls=[];
+    page.location=new URL('https://example.org/');
+    page.document.getElementById=()=>({dataset:{index:'js/home-catalog.json?v=123'}});
+    page.window.isPasswordRequired=()=>false;
+    page.window.isPasswordVerified=()=>false;
+    page.fetch=async (path,options)=>{
+        calls.push([path,options.priority]);
+        return {ok:true,json:async()=>data};
+    };
+    storage.set('doubanEnabled','true');
+    home.prepare();
+    page.window.isPasswordVerified=()=>true;
+    storage.set('doubanEnabled','false');
+    home.prepare();
+    storage.set('doubanEnabled','true');
+    for (const path of ['/s=abc','/?s=abc','/#live','/#shares','/#library']) {
+        page.location=new URL(path,page.location);
+        home.prepare();
+    }
+    assert.equal(calls.length,0);
+    page.location=new URL('/',page.location);
+    home.prepare();home.prepare();
+    assert.deepEqual(calls,[['/js/home-catalog.json?v=123','high']]);
+    page.recommendationRequest=1;
+    page.doubanMovieTvCurrentSwitch='movie';
+    page.doubanPageSize=10;
+    page.selectedAPIs=Object.keys(catalog);
+    let first=true;
+    await home.fallback(1,{hasAttribute:()=>{const check=first;first=false;return check;}},'热门',0);
+    assert.equal(calls.length,1);
+});

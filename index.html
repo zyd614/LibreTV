@@ -20,10 +20,10 @@
     <link rel="stylesheet" href="css/live.css?v=6327ea1832">
     <link rel="stylesheet" href="css/light.css?v=7543a78b6e">
     <link rel="stylesheet" href="css/features.css?v=f5e3869a13">
-    <link rel="stylesheet" href="css/catalog.css?v=c60768bb16">
+    <link rel="stylesheet" href="css/catalog.css?v=93b97f6e37">
     <link rel="stylesheet" href="css/home.css?v=ed5c95885a">
     <link rel="stylesheet" href="css/motion.css?v=f7b2755241">
-    <link rel="stylesheet" href="css/navigation.css?v=0b4f3894b4">
+    <link rel="stylesheet" href="css/navigation.css?v=828ff8280d">
     <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
 <body class="page-bg text-white">
@@ -225,7 +225,9 @@
     </header>
     <div class="home-shell container mx-auto flex flex-col">
         <div class="flex-1 flex flex-col">
-            <nav class="catalog-links" aria-label="浏览影视资源" data-cards="js/catalog-cards.json?v=1152293f2e" data-catalog="js/catalog.json?v=8dbc261bb0">
+            <nav class="catalog-links" aria-label="浏览影视资源"
+                 data-tracks="js/player-tracks.js?v=05bbb7aae2" data-drive="js/drive-library.js?v=ec67070ba8" data-playback="js/drive-playback.js?v=85621ae3c9"
+                 data-cards="js/catalog-cards.json?v=1152293f2e" data-catalog="js/catalog.json?v=8dbc261bb0">
                 <button type="button" data-shelf="电影">电影</button>
                 <button type="button" data-shelf="剧集">剧集</button>
                 <button type="button" data-shelf="动漫">动漫</button>
@@ -532,23 +534,6 @@
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js?v=f52ad3d7f6"></script>
-    <script src="js/proxy-auth.js?v=e40f37108c"></script>
-    <script src="js/customer_site.js?v=bd94200cec"></script>
-    <script src="js/library.js?v=723c2bafa3"></script>
-    <script src="js/quality-sources.js?v=263d564b7b"></script>
-    <script src="js/feeds.js?v=fe47312734"></script>
-    <script src="js/ui.js?v=bf35990575"></script>
-    <script src="js/api.js?v=50628b42ae"></script>
-    <script src="js/douban.js?v=d7be9721e3"></script>
-    <script src="js/password.js?v=eca8c17dcd"></script>
-    <script src="js/search.js?v=7c1723f84d"></script>
-    <script src="js/film-info.js?v=a1337b4a2c"></script>
-    <script src="js/app.js?v=b8a71ad80e"></script>
-
-    <!-- PWA 注册 -->
-    <script src="js/pwa-register.js?v=3c6a659a71"></script>
-
     <!-- 环境变量注入脚本 -->
     <script>
         // 创建全局环境变量对象
@@ -559,25 +544,35 @@
         window.__ENV__.PASSWORD = "{{PASSWORD}}";
     </script>
 
-    <!-- 版本检测脚本 -->
-    <script src="js/version-check.js?v=ef689ba20f"></script>
-
-    <!-- 添加弹窗和URL搜索参数处理脚本 -->
-    <script src="js/index-page.js?v=7391e4380a"></script>
-    <script src="js/film-dialog.js?v=0a2e5d9977"></script>
-    <script src="js/quality.js?v=c27e64a87d"></script>
-    <script src="js/source-quality.js?v=eb1c2332a4"></script>
-    <script src="js/source-trial.js?v=0b163da42f"></script>
-    <script src="js/playback-recovery.js?v=8ab31bb068"></script>
-    <script src="js/manager.js?v=6abd931f48"></script>
-    <script src="js/recommend.js?v=0bed8d7c16"></script>
-    <script src="js/player-tracks.js?v=05bbb7aae2"></script>
-    <script src="js/drive-library.js?v=ec67070ba8"></script>
-    <script src="js/drive-playback.js?v=85621ae3c9"></script>
-    <script src="js/catalog.js?v=f760b56625"></script>
-    <script src="js/home.js?v=4fd1400168"></script>
-    <script src="js/live-tools.js?v=7582994517"></script>
-    <script src="js/live.js?v=2b63c086af"></script>
-    <script src="js/navigation.js?v=afe6fe576f"></script>
+    <script src="js/config.js?v=f52ad3d7f6"></script>
+    <script src="js/password.js?v=eca8c17dcd"></script>
+    <script src="js/library.js?v=723c2bafa3"></script>
+    <script src="js/home.js?v=a1deb546d4"></script>
+    <script>window.HomeFilms?.prepare();</script>
+    <script defer src="js/proxy-auth.js?v=e40f37108c"></script>
+    <script defer src="js/customer_site.js?v=bd94200cec"></script>
+    <script defer src="js/quality-sources.js?v=263d564b7b"></script>
+    <script defer src="js/feeds.js?v=fe47312734"></script>
+    <script defer src="js/ui.js?v=bf35990575"></script>
+    <script defer src="js/api.js?v=50628b42ae"></script>
+    <script defer src="js/douban.js?v=d7be9721e3"></script>
+    <script defer src="js/search.js?v=7c1723f84d"></script>
+    <script defer src="js/film-info.js?v=a1337b4a2c"></script>
+    <script defer src="js/app.js?v=b8a71ad80e"></script>
+    <script defer src="js/film-dialog.js?v=0a2e5d9977"></script>
+    <script defer src="js/quality.js?v=c27e64a87d"></script>
+    <script defer src="js/source-quality.js?v=eb1c2332a4"></script>
+    <script defer src="js/source-trial.js?v=0b163da42f"></script>
+    <script defer src="js/playback-recovery.js?v=8ab31bb068"></script>
+    <script defer src="js/manager.js?v=6abd931f48"></script>
+    <!-- 片单与选源就绪后初始化首页 -->
+    <script defer src="js/index-page.js?v=1c80830874"></script>
+    <script defer src="js/recommend.js?v=0bed8d7c16"></script>
+    <script defer src="js/catalog.js?v=e7e057704c"></script>
+    <script defer src="js/navigation.js?v=eb2c3b09a9"></script>
+    <script defer fetchpriority="low" src="js/live-tools.js?v=7582994517"></script>
+    <script defer fetchpriority="low" src="js/live.js?v=2b63c086af"></script>
+    <script defer fetchpriority="low" src="js/pwa-register.js?v=3c6a659a71"></script>
+    <script defer fetchpriority="low" src="js/version-check.js?v=ef689ba20f"></script>
 </body>
 </html>

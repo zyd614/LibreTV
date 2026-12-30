@@ -13,6 +13,17 @@ function directionCost(from, to, key) {
     return Math.max(0,forward) + distance*.08 + gap*3 + (gap>0?60:0) + across*.35;
 }
 
+// 片库和搜索结果为等宽网格。最后一行未铺满时停在该行末尾。
+function gridStep(index,count,columns,key) {
+    if (columns<1 || index<0 || index>=count) return -1;
+    const col=index%columns;
+    if (key==='ArrowLeft') return col>0 ? index-1 : -1;
+    if (key==='ArrowRight') return col+1<columns && index+1<count ? index+1 : -1;
+    if (key==='ArrowUp') return index>=columns ? index-columns : -1;
+    if (key==='ArrowDown' && index-col+columns<count) return Math.min(count-1,index+columns);
+    return -1;
+}
+
 if (typeof document!=='undefined') {
     window.SiteNavigation=(()=>{
         const byId=id=>document.getElementById(id);
@@ -160,6 +171,15 @@ if (typeof document!=='undefined') {
                     sibling.lastElementChild : sibling.firstElementChild;
                 if (sibling) return sibling;
             }
+            // 只读取一次当前列数，翻到几百部影片后也无须逐一测量所有按钮。
+            if (from.matches('.poster-catalog .catalog-film,#results > .film-result')) {
+                const grid=from.parentElement;
+                const columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+                const index=Array.prototype.indexOf.call(grid.children,from);
+                const next=gridStep(index,grid.childElementCount,columns,key);
+                if (next>=0) return grid.children[next];
+                if (key==='ArrowLeft'||key==='ArrowRight') return from;
+            }
             const rect=from.getBoundingClientRect();
             let best,score=Infinity;
             for (const el of targets(root)) {
@@ -221,6 +241,17 @@ if (typeof document!=='undefined') {
                 focus(next);
             }
         },true);
+        // 旋转设备或调整窗口后，将原先用方向键选中的条目留在可视范围。
+        let resizeFrame;
+        window.addEventListener('resize',()=>{
+            if (!keyboard) return;
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame=requestAnimationFrame(()=>{
+                const current=document.activeElement;
+                if (keyboard && current?.matches('.catalog-film,.film-result,.pick,.episode-btn') && available(current))
+                    current.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+            });
+        });
         return {keyboard:()=>keyboard};
     })();
 }

@@ -7,20 +7,48 @@ window.HomeFilms = (() => {
     const day=()=>Math.floor((Date.now()+8*3600000)/86400000);
     const viewKey='libretv:home';
     const covers=new Map();
+    let visiblePicks=new Map(), lastFocused;
     let mounted=false,revision=0,refreshTimer,request,edition=0,offset=0,showAdded=false;
     let shelf={picks:[],latest:[],added:[]};
 
-    function load() {
+    // 仅已通过验证且开启推荐的首页提前取片单。搜索、直播和片库链接不抢带宽。
+    function prepare() {
+        if (location.pathname.startsWith('/s=') || location.hash || new URLSearchParams(location.search).has('s') ||
+            window.isPasswordRequired() || !window.isPasswordVerified() ||
+            localStorage.getItem('doubanEnabled')!=='true') return;
+        // 提前请求失败时也由首次展示统一处理，避免后台连续请求。
+        fetchIndex().catch(()=>{});
+    }
+
+    function showPrepared() {
+        if (!request || mounted || location.hash || searchQueryFromUrl() ||
+            localStorage.getItem('doubanEnabled')!=='true' ||
+            !localStorage.getItem('hasSeenDisclaimer') ||
+            localStorage.getItem('selectedApiDefaultsVersion')!==DEFAULT_SELECTED_API_VERSION ||
+            !window.isPasswordVerified() || window.isPasswordRequired()) return;
+        id('doubanArea').classList.remove('hidden');
+        show();
+    }
+
+    function fetchIndex() {
         if (!request) {
-            request=fetch('/'+id('cinemaDesk').dataset.index,{signal:AbortSignal.timeout(8500)})
+            request=fetch('/'+id('cinemaDesk').dataset.index,{signal:AbortSignal.timeout(8500),priority:'high'})
                 .then(async r=>{
                     if (!r.ok) throw Error();
                     const data=await r.json();
                     if (!data?.films?.length || !Array.isArray(data.added)) throw Error();
                     return data;
-                }).catch(error=>{request=null;throw error;});
+                });
         }
         return request;
+    }
+    async function load() {
+        const pending=fetchIndex();
+        try { return await pending; }
+        catch (error) {
+            if (request===pending) request=null;
+            throw error;
+        }
     }
 
     // 只在推荐中避开同片的不同语言版。实际播放保留原始片名、编号和版本。
@@ -120,16 +148,22 @@ window.HomeFilms = (() => {
         const current=++edition;
         const strip=id('posterRun'),next=id('nextPicks'),ready=[];
         const picks=shelf.picks.slice(offset,offset+width());
-        const cards=picks.map(f=>poster(f,ready));
+        const cards=new Map(picks.map(f=>[f,visiblePicks.get(f) || poster(f,ready)]));
         next.disabled=shelf.picks.length<=width();
         next.firstChild.textContent=offset && offset+width()>=shelf.picks.length?'从头看 ':'换一组 ';
-        if (strip.childElementCount && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+        if (strip.childElementCount && ready.length && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
             let timer;
             await Promise.race([Promise.all(ready),new Promise(resolve=>{timer=setTimeout(resolve,360);})]);
             clearTimeout(timer);
             if (current!==edition) return;
         }
-        strip.replaceChildren(...cards);
+        // 横竖屏切换时保留重叠的海报节点。原生弹窗关闭后仍能回到打开它的那张海报。
+        const nodes=Array.from(cards.values());
+        for (const child of Array.from(strip.children)) if (!nodes.includes(child)) child.remove();
+        nodes.forEach((node,i)=>{
+            if (strip.children[i]!==node) strip.insertBefore(node,strip.children[i] || null);
+        });
+        visiblePicks=cards;
         strip.setAttribute('aria-busy','false');
     }
 
@@ -188,6 +222,7 @@ window.HomeFilms = (() => {
         box.append(element('p',failed?'今日片单暂时无法加载':'所选来源暂时没有推荐电影'),
             button(failed?'重新加载':'打开电影片库',failed?update:()=>OpenCatalog.open('电影')));
         id('nextPicks').disabled=true;
+        visiblePicks.clear();
         strip.replaceChildren(box);
         strip.setAttribute('aria-busy','false');
     }
@@ -209,7 +244,16 @@ window.HomeFilms = (() => {
             if (offset>=shelf.picks.length) offset=0;
             draw();
         };
-        compact.addEventListener('change',()=>{if (shelf.picks.length) draw();});
+        const strip=id('posterRun');
+        strip.addEventListener('focusin',event=>{ lastFocused=event.target; });
+        compact.addEventListener('change',()=>{
+            if (!shelf.picks.length) return;
+            const active=document.activeElement;
+            const anchor=active?.closest('dialog[open]') ? lastFocused : active;
+            const index=Array.from(strip.children).indexOf(anchor);
+            if (index>=width()) offset+=index-width()+1;
+            draw();
+        });
         id('latestFilms').onclick=()=>renderList(false);
         id('addedFilms').onclick=()=>renderList(true);
         return update();
@@ -258,5 +302,5 @@ window.HomeFilms = (() => {
         container.classList.remove('title-list');
         container.replaceChildren(box);
     }
-    return {show,refresh,resume,fallback,selection,cover:film=>covers.get(film.vod_name+'|'+film.vod_year)};
+    return {prepare,showPrepared,show,refresh,resume,fallback,selection,cover:film=>covers.get(film.vod_name+'|'+film.vod_year)};
 })();

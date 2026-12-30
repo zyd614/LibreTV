@@ -131,3 +131,16 @@
     .catalog-badge { font-size:10px; padding:3px; }
 }
 @media (max-width:355px) { .poster-catalog .catalog-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* 手机横屏保留固定标题下方的一整行影片和片名。 */
+@media (orientation:landscape) and (max-height:500px) {
+    .feature-dialog.poster-catalog { width:100vw; max-width:100vw; max-height:100dvh; border-radius:0; border:0; }
+    .poster-catalog header { padding-block:6px; }
+    .poster-catalog .catalog-list {
+        grid-template-columns:repeat(auto-fill,minmax(clamp(94px,calc(55dvh - 82px),166px),1fr));
+        gap:16px 12px;
+    }
+    .poster-catalog .catalog-film strong { margin-top:5px; font-size:14px; }
+    .poster-catalog .catalog-cast { font-size:12px; margin:1px 0 4px; }
+    .poster-catalog .catalog-facts { font-size:11px; gap:4px; }
+}
