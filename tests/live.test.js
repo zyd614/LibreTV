@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const script = readFileSync(new URL('../js/live.js', import.meta.url), 'utf8');
+const decodedVideoSize=vm.runInNewContext(readFileSync(new URL('../js/quality.js',import.meta.url),'utf8')+'\ndecodedVideoSize');
 
 // 只挂载频道目录，无需网络、密码或播放器。
 function channelList(saved, playback = {}) {
@@ -36,7 +37,7 @@ function channelList(saved, playback = {}) {
     };
     const storage = new Map([['liveDirectOnly', saved]]);
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
-    vm.runInNewContext(script, { document, localStorage, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback });
+    vm.runInNewContext(script, { document, localStorage, decodedVideoSize, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback });
     const select = group => {
         const tab=ids.liveGroups.children.find(tab=>tab.textContent===group);
         if (tab) tab.onclick();

@@ -233,3 +233,33 @@ test('同组 TC 和高清版分开显示，默认优先 4K，重复地址优先�
     assert.equal(same.episodeLabels[0],'源标 HD');
     assert.equal(same.extraLines.length,0);
 });
+
+test('WebKit 放大视频后保持原画质，真实换档更新，换片不沿用旧尺寸',()=>{
+    const ctx=playerContext();
+    const video=Object.assign(new EventTarget(),{readyState:0,videoWidth:0,videoHeight:0});
+    const status={},control={style:{}},select={replaceChildren(){}};
+    ctx.Option=class {};
+    const release=ctx.bindVideoQuality(video,null,'quality','pref',null,{
+        querySelector:key=>({'#qualityResolution':status,'#qualityControl':control,'#qualitySelect':select})[key]
+    });
+    const send=(type,readyState,videoWidth,videoHeight)=>{
+        Object.assign(video,{readyState,videoWidth,videoHeight});
+        video.dispatchEvent(new Event(type));
+    };
+    send('loadedmetadata',1,320,180);
+    assert.equal(status.textContent,'');
+    send('loadeddata',2,320,180);
+    send('playing',4,390,219);
+    assert.equal(status.textContent,'实测 320×180');
+    assert.equal(ctx.decodedVideoSize(video).height,180);
+    send('resize',4,3840,2160);
+    send('playing',4,390,219);
+    assert.equal(status.textContent,'实测 4K · 3840×2160');
+    send('emptied',0,0,0);
+    assert.equal(status.textContent,'');
+    send('loadeddata',2,1920,1080);
+    assert.equal(status.textContent,'实测 1920×1080');
+    release();
+    send('resize',4,640,360);
+    assert.equal(status.textContent,'');
+});

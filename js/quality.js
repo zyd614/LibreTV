@@ -12,6 +12,23 @@ function formatVideoResolution(width, height) {
     return (label ? label + ' · ' : '') + width + '×' + height;
 }
 
+// 部分 WebKit 在 playing 时返回渲染区域大小。只用媒体元数据和视频自身
+// 的 resize 事件刷新已知尺寸，避免全屏、暂停或恢复播放改写画质。
+const intrinsicSizes=new WeakMap();
+function decodedVideoSize(video,event) {
+    if (!video) return {};
+    if (event?.type==='emptied') {
+        intrinsicSizes.delete(video);
+        return {};
+    }
+    if (event?.type==='loadedmetadata' || event?.type==='resize') {
+        if (video.videoWidth && video.videoHeight) {
+            intrinsicSizes.set(video,{width:video.videoWidth,height:video.videoHeight});
+        } else intrinsicSizes.delete(video);
+    }
+    return intrinsicSizes.get(video) || {width:video.videoWidth,height:video.videoHeight};
+}
+
 function isUHD(level) {
     return level?.width>=3840 && level.height>=2160;
 }
@@ -87,8 +104,9 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
     const status = field('Resolution');
     const control = field('Control');
     const select = field('Select');
-    const update = () => {
-        const size=video.readyState>=2 && formatVideoResolution(video.videoWidth,video.videoHeight);
+    const update = event => {
+        const {width,height}=decodedVideoSize(video,event);
+        const size=video.readyState>=2 && formatVideoResolution(width,height);
         status.textContent=size ? '实测 '+size : '';
     };
     status.textContent = '';
@@ -155,6 +173,7 @@ function bindVideoQuality(video, hls, prefix, storageKey, requestedSize, root) {
         video.removeEventListener('resize', update);
         video.removeEventListener('playing', update);
         video.removeEventListener('emptied', update);
+        intrinsicSizes.delete(video);
         if (hls) hls.off(Hls.Events.MANIFEST_PARSED, setup);
         select.onchange = null;
         control.style.display = 'none';
@@ -203,8 +222,9 @@ function probeDecodedResolutionOnce(url, timeoutMs, useHls, signal, proxy, optio
         };
         const check = event => {
             if (options.sample && event?.type === 'waiting' && firstFrame != null) stalls++;
-            if (video.videoWidth && video.videoHeight && (!(options.verify || options.allLevels) || video.readyState>=2)) {
-                const dimensions = { width: video.videoWidth, height: video.videoHeight, decoded: true };
+            const {width,height}=decodedVideoSize(video,event);
+            if (width && height && (!(options.verify || options.allLevels) || video.readyState>=2)) {
+                const dimensions = { width, height, decoded: true };
                 if (options.verify) dimensions.duration = video.duration;
                 if (options.sample) {
                     if (hls && options.startPosition>0 && video.currentTime<options.startPosition-0.5) return;

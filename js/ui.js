@@ -576,13 +576,12 @@ async function playFromHistory(url,title,episodeIndex,playbackPosition=0,direct=
         episodes=[video];
         episodeIndex=0;
     }
-    const currentPath=location.pathname==='/player.html' || location.pathname==='/watch.html' ?
-        localStorage.getItem('lastPageUrl') || '/' : location.href;
+    const currentPath=/^\/(?:player|watch)(?:\.html)?$/.test(location.pathname) ?
+        playerReturnPage(location.href,document.referrer).href : location.href;
     const params=new URLSearchParams({url:video,title,index:episodeIndex,position:Math.floor(playbackPosition),
         source:record.sourceName || source || '',source_code:source || '',id:record.vod_id || '',
         returnUrl:encodeURIComponent(currentPath)});
     localStorage.setItem('currentEpisodes',JSON.stringify(episodes));
-    localStorage.setItem('lastPageUrl',currentPath);
     const playerUrl='player.html?'+params;
     if (direct) window.location.href=new URL(playerUrl,location.origin).href;
     else showVideoPlayer(playerUrl);

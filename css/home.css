@@ -208,3 +208,15 @@ body.page-bg #passwordModal > div:first-child {
     #refreshSearch span { display:none; }
     #refreshSearch { min-width:30px; min-height:34px; justify-content:center; }
 }
+
+#VideoPlayerFrame {
+    position:fixed;
+    inset:0;
+    z-index:100;
+    width:100%;
+    height:100vh;
+    height:100dvh;
+    border:0;
+    background:#111516;
+}
+body:has(> #VideoPlayerFrame) { overflow:hidden; }

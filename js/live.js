@@ -587,7 +587,7 @@
             if (id!==generation || !watching) return;
             if (video.currentTime>lastTime && video.readyState>=3 && !video.paused && !video.seeking) {
                 cancelStall();
-                if (observed(channel,{playing:true,decoded:true,width:video.videoWidth,height:video.videoHeight})) render(true);
+                if (observed(channel,{playing:true,decoded:true,...decodedVideoSize(video)})) render(true);
             }
             lastTime=video.currentTime;
             if (!stalled) paintState();

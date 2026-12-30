@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 function load(network) {
     const ctx=vm.createContext({
-        window:{},navigator:{connection:network},
+        window:{},URL,navigator:{connection:network},
         localStorage:{getItem:()=>'[]'}
     });
     for (const file of ['library','search','navigation'])
@@ -109,4 +109,47 @@ test('方向键按网格当前列数移动，末行不足时保留最接近的�
         assert.equal(gridStep(columns,columns+1,columns,'ArrowDown'),-1);
         assert.equal(gridStep(0,1,columns,'ArrowRight'),-1);
     }
+});
+
+test('播放器返回搜索时沿用上一条历史，保留中文、百分号和锚点',()=>{
+    const {playerReturnPage}=load();
+    const search='https://site.test/s='+encodeURIComponent('飞驰人生 100%')+'#library';
+    for (const target of [search,encodeURIComponent(search)]) {
+        const player=new URL('https://site.test/player');
+        player.searchParams.set('returnUrl',target);
+        const back=playerReturnPage(player.href,search.split('#')[0]);
+        assert.equal(back.href,search);
+        assert.equal(back.back,true);
+        const switched=playerReturnPage(player.href,'https://site.test/player?quality=auto',search);
+        assert.equal(switched.back,true);
+        assert.equal(playerReturnPage(player.href,search,'https://site.test/s=other').back,false);
+        assert.equal(playerReturnPage(player.href,search,'').back,false);
+        assert.equal(playerReturnPage(player.href,search,search,true).href,'https://site.test/');
+    }
+});
+
+test('直接打开播放器时忽略站外地址、播放器循环和无法解码的返回链接',()=>{
+    const {playerReturnPage}=load();
+    for (const value of ['https://other.test/','//other.test/','/player','/watch.html','%2F%ZZ','/proxy/movie','javascript:void(0)']) {
+        const player=new URL('https://site.test/player.html');
+        player.searchParams.set('returnUrl',value);
+        const target=playerReturnPage(player.href,'https://other.test/');
+        assert.equal(target.href,'https://site.test/');
+        assert.equal(target.back,false);
+    }
+});
+
+test('系统返回键先处理观看历史里的播放窗口，加载期间也能退出',()=>{
+    const frames=[],calls=[];
+    const document={documentElement:{dataset:{}},getElementById:id=>id==='VideoPlayerFrame'?frames[0]:null,
+        querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){},body:{}};
+    const ctx=vm.createContext({document,window:{addEventListener(){}},localStorage:{getItem:()=>null},
+        closeVideoPlayer(){calls.push('close');frames.pop();}});
+    vm.runInContext(readFileSync(new URL('../js/navigation.js',import.meta.url),'utf8'),ctx);
+    frames.push({contentDocument:{defaultView:{SiteNavigation:{back(){calls.push('inner');return true;}}}}});
+    assert.equal(ctx.window.SiteNavigation.back(),true);
+    assert.deepEqual(calls,['inner']);
+    frames[0].contentDocument=null;
+    assert.equal(ctx.window.SiteNavigation.back(),true);
+    assert.deepEqual(calls,['inner','close']);
 });

@@ -116,7 +116,8 @@ const PlayerTracks = (() => {
             view.sizes.hidden=!localActive && subIndex()<0;
             offsetText.textContent=offset===0?'同步':(offset>0?'延后 ':'提前 ')+Math.abs(offset/1000).toFixed(1)+' 秒';
             const level=hls?.levels?.[hls.currentLevel];
-            const dimensions=formatVideoResolution(video.videoWidth,video.videoHeight);
+            const {width,height}=decodedVideoSize(video);
+            const dimensions=video.readyState>=2 && formatVideoResolution(width,height);
             const media=streamFormat(level,codec);
             source.textContent=[dimensions,media].filter(Boolean).join(' · ') || '暂未取得画面信息';
             device.textContent=deviceFormat(video);

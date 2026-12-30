@@ -24,6 +24,27 @@ function gridStep(index,count,columns,key) {
     return -1;
 }
 
+// 只返回本站的浏览页。旧分享链接曾对 returnUrl 额外编码一次。
+function playerReturnPage(href, referrer, previous, home=false) {
+    const current=new URL(href);
+    function page(value) {
+        if (!value) return;
+        try {
+            if (/^(?:https?%3a|%2f)/i.test(value)) value=decodeURIComponent(value);
+            const url=new URL(value,current.origin);
+            if (url.origin===current.origin && !url.username && !url.password &&
+                /^\/(?:index(?:\.html)?|about(?:\.html)?|s=[^/]*)?$/.test(url.pathname)) return url;
+        } catch {}
+    }
+    const target=(!home && (page(current.searchParams.get('returnUrl')) || page(referrer))) ||
+        new URL('/',current.origin);
+    // 可读取前一条历史时以它为准。旧版 WebView 的 referrer 不含锚点。
+    const prior=page(previous ?? referrer);
+    const back=!!prior && (prior.href===target.href || (previous==null && !home &&
+        prior.pathname===target.pathname && prior.search===target.search));
+    return {href:target.href,back};
+}
+
 if (typeof document!=='undefined') {
     window.SiteNavigation=(()=>{
         const byId=id=>document.getElementById(id);
@@ -106,7 +127,18 @@ if (typeof document!=='undefined') {
         byId('liveDialog')?.addEventListener('close',()=>delete byId('liveDialog').dataset.started);
 
         function back(root) {
-            if (document.fullscreenElement || document.querySelector('.art-fullscreen-web')) return false;
+            if (document.fullscreenElement) return false;
+            if (document.querySelector('.art-fullscreen-web')) {
+                if (!player || !art) return false;
+                art.fullscreenWeb=false;
+                return true;
+            }
+            // Android WebView 将系统返回键交给顶层文档。先处理续播窗口内的弹窗。
+            const frame=byId('VideoPlayerFrame');
+            if (frame) {
+                if (!frame.contentDocument?.defaultView?.SiteNavigation?.back()) closeVideoPlayer();
+                return true;
+            }
             const expanded=root.id==='liveDialog' && root.querySelector('#livePicker [aria-expanded=true]');
             if (expanded) { expanded.click(); expanded.focus({preventScroll:true}); }
             else if (root.id==='modal') closeModal();
@@ -252,6 +284,6 @@ if (typeof document!=='undefined') {
                     current.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             });
         });
-        return {keyboard:()=>keyboard};
+        return {keyboard:()=>keyboard,back:()=>back(active())};
     })();
 }

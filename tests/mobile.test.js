@@ -12,6 +12,7 @@ test('主屏幕从首页独立启动，图标实际尺寸与声明一致',()=>{
     assert.equal(manifest.start_url,'/');
     assert.equal(manifest.scope,'/');
     assert.equal(manifest.display,'standalone');
+    assert.match(read('/player.html'),/id="homeButton"[^>]*>\s*<img src="\/image\/brand\.svg\?v=/);
     const icons=manifest.icons.filter(i=>i.purpose!=='maskable');
     assert.deepEqual(icons.map(i=>i.sizes),['192x192','512x512']);
     for (const icon of [...manifest.icons,{src:'/image/apple-touch-icon.png',sizes:'180x180'}]) {

@@ -1259,8 +1259,6 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
         localStorage.setItem('currentEpisodeIndex', episodeIndex);
         localStorage.setItem('currentSourceCode', sourceCode || '');
         localStorage.setItem('lastPlayTime', Date.now());
-        localStorage.setItem('lastSearchPage', currentPath);
-        localStorage.setItem('lastPageUrl', currentPath);  // 确保保存返回页面URL
     } catch (e) {
         console.error('保存播放状态失败:', e);
     }
@@ -1269,46 +1267,34 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, vodId = '') {
     window.location.href = 'player.html?' + params;
 }
 
-// 弹出播放器页面
+// 从观看历史续播时覆盖在原列表上，保留搜索、滚动位置和侧栏。
 function showVideoPlayer(url) {
-    // 在打开播放器前，隐藏详情弹窗
-    const detailModal = document.getElementById('modal');
-    if (detailModal) {
-        closeModal();
-    }
-    // 临时隐藏搜索结果和豆瓣区域，防止高度超出播放器而出现滚动条
-    document.getElementById('resultsArea').classList.add('hidden');
-    document.getElementById('doubanArea').classList.add('hidden');
-    // 在框架中打开播放页面
-    videoPlayerFrame = document.createElement('iframe');
-    videoPlayerFrame.id = 'VideoPlayerFrame';
-    videoPlayerFrame.className = 'fixed w-full h-screen z-40';
-    videoPlayerFrame.src = url;
-    document.body.appendChild(videoPlayerFrame);
-    // 将焦点移入iframe
-    videoPlayerFrame.focus();
+    if (document.getElementById('VideoPlayerFrame')) return;
+    const frame=document.createElement('iframe');
+    frame.id='VideoPlayerFrame';
+    frame.title='LibreTV 播放器';
+    frame.allowFullscreen=true;
+    frame.src=url;
+    document.body.appendChild(frame);
+    frame.focus({preventScroll:true});
 }
 
-// 关闭播放器页面
-function closeVideoPlayer(home = false) {
-    videoPlayerFrame = document.getElementById('VideoPlayerFrame');
-    if (videoPlayerFrame) {
-        videoPlayerFrame.remove();
-        // 恢复搜索结果显示
-        document.getElementById('resultsArea').classList.remove('hidden');
-        // 关闭播放器时也隐藏详情弹窗
-        const detailModal = document.getElementById('modal');
-        if (detailModal) {
-            closeModal();
-        }
-        // 如果启用豆瓣区域则显示豆瓣区域
-        if (localStorage.getItem('doubanEnabled') === 'true') {
-            document.getElementById('doubanArea').classList.remove('hidden');
-        }
-    }
+function closeVideoPlayer(home=false) {
+    const frame=document.getElementById('VideoPlayerFrame');
+    if (!frame) return;
+    const panel=document.getElementById('historyPanel');
+    const list=document.getElementById('historyList');
+    const offset=panel.scrollTop;
+    // 断网错误页没有可访问的播放文档，仍应允许返回。
+    frame.contentDocument?.defaultView?.saveCurrentProgress?.();
+    frame.remove();
+    loadViewingHistory();
+    panel.scrollTop=offset;
     if (home) {
-        // 刷新主页
-        window.location.href = '/'
+        panel.classList.remove('show');
+        resetSearchArea('replace');
+    } else if (panel.classList.contains('show') && window.SiteNavigation?.keyboard()) {
+        list.querySelector('.history-info')?.focus({preventScroll:true});
     }
 }
 

@@ -175,7 +175,7 @@ body * { scrollbar-color: #485652 transparent; }
 .auto-next, .screen-tools button, #switchResourceBtn, #orderButton, #qualityControl { display: flex; align-items: center; gap: 8px; }
 .cinema-header { min-height: 68px; justify-content: space-between; }
 #homeButton { font: 800 25px/1 Arial, sans-serif; letter-spacing: -1.2px; }
-#homeButton svg, #homeButton span span, #qualityResolution { color: var(--accent); }
+#homeButton span span, #qualityResolution { color: var(--accent); }
 #goBack { color: var(--muted); font-size: 14px; padding: 10px 0; }
 #goBack svg, .screen-tools svg, .film-panel svg {
     width: 18px;
@@ -346,7 +346,7 @@ body #passwordModal > div, body #modal > div { background: var(--panel); border-
     .cinema-header, .screen-tools, .footer .container { padding-inline: 15px; }
     #player, #player-loading, .film-panel { border-radius: 0; }
     #homeButton { font-size: 21px; }
-    #homeButton svg { width: 27px; }
+    #homeButton img { width: 27px; }
     #copyVideo span { display: none; }
     #qualityControl { font-size: 0; gap: 0; }
     #qualitySelect { font-size: 13px; max-width: 168px; }

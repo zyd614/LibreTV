@@ -1,66 +1,21 @@
 const selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
 const customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
-// 改进返回功能
-function goBack(event) {
-    // 防止默认链接行为
-    if (event) event.preventDefault();
-    
-    // 1. 优先检查URL参数中的returnUrl
-    const urlParams = new URLSearchParams(window.location.search);
-    const returnUrl = urlParams.get('returnUrl');
-    
-    if (returnUrl) {
-        // 如果URL中有returnUrl参数，优先使用
-        window.location.href = decodeURIComponent(returnUrl);
-        return;
-    }
-    
-    // 2. 检查localStorage中保存的lastPageUrl
-    const lastPageUrl = localStorage.getItem('lastPageUrl');
-    if (lastPageUrl && lastPageUrl !== window.location.href) {
-        window.location.href = lastPageUrl;
-        return;
-    }
-    
-    // 3. 检查是否是从搜索页面进入的播放器
-    const referrer = document.referrer;
-    
-    // 检查 referrer 是否包含搜索参数
-    if (referrer && (referrer.includes('/s=') || referrer.includes('?s='))) {
-        // 如果是从搜索页面来的，返回到搜索页面
-        window.location.href = referrer;
-        return;
-    }
-    
-    // 4. 如果是在iframe中打开的，尝试关闭iframe
-    if (window.self !== window.top) {
-        try {
-            // 尝试调用父窗口的关闭播放器函数
-            window.parent.closeVideoPlayer && window.parent.closeVideoPlayer();
-            return;
-        } catch (e) {
-            console.error('调用父窗口closeVideoPlayer失败:', e);
-        }
-    }
-    
-    // 5. 无法确定上一页，则返回首页
-    if (!referrer || referrer === '') {
-        window.location.href = '/';
-        return;
-    }
-    
-    // 6. 以上都不满足，使用默认行为：返回上一页
-    window.history.back();
+// 网站返回按钮和 Android 系统返回键共用同一条路径。
+function goBack(event,home=false) {
+    event?.preventDefault();
+    if (closeEmbeddedPlayer(home)) return;
+    const nav=window.navigation;
+    const index=nav?.currentEntry?.index;
+    const previous=index>0 ? nav.entries()[index-1]?.url : index===0 ? '' : undefined;
+    const target=playerReturnPage(location.href,document.referrer,previous,home);
+    if (target.back && history.length>1) history.back();
+    else location.replace(target.href);
 }
 
-// 页面加载时保存当前URL到localStorage，作为返回目标
-window.addEventListener('load', function () {
-    // 保存前一页面URL
-    if (document.referrer && document.referrer !== window.location.href) {
-        localStorage.setItem('lastPageUrl', document.referrer);
-    }
+document.getElementById('homeButton').onclick=event=>goBack(event,true);
 
+window.addEventListener('load', function () {
     // 提取当前URL中的重要参数，以便在需要时能够恢复当前页面
     const urlParams = new URLSearchParams(window.location.search);
     const videoId = urlParams.get('id');
@@ -728,13 +683,11 @@ function initPlayer(videoUrl) {
         }
 
         if (!isWeb) {
-            if (window.screen.orientation && window.screen.orientation.lock) {
-                window.screen.orientation.lock('landscape')
-                    .then(() => {
-                    })
-                    .catch((error) => {
-                    });
-            }
+            const orientation=window.screen.orientation;
+            try {
+                if (isFullScreen) orientation?.lock?.('landscape').catch(()=>{});
+                else orientation?.unlock?.();
+            } catch { /* 当前设备不允许网页控制屏幕方向 */ }
         }
     }
 
@@ -1565,12 +1518,12 @@ function toggleControlsLock() {
 }
 
 // 支持在iframe中关闭播放器
-function closeEmbeddedPlayer() {
+function closeEmbeddedPlayer(home=false) {
     try {
         if (window.self !== window.top) {
             // 如果在iframe中，尝试调用父窗口的关闭方法
             if (window.parent && typeof window.parent.closeVideoPlayer === 'function') {
-                window.parent.closeVideoPlayer();
+                window.parent.closeVideoPlayer(home);
                 return true;
             }
         }
@@ -1744,7 +1697,8 @@ async function showSwitchResourceModal(view = 'source', refresh = false) {
     byId('refreshQuality').onclick = () => showSwitchResourceModal(view, true);
     const updateCurrent = () => {
         const video=art?.video;
-        const size=formatVideoResolution(video?.videoWidth,video?.videoHeight);
+        const {width,height}=decodedVideoSize(video);
+        const size=video?.readyState>=2 && formatVideoResolution(width,height);
         const text=[byId('playingSourceName').textContent,size?'实际 '+size:'等待画面'];
         if (video && size) {
             const ranges=video.buffered;
