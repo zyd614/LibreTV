@@ -37,7 +37,8 @@ function channelList(saved, playback = {}) {
     };
     const storage = new Map([['liveDirectOnly', saved]]);
     const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (k, v) => storage.set(k, v) };
-    vm.runInNewContext(script, { document, localStorage, decodedVideoSize, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback });
+    const context={ document, localStorage, decodedVideoSize, window: { addEventListener() {},ensurePasswordProtection() {} }, ...playback };
+    vm.runInNewContext(script, context);
     const select = group => {
         const tab=ids.liveGroups.children.find(tab=>tab.textContent===group);
         if (tab) tab.onclick();
@@ -59,7 +60,7 @@ function channelList(saved, playback = {}) {
         }
         return ids.liveList.children;
     };
-    return { ids, select, storage };
+    return { ids, select, storage, open:context.window.LiveTV?.open };
 }
 
 test('卫视分类区分站内播放和央视频，地方频道保持独立', () => {
@@ -509,11 +510,11 @@ test('打开直播自动合并四个目录，地区与节目类型共存，保�
         requests.push(source);
         return {items:rows[presets.indexOf(source)]};
     }};
-    const {ids,select}=channelList('true',{Feeds,detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,
+    const {ids,select,open}=channelList('true',{Feeds,detectMediaType:()=> 'm3u8',loadHlsLibrary:async()=>null,
         bindVideoQuality(){},setTimeout(){},clearTimeout(){}});
     Object.assign(ids.liveVideo,{pause(){},load(){},canPlayType:()=> 'maybe',play:async()=>{}});
     assert.equal(requests.length,0);
-    await ids.openLive.onclick();
+    await open();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(requests.length,4);
     const inGroup=(name,c)=>select(name).some(row=>row.channel===c);

@@ -22,20 +22,21 @@
     <link rel="stylesheet" href="css/utilities.css?v=1ab9e89880">
     <link rel="stylesheet" href="css/styles.css?v=3cd42124be">
     <link rel="stylesheet" href="css/index.css?v=70f588c0d8">
-    <link rel="stylesheet" href="css/live.css?v=6327ea1832">
+    <link rel="stylesheet" href="css/live.css?v=88cd764e08">
     <link rel="stylesheet" href="css/light.css?v=6648e6edfb">
     <link rel="stylesheet" href="css/features.css?v=f5e3869a13">
     <link rel="stylesheet" href="css/catalog.css?v=93b97f6e37">
     <link rel="stylesheet" href="css/home.css?v=4d144b3231">
     <link rel="stylesheet" href="css/motion.css?v=f7b2755241">
-    <link rel="stylesheet" href="css/navigation.css?v=828ff8280d">
+    <link rel="stylesheet" href="css/navigation.css?v=26c112bbed">
     <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
 <body class="page-bg text-white">
+    <button id="panelShade" type="button" tabindex="-1" aria-label="收起侧栏"></button>
     <!-- 历史记录面板 - 标题居中 -->
     <div id="historyPanel" class="history-panel fixed left-0 top-0 h-full bg-[#111] border-r border-[#333] p-6 z-40 transform -translate-x-full transition-transform duration-300" aria-label="观看历史" aria-hidden="true">
         <div class="flex justify-between items-center mb-6">
-                <button onclick="toggleHistory()" class="close-btn">
+                <button onclick="toggleHistory()" class="close-btn" aria-label="关闭观看历史">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
@@ -59,7 +60,7 @@
     <div id="settingsPanel" class="settings-panel fixed right-0 top-0 h-full w-80 bg-[#111] border-l border-[#333] p-6 z-40 overflow-y-auto" aria-label="设置面板" aria-hidden="true">
         <div class="flex justify-between items-center mb-6">
             <h3 class="text-xl font-bold gradient-text">设置</h3>
-            <button onclick="toggleSettings()" class="close-btn">
+            <button onclick="toggleSettings()" class="close-btn" aria-label="关闭设置">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                 </svg>
@@ -203,26 +204,38 @@
                 </div>
                 <div id="recentSearches" aria-label="最近搜索记录"></div>
             </div>
-            <nav class="site-tools" aria-label="快捷操作">
-                <button id="openLive" type="button" aria-haspopup="dialog" aria-controls="liveDialog">
-                    <span class="live-signal"></span>电视直播
+            <div class="site-tools">
+              <nav id="quickNav" aria-label="快捷操作">
+                <button id="mobileHome" type="button" class="mobile-only" aria-current="page">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.4 12 3l9 7.4V20a1 1 0 0 1-1 1h-5.5v-7h-5v7H4a1 1 0 0 1-1-1Z"/></svg>
+                    首页
                 </button>
-                <button onclick="toggleHistory(event)" aria-label="观看历史" title="观看历史">
+                <button id="mobileSearch" type="button" class="mobile-only" aria-controls="searchInput">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+                    搜索
+                </button>
+                <button id="openLive" type="button" aria-haspopup="dialog" aria-controls="liveDialog" aria-label="电视直播">
+                    <svg class="mobile-only" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8"/><path d="m10 8 5 3-5 3Z" fill="currentColor" stroke="none"/></svg>
+                    <span class="live-signal"></span><span><span class="desktop-only">电视</span>直播</span>
+                </button>
+                <button onclick="toggleHistory(event)" aria-label="观看历史" title="观看历史" aria-controls="historyPanel">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                     </svg>
-                    <span>观看历史</span>
+                    <span><span class="desktop-only">观看</span>历史</span>
                 </button>
-                <button id="themeToggle" title="切换深浅色" aria-label="切换深浅色">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/></svg>
-                </button>
-                <button onclick="toggleSettings(event)" aria-label="打开设置" title="设置">
+                <button onclick="toggleSettings(event)" aria-label="打开设置" title="设置" aria-controls="settingsPanel">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
                     </svg>
+                    <span class="mobile-only">设置</span>
                 </button>
-            </nav>
+              </nav>
+              <button id="themeToggle" title="切换深浅色" aria-label="切换深浅色">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/></svg>
+              </button>
+            </div>
         </div>
     </header>
     <div class="home-shell container mx-auto flex flex-col">
@@ -457,7 +470,8 @@
         </div>
     </div>
 
-    <dialog id="liveDialog" aria-labelledby="liveHeading">
+    <dialog id="liveDialog" aria-labelledby="liveHeading"
+            data-tools="js/live-tools.js?v=7582994517" data-live="js/live.js?v=77d12ec81a">
         <header class="live-top">
             <h2 id="liveHeading"><span class="live-signal"></span>电视直播</h2>
             <div class="live-actions">
@@ -467,6 +481,7 @@
             </div>
             <button id="closeLive" type="button" aria-label="关闭直播" autofocus>×</button>
         </header>
+        <p id="liveLoading" role="status">正在加载频道…</p>
         <div class="live-layout">
             <section class="live-stage">
                 <div class="live-picture">
@@ -568,12 +583,10 @@
     <script defer src="js/playback-recovery.js?v=3b8555efdf"></script>
     <script defer src="js/manager.js?v=b24fc51074"></script>
     <!-- 片单与选源就绪后初始化首页 -->
-    <script defer src="js/index-page.js?v=1c80830874"></script>
+    <script defer src="js/index-page.js?v=d7a1da4875"></script>
     <script defer src="js/recommend.js?v=0bed8d7c16"></script>
     <script defer src="js/catalog.js?v=5ee9195a74"></script>
-    <script defer src="js/navigation.js?v=9e4beb8e8d"></script>
-    <script defer fetchpriority="low" src="js/live-tools.js?v=7582994517"></script>
-    <script defer fetchpriority="low" src="js/live.js?v=3259f7bb16"></script>
+    <script defer src="js/navigation.js?v=97f3055b9a"></script>
     <script defer fetchpriority="low" src="js/pwa-register.js?v=a5cac4fb4c"></script>
     <script defer fetchpriority="low" src="js/version-check.js?v=ef689ba20f"></script>
 </body>

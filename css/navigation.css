@@ -58,3 +58,74 @@ html[data-tv] :is(button,a,input,select,[tabindex],summary):focus-visible {
     #tvControls button { padding:5px 2px; font-size:14px; }
     html[data-tv] #homeButton span { display:none; }
 }
+
+/* 同一组入口在大屏放在页头，在手机上贴近拇指。 */
+#quickNav { display:flex; gap:inherit; align-items:center; }
+#quickNav .mobile-only, #panelShade { display:none; }
+@media (max-width:630px) {
+    html:has(#quickNav) {
+        --nav-height:calc(57px + env(safe-area-inset-bottom,0px));
+        scroll-padding-bottom:var(--nav-height);
+    }
+    body.page-bg { padding-bottom:var(--nav-height); }
+    .masthead-inner { grid-template-columns:auto minmax(0,1fr) auto; padding:10px 0 9px; gap:10px; }
+    .masthead-inner #searchArea { grid-area:1/2; }
+    .masthead-inner .brand > span, #quickNav .desktop-only, #quickNav .live-signal { display:none; }
+    .masthead-inner .brand img { width:36px; }
+    .masthead-inner .brand, #themeToggle { justify-content:center; height:44px; width:44px; }
+    .masthead-inner .brand { margin-left:-5px; }
+    #themeToggle { margin-right:-8px; }
+    .query-bar { border-radius:9px; }
+    .query-bar .submit-search { padding:0 11px; }
+    .query-bar #searchInput { padding:0 0 0 12px; }
+    #quickNav {
+        position:fixed;
+        z-index:25;
+        inset:auto 0 0;
+        display:grid;
+        grid-template-columns:repeat(5,1fr);
+        gap:0;
+        background:var(--sheet,#fff);
+        border-top:1px solid var(--line);
+        padding:0 4px env(safe-area-inset-bottom,0px);
+    }
+    #quickNav :is(svg,span).mobile-only, #quickNav button[aria-controls=historyPanel] > span { display:block; }
+    .site-tools #quickNav button, .site-tools #quickNav #openLive {
+        display:flex;
+        flex-direction:column;
+        justify-content:center;
+        gap:4px;
+        height:56px;
+        font-size:12px;
+        line-height:1.1;
+        color:var(--subtle) !important;
+        touch-action:manipulation;
+    }
+    #quickNav svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+    .site-tools #quickNav button[aria-current=page], .site-tools #quickNav button:active { color:var(--accent) !important; font-weight:650; }
+    #mobileHome[aria-current=page] svg { fill:currentColor; }
+    #quickNav button:focus-visible { outline-offset:-3px !important; }
+    body:has(#searchInput:focus, #VideoPlayerFrame, dialog[open]) #quickNav { display:none; }
+    #historyPanel, #settingsPanel {
+        max-width:calc(100% - 34px);
+        padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));
+        touch-action:pan-y pinch-zoom;
+    }
+    #historyPanel .close-btn, #settingsPanel .close-btn { width:42px; height:42px; }
+    #historyPanel.dragging, #settingsPanel.dragging { transition:none; }
+    body:has(#historyPanel.show, #settingsPanel.show) { overflow:hidden; }
+    body:has(#historyPanel.show, #settingsPanel.show) #panelShade {
+        display:block;
+        position:fixed;
+        inset:0;
+        width:100%;
+        height:100%;
+        z-index:35;
+        background:#14252066;
+        touch-action:none;
+    }
+}
+@media (max-width:630px) and (prefers-reduced-motion:no-preference) {
+    #quickNav svg { transition:transform 150ms ease-out; }
+    #quickNav button:active svg { transform:scale(.9); }
+}

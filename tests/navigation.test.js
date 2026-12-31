@@ -153,3 +153,40 @@ test('系统返回键先处理观看历史里的播放窗口，加载期间也�
     assert.equal(ctx.window.SiteNavigation.back(),true);
     assert.deepEqual(calls,['inner','close']);
 });
+
+test('手机侧栏仅向外滑足四分之一才收起，竖滑、多指和表单操作不误关',()=>{
+    const {bindPanelSwipe}=load();
+    for (const direction of [-1,1]) {
+        const events={},classes=new Set(['show']);
+        const panel={
+            clientWidth:320,addEventListener:(key,fn)=>{events[key]=fn;},
+            classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)},
+            style:{removeProperty(key){delete this[key];}}
+        };
+        const mobile={matches:true,addEventListener:panel.addEventListener};
+        bindPanelSwipe(panel,direction,mobile);
+        function swipe(dx,dy=0,{form=false,fingers=1,cancel=false}={}) {
+            const end={clientX:160+dx*direction,clientY:160+dy};
+            events.touchstart({target:{closest:()=>form},touches:[{clientX:160,clientY:160}]});
+            let captured=false;
+            events.touchmove({touches:Array(fingers).fill(end),cancelable:true,preventDefault(){captured=true;}});
+            if (cancel) events.touchcancel();
+            else events.touchend({touches:[],changedTouches:[end]});
+            assert.equal(panel.style.transform,undefined);
+            assert.equal(classes.has('dragging'),false);
+            return captured;
+        }
+        assert.equal(swipe(-130),false);
+        assert.equal(swipe(85,105),false);
+        assert.equal(swipe(130,0,{form:true}),false);
+        assert.equal(swipe(130,0,{fingers:2}),false);
+        assert.equal(swipe(130,0,{cancel:true}),true);
+        assert.equal(swipe(79),true);
+        mobile.matches=false;
+        assert.equal(swipe(125),false);
+        assert.equal(classes.has('show'),true);
+        mobile.matches=true;
+        assert.equal(swipe(80,6),true);
+        assert.equal(classes.has('show'),false);
+    }
+});

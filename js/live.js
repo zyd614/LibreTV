@@ -242,9 +242,6 @@
     try { directOnly.checked = localStorage.getItem('liveDirectOnly') !== 'false'; } catch {}
 
     const builtInUrls=new Set(channels.flatMap(c=>[c.url,c.fallback]).filter(Boolean));
-    const liveLinks = new Map([
-        ['#live', '全部'], ['#live-satellite', '卫视'], ['#live-world', '海外'], ['#live-4k', '4K']
-    ]);
     let selected;
     let activeGroup = '全部';
     let instance;
@@ -1164,8 +1161,7 @@
         return play(resume ? selected : first);
     }
 
-    byId('openLive').onclick = () => open();
-    byId('closeLive').onclick = () => dialog.close();
+    window.LiveTV={open};
     byId('liveRetry').onclick = () => play(selected);
     byId('liveBackup').onclick = () => {
         stop();
@@ -1173,17 +1169,4 @@
     };
     dialog.addEventListener('close', stop);
     window.addEventListener('pagehide', () => { if (dialog.open) { stop(); dialog.close(); } });
-    function openFromLink() {
-        if (!liveLinks.has(location.hash)) return;
-        if (localStorage.getItem('hasSeenDisclaimer') && window.isPasswordVerified()) {
-            open(liveLinks.get(location.hash));
-        }
-    }
-    window.addEventListener('hashchange', openFromLink);
-    document.addEventListener('DOMContentLoaded', openFromLink);
-    document.addEventListener('passwordVerified', openFromLink);
-    byId('acceptDisclaimerBtn').addEventListener('click', () => setTimeout(openFromLink, 0));
-    dialog.addEventListener('close', () => {
-        if (liveLinks.has(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
-    });
 })();

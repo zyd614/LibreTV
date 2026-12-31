@@ -24,6 +24,9 @@ body:has(#liveDialog[open]) { overflow: hidden; }
     padding: 0;
 }
 #liveDialog::backdrop { background: rgb(18 34 64 / 55%); }
+#liveLoading { display:none; text-align:center; padding:55px 16px; color:var(--subtle); }
+#liveDialog[aria-busy=true] #liveLoading { display:block; }
+#liveDialog[aria-busy=true] :is(.live-layout,.live-actions) { display:none; }
 .live-top, .live-meta { justify-content: space-between; padding: 14px 20px; }
 .live-top { border-bottom: 1px solid #dde5f0; }
 #liveHeading { font-size: 18px; font-weight: 650; gap: 13px; }

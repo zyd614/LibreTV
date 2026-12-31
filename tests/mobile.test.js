@@ -68,3 +68,71 @@ test('断网提示只用于网页导航，下载、代理和视频请求直接�
     }
     assert.equal(visit('/','cors'),undefined);
 });
+
+function liveEntry(hash='') {
+    const events={},loads=[],groups=[],warnings=[];
+    const listen=(name,callback)=>{events[name]=callback;};
+    const location=new URL('https://site.example/'+hash);
+    const attrs=new Map();
+    const dialog={
+        dataset:{tools:'tools',live:'live'},open:false,
+        setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k),hasAttribute:k=>attrs.has(k),
+        addEventListener:listen,showModal(){this.open=true;},close(){this.open=false;events.close();}
+    };
+    const buttons={liveDialog:dialog,openLive:{},closeLive:{},acceptDisclaimerBtn:{addEventListener:listen}};
+    const ctx={
+        window:{isPasswordRequired:()=>false,isPasswordVerified:()=>false,addEventListener:listen},
+        document:{getElementById:id=>buttons[id],addEventListener:listen},
+        localStorage:{getItem:()=>null},location,history:{replaceState:()=>{location.hash='';}},
+        Library:{async loadScript(path) {
+            loads.push(path);
+            if (path==='live') ctx.window.LiveTV={open:group=>groups.push(group)};
+        }},showToast:message=>warnings.push(message)
+    };
+    vm.runInNewContext(read('/js/index-page.js')+'\nsetupLiveEntry()',ctx);
+    return {ctx,buttons,dialog,events,loads,groups,warnings};
+}
+
+test('首页不预载直播组件，分享链接在验证和确认完成后才加载，重开复用',async()=>{
+    const html=read('/index.html');
+    assert.doesNotMatch(html,/<script[^>]+src="js\/live(?:-tools)?\.js/);
+    assert.match(html,/data-tools="js\/live-tools\.js\?v=\w+" data-live="js\/live\.js\?v=\w+"/);
+    const {ctx,buttons,events,dialog,loads,groups}=liveEntry('#live-satellite');
+    assert.deepEqual(loads,[]);
+    ctx.window.isPasswordVerified=()=>true;
+    events.passwordVerified();
+    assert.deepEqual(loads,[]);
+    ctx.localStorage.getItem=()=>true;
+    events.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(groups,['卫视']);
+    assert.equal(dialog.hasAttribute('aria-busy'),false);
+    buttons.closeLive.onclick();
+    assert.equal(ctx.location.hash,'');
+    await buttons.openLive.onclick();
+    assert.deepEqual(groups,['卫视','全部']);
+    assert.deepEqual(loads,['tools','live']);
+});
+
+test('加载中退出直播不会再弹出，脚本失败可直接重试',async()=>{
+    const {ctx,buttons,dialog,groups,warnings}=liveEntry();
+    ctx.window.isPasswordVerified=()=>true;
+    ctx.localStorage.getItem=()=>true;
+    const load=ctx.Library.loadScript;
+    let finish;
+    ctx.Library.loadScript=()=>new Promise(resolve=>{finish=resolve;});
+    const opening=buttons.openLive.onclick();
+    assert.ok(dialog.open && dialog.hasAttribute('aria-busy'));
+    buttons.closeLive.onclick();
+    finish();
+    await opening;
+    assert.deepEqual(groups,[]);
+    assert.equal(dialog.open,false);
+    ctx.Library.loadScript=async()=>{throw Error('offline');};
+    await buttons.openLive.onclick();
+    assert.equal(warnings.length,1);
+    assert.equal(dialog.open,false);
+    ctx.Library.loadScript=load;
+    await buttons.openLive.onclick();
+    assert.deepEqual(groups,['全部']);
+});

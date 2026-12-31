@@ -45,6 +45,51 @@ function playerReturnPage(href, referrer, previous, home=false) {
     return {href:target.href,back};
 }
 
+// 只接管向面板外侧的单指横滑。竖向滚动、双指缩放和表单手势交还给浏览器。
+function bindPanelSwipe(panel, direction, mobile) {
+    let start;
+    function reset() {
+        if (start?.dragging) {
+            panel.classList.remove('dragging');
+            panel.style.removeProperty('transform');
+        }
+        start=null;
+    }
+    panel.addEventListener('touchstart',event=>{
+        reset();
+        if (!mobile.matches || event.touches.length!==1 || !panel.classList.contains('show') ||
+            event.target.closest('input,textarea,select,[contenteditable],[role=slider]')) return;
+        const touch=event.touches[0];
+        start={x:touch.clientX,y:touch.clientY,width:panel.clientWidth};
+    },{passive:true});
+    panel.addEventListener('touchmove',event=>{
+        if (!start) return;
+        if (event.touches.length!==1 || !panel.classList.contains('show')) return reset();
+        const touch=event.touches[0];
+        const dx=direction*(touch.clientX-start.x);
+        const dy=Math.abs(touch.clientY-start.y);
+        if (!start.dragging) {
+            if (Math.max(Math.abs(dx),dy)<10) return;
+            if (dx<dy*1.5 || !event.cancelable) return reset();
+            start.dragging=true;
+            panel.classList.add('dragging');
+        }
+        if (event.cancelable) event.preventDefault();
+        const distance=Math.max(0,Math.min(dx,start.width));
+        panel.style.transform='translateX('+direction*distance+'px)';
+    },{passive:false});
+    panel.addEventListener('touchend',event=>{
+        if (start?.dragging && !event.touches.length &&
+            direction*(event.changedTouches[0].clientX-start.x)>=start.width*.25) {
+            panel.classList.remove('show');
+        }
+        reset();
+    },{passive:true});
+    panel.addEventListener('touchcancel',reset,{passive:true});
+    mobile.addEventListener('change',reset);
+    return reset;
+}
+
 if (typeof document!=='undefined') {
     window.SiteNavigation=(()=>{
         const byId=id=>document.getElementById(id);
@@ -90,15 +135,40 @@ if (typeof document!=='undefined') {
         }
         window.addEventListener('storage',e=>{if (e.key==='tvMode') layout(e.newValue==='true');});
 
+        const nav=byId('quickNav');
+        const mobile=nav && window.matchMedia('(max-width:630px)');
+        if (nav) {
+            const home=byId('mobileHome'), search=byId('mobileSearch'), results=byId('resultsArea');
+            byId('panelShade').onclick=()=>panels.forEach(panel=>panel.classList.remove('show'));
+            home.onclick=()=>resetToHome();
+            search.onclick=()=>{
+                const input=byId('searchInput');
+                window.scrollTo(0,0);
+                input.focus({preventScroll:true});
+                input.select();
+            };
+            function updatePage() {
+                const searching=!results.classList.contains('hidden');
+                (searching?home:search).removeAttribute('aria-current');
+                (searching?search:home).setAttribute('aria-current','page');
+            }
+            new MutationObserver(updatePage).observe(results,{attributes:true,attributeFilter:['class']});
+            updatePage();
+        }
+
         // 隐藏的侧栏不参与 Tab 和遥控器导航。关闭后回到打开它的控件。
         for (const el of [...panels,byId('modal'),byId('disclaimerModal')].filter(Boolean)) {
             const panel=panels.includes(el);
+            const trigger=panel && nav?.querySelector('[aria-controls="'+el.id+'"]');
+            const resetDrag=panel && mobile && bindPanelSwipe(el,el.id==='historyPanel'?-1:1,mobile);
             let previous,wasOpen=false;
             function refresh() {
                 const open=panel ? el.classList.contains('show') : !!shown(el);
                 if (panel) {
                     el.inert=!open;
                     el.setAttribute('aria-hidden',String(!open));
+                    trigger?.setAttribute('aria-expanded',String(open));
+                    if (!open && resetDrag) resetDrag();
                 }
                 if (wasOpen===open) return;
                 wasOpen=open;
