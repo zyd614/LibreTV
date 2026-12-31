@@ -384,7 +384,8 @@ body:has(.theater)::before {
 
 /* 与画质选择共用底部工具条，全屏时把入口放进播放器控制栏。 */
 .art-video-player .art-control-languages { font-size:13px; width:auto; padding:0 8px; white-space:nowrap; }
-#player .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-control-languages { display:none; }
+.player-container:not(.in-landscape) #player .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-control-languages { display:none; }
+.screen-column:has(#landscapeButton:not([hidden])) .art-control-fullscreenWeb { display:none !important; }
 @media (max-width:600px) {
     #openTracks svg { display:none; }
     .screen-tools button { min-height:34px; }

@@ -131,7 +131,7 @@ if (typeof document!=='undefined') {
         };
         if (player) {
             byId('tvPlayback').onclick=()=>art?.toggle();
-            byId('tvFullscreen').onclick=()=>{ if (art) art.fullscreen=!art.fullscreen; };
+            byId('tvFullscreen').onclick=()=>{ if (art) togglePlayerFullscreen(); };
         }
         window.addEventListener('storage',e=>{if (e.key==='tvMode') layout(e.newValue==='true');});
 
@@ -197,6 +197,10 @@ if (typeof document!=='undefined') {
         byId('liveDialog')?.addEventListener('close',()=>delete byId('liveDialog').dataset.started);
 
         function back(root) {
+            if (window.LandscapePlayer?.active && (root.id==='liveDialog' || root===document.body)) {
+                window.LandscapePlayer.exit();
+                return true;
+            }
             if (document.fullscreenElement) return false;
             if (document.querySelector('.art-fullscreen-web')) {
                 if (!player || !art) return false;

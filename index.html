@@ -28,7 +28,7 @@
     <link rel="stylesheet" href="css/catalog.css?v=93b97f6e37">
     <link rel="stylesheet" href="css/home.css?v=4d144b3231">
     <link rel="stylesheet" href="css/motion.css?v=f7b2755241">
-    <link rel="stylesheet" href="css/navigation.css?v=26c112bbed">
+    <link rel="stylesheet" href="css/navigation.css?v=44cf895540">
     <script>try { if (localStorage.getItem('tvMode')==='true') document.documentElement.dataset.tv='on'; } catch {}</script>
 </head>
 <body class="page-bg text-white">
@@ -471,7 +471,7 @@
     </div>
 
     <dialog id="liveDialog" aria-labelledby="liveHeading"
-            data-tools="js/live-tools.js?v=7582994517" data-live="js/live.js?v=77d12ec81a">
+            data-tools="js/live-tools.js?v=7582994517" data-live="js/live.js?v=77d12ec81a" data-landscape="js/landscape.js?v=0d0df8e42b">
         <header class="live-top">
             <h2 id="liveHeading"><span class="live-signal"></span>电视直播</h2>
             <div class="live-actions">
@@ -484,12 +484,14 @@
         <p id="liveLoading" role="status">正在加载频道…</p>
         <div class="live-layout">
             <section class="live-stage">
-                <div class="live-picture">
-                    <video id="liveVideo" controls playsinline preload="none"></video>
-                    <div id="liveNotice" role="status" hidden>
-                        <span id="liveMessage"></span>
-                        <button id="liveRetry" type="button" hidden>重新连接</button>
-                        <a id="liveBackup" target="_blank" rel="noopener noreferrer" hidden></a>
+                <div class="live-picture" id="liveScreen">
+                    <div class="landscape-frame">
+                        <video id="liveVideo" controls playsinline preload="none"></video>
+                        <div id="liveNotice" role="status" hidden>
+                            <span id="liveMessage"></span>
+                            <button id="liveRetry" type="button" hidden>重新连接</button>
+                            <a id="liveBackup" target="_blank" rel="noopener noreferrer" hidden></a>
+                        </div>
                     </div>
                 </div>
                 <div class="live-meta">
@@ -501,6 +503,7 @@
                     </div>
                     <div id="liveGuideNow"></div>
                     <label id="liveControl">画质<select id="liveSelect" aria-label="直播画质"></select></label>
+                    <button id="landscapeButton" type="button" aria-controls="liveScreen" title="横屏播放" hidden>横屏</button>
                 </div>
             </section>
             <section class="live-guide" aria-label="频道列表">
@@ -583,10 +586,10 @@
     <script defer src="js/playback-recovery.js?v=3b8555efdf"></script>
     <script defer src="js/manager.js?v=b24fc51074"></script>
     <!-- 片单与选源就绪后初始化首页 -->
-    <script defer src="js/index-page.js?v=d7a1da4875"></script>
+    <script defer src="js/index-page.js?v=2a2e59a802"></script>
     <script defer src="js/recommend.js?v=0bed8d7c16"></script>
     <script defer src="js/catalog.js?v=5ee9195a74"></script>
-    <script defer src="js/navigation.js?v=97f3055b9a"></script>
+    <script defer src="js/navigation.js?v=372a8fc970"></script>
     <script defer fetchpriority="low" src="js/pwa-register.js?v=a5cac4fb4c"></script>
     <script defer fetchpriority="low" src="js/version-check.js?v=ef689ba20f"></script>
 </body>

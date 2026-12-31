@@ -75,7 +75,7 @@ function liveEntry(hash='') {
     const location=new URL('https://site.example/'+hash);
     const attrs=new Map();
     const dialog={
-        dataset:{tools:'tools',live:'live'},open:false,
+        dataset:{tools:'tools',live:'live',landscape:'landscape'},open:false,
         setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k),hasAttribute:k=>attrs.has(k),
         addEventListener:listen,showModal(){this.open=true;},close(){this.open=false;events.close();}
     };
@@ -86,6 +86,7 @@ function liveEntry(hash='') {
         localStorage:{getItem:()=>null},location,history:{replaceState:()=>{location.hash='';}},
         Library:{async loadScript(path) {
             loads.push(path);
+            if (path==='landscape') ctx.window.LandscapePlayer={};
             if (path==='live') ctx.window.LiveTV={open:group=>groups.push(group)};
         }},showToast:message=>warnings.push(message)
     };
@@ -111,7 +112,7 @@ test('首页不预载直播组件，分享链接在验证和确认完成后才�
     assert.equal(ctx.location.hash,'');
     await buttons.openLive.onclick();
     assert.deepEqual(groups,['卫视','全部']);
-    assert.deepEqual(loads,['tools','live']);
+    assert.deepEqual(loads,['landscape','tools','live']);
 });
 
 test('加载中退出直播不会再弹出，脚本失败可直接重试',async()=>{
@@ -120,7 +121,7 @@ test('加载中退出直播不会再弹出，脚本失败可直接重试',async(
     ctx.localStorage.getItem=()=>true;
     const load=ctx.Library.loadScript;
     let finish;
-    ctx.Library.loadScript=()=>new Promise(resolve=>{finish=resolve;});
+    ctx.Library.loadScript=path=>path==='landscape'?load(path):new Promise(resolve=>{finish=resolve;});
     const opening=buttons.openLive.onclick();
     assert.ok(dialog.open && dialog.hasAttribute('aria-busy'));
     buttons.closeLive.onclick();
@@ -135,4 +136,22 @@ test('加载中退出直播不会再弹出，脚本失败可直接重试',async(
     ctx.Library.loadScript=load;
     await buttons.openLive.onclick();
     assert.deepEqual(groups,['全部']);
+});
+
+test('直播横屏脚本失败时仍可选台，重开仅补载缺失的脚本',async()=>{
+    const {ctx,buttons,groups,loads}=liveEntry();
+    ctx.window.isPasswordVerified=()=>true;
+    ctx.localStorage.getItem=()=>true;
+    const load=ctx.Library.loadScript;
+    ctx.Library.loadScript=async path=>{
+        if (path==='landscape') throw Error('offline');
+        return load(path);
+    };
+    await buttons.openLive.onclick();
+    assert.deepEqual(groups,['全部']);
+    buttons.closeLive.onclick();
+    ctx.Library.loadScript=load;
+    await buttons.openLive.onclick();
+    assert.deepEqual(groups,['全部','全部']);
+    assert.deepEqual(loads,['tools','live','landscape']);
 });

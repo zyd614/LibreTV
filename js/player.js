@@ -331,7 +331,7 @@ function handleKeyboardShortcuts(e) {
     // f 键 = 切换全屏
     if (e.key === 'f' || e.key === 'F') {
         if (art) {
-            art.fullscreen = !art.fullscreen;
+            togglePlayerFullscreen();
             showShortcutHint('切换全屏', 'fullscreen');
             e.preventDefault();
         }
@@ -682,7 +682,7 @@ function initPlayer(videoUrl) {
             clearTimeout(hideTimer);
         }
 
-        if (!isWeb) {
+        if (!isWeb && !window.LandscapePlayer?.mobile && !window.LandscapePlayer?.active) {
             const orientation=window.screen.orientation;
             try {
                 if (isFullScreen) orientation?.lock?.('landscape').catch(()=>{});
@@ -708,6 +708,7 @@ function initPlayer(videoUrl) {
 
     // 播放器加载完成后初始隐藏工具栏
     art.on('ready', () => {
+        if (window.LandscapePlayer?.active) window.LandscapePlayer.resize();
         if (mediaType !== 'm3u8' && mediaType !== 'flv' && !releaseQuality && art.video) {
             releaseQuality = bindVideoQuality(art.video, null, 'quality', 'preferredQualityHeight');
         }
@@ -810,13 +811,14 @@ function initPlayer(videoUrl) {
                 videoHasEnded = false; // 重置标志
             }, 1000);
         } else {
-            art.fullscreen = false;
+            if (window.LandscapePlayer?.active) window.LandscapePlayer.exit();
+            else art.fullscreen = false;
         }
     });
 
     // 同一实例从缓冲恢复时会多次触发 playing，只绑定一次。
     art.video.addEventListener('dblclick', () => {
-        art.fullscreen = !art.fullscreen;
+        togglePlayerFullscreen();
         art.play();
     }, {signal:observations.signal});
 
@@ -1503,6 +1505,11 @@ function getVideoId() {
         return `${encodeURIComponent(currentVideoUrl)}`;
     }
     return `${encodeURIComponent(currentVideoTitle)}_${currentEpisodeIndex}`;
+}
+
+function togglePlayerFullscreen() {
+    if (window.LandscapePlayer?.mobile || window.LandscapePlayer?.active) window.LandscapePlayer.toggle();
+    else if (art) art.fullscreen = !art.fullscreen;
 }
 
 let controlsLocked = false;

@@ -11,6 +11,8 @@ function setupLiveEntry() {
     async function open(group) {
         if (!localStorage.getItem('hasSeenDisclaimer') || window.isPasswordRequired() || !window.isPasswordVerified()) return;
         const current=++request;
+        // 横屏脚本失败时保留原生全屏，下次打开直播时再试。
+        if (!window.LandscapePlayer) Library.loadScript(dialog.dataset.landscape).catch(()=>{});
         if (!window.LiveTV) {
             dialog.setAttribute('aria-busy','true');
             if (!dialog.open) dialog.showModal();
